@@ -1,0 +1,12 @@
+name: astrbot_plugin_city_life
+display_name: AI 伙伴真实城市动态生活
+desc: 基于真实城市 POI 与天气预报的生活模拟引擎，支持高德截图识图导入、角色自填作息、双实例同城偶遇复核、交流茶馆防刷屏冷却与五类长期记忆沉淀（核心引擎解耦，可复用于 Coopanion）。
+author: QAQ
+version: 1.1.0
+repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
+views:
+  - name: city_life_panel
+    target: plugin_page
+    title: 城市生活控制台
+    description: 可视化地图编辑、免截图导图、行程记忆与渲染开关扩展界面
+    version: 1

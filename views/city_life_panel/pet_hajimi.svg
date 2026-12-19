@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 264" width="144" height="148">
+  <!-- Coopanion Coo desktop pet (Navigator palette from hajimi profile) -->
+  <g fill="none" stroke="#14213A" stroke-width="26" stroke-linecap="round">
+    <path d="M104 202L104 240"/>
+    <path d="M152 202L152 240"/>
+  </g>
+  <circle cx="128" cy="128" r="80" fill="#FFFFFF"/>
+  <path d="M198 84A84 84 0 1 0 198 172" fill="none" stroke="#14213A" stroke-width="36" stroke-linecap="round"/>
+  <ellipse cx="98" cy="146" rx="11" ry="5.5" fill="#F996AA" opacity="0.65"/>
+  <ellipse cx="166" cy="146" rx="11" ry="5.5" fill="#F996AA" opacity="0.65"/>
+  <ellipse cx="113" cy="117" rx="14" ry="18" fill="none" stroke="#1F6FE0" stroke-width="12"/>
+  <ellipse cx="163" cy="117" rx="14" ry="18" fill="none" stroke="#1F6FE0" stroke-width="12"/>
+</svg>

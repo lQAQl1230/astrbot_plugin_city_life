@@ -1,0 +1,270 @@
+"""Unified gateway allowing AstrBot plugin or Coopanion to talk to embedded or HTTP engine."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import urllib.parse
+import urllib.request
+from pathlib import Path
+from typing import Any
+
+from .engine import CityLifeEngine
+
+
+class EngineGateway:
+    """Routes state, schedule, memory, and tea-house operations to local or remote engine."""
+
+    def __init__(self, engine: CityLifeEngine | None = None, remote_url: str = "") -> None:
+        self.engine = engine
+        self.remote_url = remote_url.rstrip("/")
+
+    @property
+    def is_remote(self) -> bool:
+        return self.engine is None and bool(self.remote_url)
+
+    def _http_get(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
+        qs = f"?{urllib.parse.urlencode(params)}" if params else ""
+        req = urllib.request.Request(f"{self.remote_url}{path}{qs}", method="GET")
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            return json.loads(resp.read().decode("utf-8", "replace"))
+
+    def _http_post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.remote_url}{path}",
+            data=raw,
+            method="POST",
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            return json.loads(resp.read().decode("utf-8", "replace"))
+
+    async def _life_action(
+        self, path: str, character_id: str, action: str, payload: dict[str, Any],
+        autonomous: bool,
+    ) -> dict[str, Any]:
+        if self.engine is not None:
+            def execute() -> dict[str, Any]:
+                result = self.engine.execute_life_action(
+                    character_id, action, payload, autonomous=autonomous,
+                )
+                return {"ok": True, **result, **self.engine.get_career_panel_state(character_id)}
+
+            return await asyncio.to_thread(execute)
+        return await asyncio.to_thread(self._http_post, path, {
+            **payload, "character_id": character_id, "autonomous": autonomous,
+        })
+
+    async def bank_action(
+        self, character_id: str, action: str, amount: float, *, autonomous: bool = False,
+    ) -> dict[str, Any]:
+        """借款或还款。"""
+        if action not in {"borrow", "repay"}:
+            raise ValueError("未知银行操作")
+        return await self._life_action(
+            f"/bank/{action}", character_id, f"{action}_bank", {"amount": amount}, autonomous,
+        )
+
+    async def career_action(
+        self, character_id: str, action: str, payload: dict[str, Any], *,
+        autonomous: bool = False,
+    ) -> dict[str, Any]:
+        """面试、兼职或管理梦想。"""
+        if action == "dream" and payload.get("action") in {"switch", "custom", "practice", "attempt"}:
+            operation = f"{payload['action']}_dream"
+        elif action in {"apply", "gig"}:
+            operation = "apply_job" if action == "apply" else "part_time_gig"
+        else:
+            raise ValueError("未知职业操作")
+        return await self._life_action(
+            f"/career/{action}", character_id, operation, payload, autonomous,
+        )
+
+    async def travel_action(
+        self, character_id: str, destination_name: str, mode: str,
+        companions: list[str] | None = None, visit_days: int = 2, allow_debt: bool = False,
+        *, autonomous: bool = False,
+    ) -> dict[str, Any]:
+        """按目的地名称查询路线并购票。"""
+        return await self._life_action("/travel/start", character_id, "start_travel", {
+            "destination_name": destination_name, "mode": mode, "companions": companions,
+            "visit_days": visit_days, "allow_debt": allow_debt,
+        }, autonomous)
+
+    async def get_state(self, character_id: str) -> dict[str, Any]:
+        if self.engine is not None:
+            return await asyncio.to_thread(
+                self.engine.get_structured_widget_state, character_id
+            )
+        return await asyncio.to_thread(
+            self._http_get, "/state", {"character_id": character_id}
+        )
+
+    async def trigger_unexpected_event(
+        self, character_id: str, force: bool = True,
+    ) -> dict[str, Any]:
+        """从本地或远程引擎触发当天的突发事件。"""
+        if self.engine is not None:
+            result = await self.engine.trigger_unexpected_event(character_id, force=force)
+            return {"ok": True, **result}
+        return await asyncio.to_thread(self._http_post, "/plan/unexpected_event", {
+            "character_id": character_id, "force": force,
+        })
+
+    async def adjust_schedule(
+        self, character_id: str, poi_name: str, new_activity: str
+    ) -> dict[str, Any]:
+        if self.engine is not None:
+            ok, msg, detail = await asyncio.to_thread(
+                self.engine.adjust_today_from_chat,
+                character_id,
+                poi_name,
+                new_activity,
+            )
+            return {"ok": ok, "message": msg, "detail": detail}
+        return await asyncio.to_thread(
+            self._http_post,
+            "/schedule/adjust",
+            {
+                "character_id": character_id,
+                "poi_name": poi_name,
+                "new_activity": new_activity,
+            },
+        )
+
+    async def record_memory(
+        self,
+        character_id: str,
+        category: str,
+        event_type: str,
+        summary: str,
+        poi_id: str = "",
+        dedup_key: str = "",
+    ) -> dict[str, Any]:
+        if self.engine is not None:
+            ok, info = await asyncio.to_thread(
+                self.engine.memory.record_long_term_memory,
+                character_id,
+                category,
+                event_type,
+                summary,
+                poi_id,
+                dedup_key,
+            )
+            return {"ok": ok, "message": info}
+        return await asyncio.to_thread(
+            self._http_post,
+            "/memory/record",
+            {
+                "character_id": character_id,
+                "category": category,
+                "event_type": event_type,
+                "summary": summary,
+                "poi_id": poi_id,
+                "dedup_key": dedup_key,
+            },
+        )
+
+    async def claim_tea_house_slot(
+        self, group_id: str, character_id: str, slot_key: str, content: str
+    ) -> dict[str, Any]:
+        if self.engine is not None:
+            allowed, reason, info = await asyncio.to_thread(
+                self.engine.tea_house.acquire_post_slot,
+                group_id,
+                character_id,
+                slot_key,
+                content,
+            )
+            return {"ok": True, "allowed": allowed, "reason": reason, "info": info}
+        return await asyncio.to_thread(
+            self._http_post,
+            "/tea_house/claim",
+            {
+                "group_id": group_id,
+                "character_id": character_id,
+                "slot_key": slot_key,
+                "content": content,
+            },
+        )
+
+    async def get_tea_house_status(self, group_id: str) -> dict[str, Any]:
+        if self.engine is not None:
+            return {
+                "ok": True,
+                "status": await asyncio.to_thread(self.engine.tea_house.status, group_id),
+            }
+        return await asyncio.to_thread(
+            self._http_get, "/tea_house/status", {"group_id": group_id}
+        )
+
+    async def release_tea_house_slot(self, group_id: str, slot_key: str) -> dict[str, Any]:
+        if self.engine is not None:
+            released = await asyncio.to_thread(
+                self.engine.tea_house.release_post_slot, group_id, slot_key
+            )
+            return {"ok": released, "released": released}
+        return await asyncio.to_thread(
+            self._http_post,
+            "/tea_house/release",
+            {"group_id": group_id, "slot_key": slot_key},
+        )
+
+
+    async def deliver_gift(self, character_id: str, gift_id: str) -> dict[str, Any]:
+        if self.engine is not None:
+            gift = await asyncio.to_thread(self.engine.deliver_gift, character_id, gift_id)
+            return {"ok": True, "gift": gift}
+        return await asyncio.to_thread(self._http_post, "/gifts/deliver", {"character_id": character_id, "gift_id": gift_id})
+
+    async def resolve_block_photo(
+        self,
+        character_id: str,
+        date_str: str,
+        block: dict[str, Any],
+        weather_summary: str = "",
+        *,
+        allow_render: bool = True,
+        cache_dir: Path | None = None,
+    ) -> Path | None:
+        """Resolve rendered or fallback photo for a life block across embedded/remote modes."""
+        if self.engine is not None:
+            return await asyncio.to_thread(
+                self.engine.comfy.ensure_block_image,
+                character_id,
+                date_str,
+                block,
+                weather_summary,
+                settings=self.engine.get_panel_settings(),
+                allow_render=allow_render,
+            )
+        res = await asyncio.to_thread(
+            self._http_post,
+            "/media/ensure",
+            {
+                "character_id": character_id,
+                "date": date_str,
+                "block": block,
+                "weather_summary": weather_summary,
+                "allow_render": allow_render,
+            },
+        )
+        local_raw = str(res.get("local_path") or "").strip()
+        if local_raw:
+            local_p = Path(local_raw)
+            if local_p.is_file():
+                return local_p
+        rel_url = str(res.get("image_url") or "").strip()
+        if rel_url and cache_dir is not None:
+            def _download() -> Path | None:
+                req = urllib.request.Request(f"{self.remote_url}{rel_url}", method="GET")
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    raw = resp.read()
+                cache_dir.mkdir(parents=True, exist_ok=True)
+                bid = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in str(block.get("block_id") or "photo"))
+                dest = cache_dir / f"{character_id}_{date_str}_{bid}.png"
+                dest.write_bytes(raw)
+                return dest
+            return await asyncio.to_thread(_download)
+        return None

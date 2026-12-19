@@ -1,0 +1,117 @@
+{
+  "62": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "编码器_Anima_Qwen0.6B.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    }
+  },
+  "63": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "VAE_通义图像_Anima.safetensors"
+    }
+  },
+  "66": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "SilvermoonMix-Anima1-Evolved-V23.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "90": {
+    "class_type": "LoraLoader",
+    "inputs": {
+      "lora_name": "角色。Gemini，Anima-v1.0.safetensors",
+      "strength_model": 0.9,
+      "strength_clip": 0.75,
+      "model": ["66", 0],
+      "clip": ["62", 0]
+    }
+  },
+  "95": {
+    "class_type": "LoraLoader",
+    "inputs": {
+      "lora_name": "滤波风格，anima.safetensors",
+      "strength_model": 0.0,
+      "strength_clip": 0.0,
+      "model": ["90", 0],
+      "clip": ["90", 1]
+    }
+  },
+  "67": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "1girl, solo, best quality, masterpiece",
+      "clip": ["95", 1]
+    }
+  },
+  "71": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, sepia, extra limbs, bad anatomy, 2girls, watermark",
+      "clip": ["95", 1]
+    }
+  },
+  "68": {
+    "class_type": "EmptySD3LatentImage",
+    "inputs": {
+      "width": 832,
+      "height": 1216,
+      "batch_size": 1
+    }
+  },
+  "70": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 0,
+      "steps": 28,
+      "cfg": 4.5,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": ["95", 0],
+      "positive": ["67", 0],
+      "negative": ["71", 0],
+      "latent_image": ["68", 0]
+    }
+  },
+  "91": {
+    "class_type": "LatentUpscaleBy",
+    "inputs": {
+      "upscale_method": "nearest-exact",
+      "scale_by": 1.5,
+      "samples": ["70", 0]
+    }
+  },
+  "92": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 0,
+      "steps": 14,
+      "cfg": 4.0,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 0.36,
+      "model": ["95", 0],
+      "positive": ["67", 0],
+      "negative": ["71", 0],
+      "latent_image": ["91", 0]
+    }
+  },
+  "65": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["92", 0],
+      "vae": ["63", 0]
+    }
+  },
+  "72": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "city_life",
+      "images": ["65", 0]
+    }
+  }
+}

@@ -1,0 +1,263 @@
+{
+  "local_trio": {
+    "description": "启用本机四角色协作（哈基米、大肥鱼、GPT、芒），默认开启，仅用于同一台电脑上的角色实例。",
+    "type": "bool",
+    "default": true
+  },
+  "enable_social": {
+    "description": "启用本机伙伴社交，默认开启；需要同时开启每日生活与 AI 自主行动。本机四角色协作由 local_trio 控制。伙伴沿用 joint_character_ids，城市沿用 city_name，姓名沿用 display_name。关闭后停止新邀请和扣款，已登记邀请继续等待拒绝或过期并重试本机清算。",
+    "type": "bool",
+    "default": true
+  },
+  "social_board_path": {
+    "description": "本机共享邀请板。留空时四个实例共用当前用户主目录下的 companions.city-social.sqlite3。已有配置优先，四个实例请填写同一本地绝对路径。",
+    "type": "string",
+    "default": ""
+  },
+  "enable_daily_life": {
+    "description": "启用每日生活模拟；允许 AI 自主行动时由定时任务推进，查看面板和普通聊天只读取近况",
+    "type": "bool",
+    "default": true
+  },
+  "enable_health": {
+    "description": "启用健康与生病休息模拟；需要同时开启每日生活和 AI 自主行动，私聊中直接表达的真实关怀可触发照顾",
+    "type": "bool",
+    "default": false
+  },
+  "enable_ai_autonomy": {
+    "description": "允许 AI 角色在对话或每日结算中自主决定银行借贷、求职面试、接零工、追梦挑战与买票远行",
+    "type": "bool",
+    "default": true
+  },
+  "character_id": {
+    "description": "当前实例对应的角色 ID（多实例请填不同 ID，如 hajimi / dafeiyu / gpt / mang）",
+    "type": "string",
+    "default": "hajimi"
+  },
+  "display_name": {
+    "description": "角色展示名称",
+    "type": "string",
+    "default": "哈基米"
+  },
+  "persona_summary": {
+    "description": "角色性格与作息人设简述（供角色自填作息与剧本审阅参考）",
+    "type": "text",
+    "default": "有点慵懒又带点好奇心的城市猫猫伙伴，平时喜欢逛安静咖啡馆和公园长椅，下雨天更喜欢窝在家里。"
+  },
+  "engine_mode": {
+    "description": "引擎运行模式：embedded（本实例托管核心引擎并可选开启共享端口）或 remote（连入另一个实例/独立运行的共享引擎）",
+    "type": "string",
+    "default": "embedded",
+    "options": [
+      "embedded",
+      "remote"
+    ]
+  },
+  "host_shared_server": {
+    "description": "在 embedded 模式下是否开启本地 HTTP 共享服务（127.0.0.1），供第二个 AstrBot 实例或 Coopanion 共用同一套世界线",
+    "type": "bool",
+    "default": true
+  },
+  "shared_server_port": {
+    "description": "本地共享引擎端口（默认 8765）",
+    "type": "int",
+    "default": 8765
+  },
+  "shared_engine_url": {
+    "description": "remote 模式下要连接的共享核心服务地址",
+    "type": "string",
+    "default": "http://127.0.0.1:8765"
+  },
+  "emotion_engine_url": {
+    "description": "可选：情绪中枢只读接口地址（例如 http://127.0.0.1:8766，仅用于次日作息倾向与日常日记配图微表情；留空则不联动）",
+    "type": "string",
+    "default": "http://127.0.0.1:8766"
+  },
+  "joint_character_ids": {
+    "description": "参与每日联合排期的角色 ID 列表（四角色联调请保留 hajimi、dafeiyu、gpt 与 mang）",
+    "type": "list",
+    "default": [
+      "hajimi",
+      "dafeiyu",
+      "gpt",
+      "mang"
+    ]
+  },
+  "city_name": {
+    "description": "锚定城市名称（用于高德地图导入参考与展示）",
+    "type": "string",
+    "default": "上海"
+  },
+  "center_lat": {
+    "description": "城市参考中心纬度（用于免费天气预报拉取）",
+    "type": "float",
+    "default": 31.2304
+  },
+  "center_lon": {
+    "description": "城市参考中心经度（用于免费天气预报拉取）",
+    "type": "float",
+    "default": 121.4737
+  },
+  "map_width_km": {
+    "description": "导入高德截图时默认参考横向跨度（公里）",
+    "type": "float",
+    "default": 6.0
+  },
+  "tea_house_group_session": {
+    "description": "交流茶馆主动发动态目标会话（在目标 QQ 群发送 /citylife bind_group 自动填入）",
+    "type": "string",
+    "default": ""
+  },
+  "alert_session": {
+    "description": "异常崩溃告警私聊/群会话（在目标窗口发送 /citylife bind_alert 自动填入）",
+    "type": "string",
+    "default": ""
+  },
+  "tea_house_max_daily": {
+    "description": "程序死规则：同群每天最多主动发动态条数",
+    "type": "int",
+    "default": 2
+  },
+  "tea_house_cooldown_minutes": {
+    "description": "程序死规则：同群两条主动动态之间最短冷却分钟数（默认 90 分钟）",
+    "type": "int",
+    "default": 90
+  },
+  "max_daily_replans": {
+    "description": "程序硬卡：白天聊天/天气突变每天最多改写日程次数",
+    "type": "int",
+    "default": 3
+  },
+  "max_reject_rounds": {
+    "description": "程序硬卡：每晚剧本生成后允许角色驳回重写的最大轮数",
+    "type": "int",
+    "default": 2
+  },
+  "enable_proactive_tea_house": {
+    "description": "是否允许到达高光节点时在冷却范围内往交流茶馆主动发动态",
+    "type": "bool",
+    "default": true
+  },
+  "backup_dir": {
+    "description": "记忆异地备份目录（留空则默认备份到插件数据目录旁的 city_life_backups）",
+    "type": "string",
+    "default": ""
+  },
+  "enable_desktop_toast": {
+    "description": "异常时是否在 Windows 右下角弹出桌面告警提示",
+    "type": "bool",
+    "default": true
+  },
+  "auto_adapt_rain_to_indoor": {
+    "description": "早间天气转雨或恶劣天气时，自动将未完成的室外行程改至室内，并发送可继续修改的工作提醒。",
+    "type": "bool",
+    "default": true
+  },
+  "render_window_start": {
+    "description": "预留给图片渲染端的夜间窗口开始时间（HH:MM）；文字生活引擎本身不会触发渲染。",
+    "type": "string",
+    "default": "01:30"
+  },
+  "render_window_end": {
+    "description": "预留给图片渲染端的夜间窗口结束时间（HH:MM）。",
+    "type": "string",
+    "default": "06:00"
+  },
+  "allow_auto_render_on_missing": {
+    "description": "缺少图片时是否允许接入的渲染端自动补图；默认关闭。",
+    "type": "bool",
+    "default": false
+  },
+  "amap_web_key": {
+    "description": "高德 Web 服务 API Key，留空使用免 Key 的开放地图导入",
+    "type": "string",
+    "default": ""
+  },
+  "amap_js_key": {
+    "description": "高德浏览器 JS API 2.0 Key，与 Web 服务 Key 分开",
+    "type": "string",
+    "default": ""
+  },
+  "amap_js_security_code": {
+    "description": "高德 JS API 安全密钥（会提供给本机地图页面）",
+    "type": "string",
+    "default": ""
+  },
+  "baidu_ak": {
+    "description": "百度地图 AK，用于全景街景与抓图",
+    "type": "string",
+    "default": ""
+  },
+  "home_radius_m": {
+    "description": "常居圈半径（米）",
+    "type": "int",
+    "default": 500
+  },
+  "blur_public_coords": {
+    "description": "分享时模糊坐标",
+    "type": "bool",
+    "default": true
+  },
+  "allow_cloud_ref_photo": {
+    "description": "允许云端生图使用参考照片",
+    "type": "bool",
+    "default": false
+  },
+  "send_dual_real_place_photo": {
+    "description": "私聊与今日照同时展示关联地点实景图",
+    "type": "bool",
+    "default": true
+  },
+  "enable_owner_observation": {
+    "description": "从私聊自动识别主人当前状态",
+    "type": "bool",
+    "default": true
+  },
+  "onboarding_done": {
+    "description": "已完成新手向导",
+    "type": "bool",
+    "default": false
+  },
+  "model_family": {
+    "description": "图片模型类型，可选 anima 或 sdxl",
+    "type": "string",
+    "default": "anima",
+    "options": [
+      "anima",
+      "sdxl"
+    ]
+  },
+  "comfy_url": {
+    "description": "本地 ComfyUI 服务地址（例如 http://127.0.0.1:8188）",
+    "type": "string",
+    "default": "http://127.0.0.1:8188"
+  },
+  "comfy_python_exe": {
+    "description": "可选：ComfyUI 未提前启动时自动无头拉起所用的 Python 路径，留空仅连接已启动的 ComfyUI",
+    "type": "string",
+    "default": ""
+  },
+  "comfy_main_py": {
+    "description": "可选：ComfyUI 入口 main.py 路径，与 comfy_python_exe 配合自动无头启动",
+    "type": "string",
+    "default": ""
+  },
+  "comfy_extra_args": {
+    "description": "可选：自动无头启动 ComfyUI 时的附加参数列表",
+    "type": "list",
+    "default": []
+  },
+  "ollama_url": {
+    "description": "Ollama 服务地址，用于在 ComfyUI 生图前释放显存冲突模型",
+    "type": "string",
+    "default": "http://127.0.0.1:11434"
+  },
+  "ollama_evict_models": {
+    "description": "生图前需要通知 Ollama 卸载的本地模型名称列表",
+    "type": "list",
+    "default": [
+      "qwen2.5:7b",
+      "bge-m3"
+    ]
+  }
+}

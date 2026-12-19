@@ -1,0 +1,249 @@
+{
+  "city_name": "南昌",
+  "center_lat": 28.622,
+  "center_lon": 115.792,
+  "map_width_km": 7.0,
+  "source": "gaode_screenshot_draft",
+  "pois": [
+    {
+      "poi_id": "home",
+      "name": "小窝（春暖附近）",
+      "category": "home",
+      "norm_x": 475,
+      "norm_y": 505,
+      "open_hours": "00:00-24:00",
+      "is_indoor": true,
+      "scene_anchor_en": "cozy sunlit apartment desk, warm table lamp, indoor potted plants, soft curtains",
+      "tags": [
+        "家",
+        "休息",
+        "室内"
+      ],
+      "note": "默认居住据点，紧邻中央绿带，可按实际位置改名"
+    },
+    {
+      "poi_id": "chayuan_hill_park",
+      "name": "茶园山绿地",
+      "category": "park",
+      "norm_x": 295,
+      "norm_y": 350,
+      "open_hours": "06:00-22:00",
+      "is_indoor": false,
+      "scene_anchor_en": "green hillside park trail, shady trees, soft daylight, peaceful walk",
+      "tags": [
+        "公园",
+        "散步",
+        "绿地"
+      ],
+      "note": "礼庄山北侧成片绿地"
+    },
+    {
+      "poi_id": "yangmeigeng_park",
+      "name": "杨梅埂绿带公园",
+      "category": "park",
+      "norm_x": 385,
+      "norm_y": 515,
+      "open_hours": "06:00-22:00",
+      "is_indoor": false,
+      "scene_anchor_en": "long urban park pathway, green lawn, wooden bench under dappled tree shade",
+      "tags": [
+        "公园",
+        "长椅",
+        "散步"
+      ],
+      "note": "西一环路旁宽阔绿带，离默认小窝很近"
+    },
+    {
+      "poi_id": "baishetang_park",
+      "name": "白蛇塘公园",
+      "category": "park",
+      "norm_x": 325,
+      "norm_y": 660,
+      "open_hours": "06:00-22:00",
+      "is_indoor": false,
+      "scene_anchor_en": "quiet lakeside city park, stone footpath, breeze over water, gentle afternoon sun",
+      "tags": [
+        "公园",
+        "散心",
+        "室外"
+      ],
+      "note": "绿带南延段休闲区域"
+    },
+    {
+      "poi_id": "wohua_plaza",
+      "name": "沃华·W广场",
+      "category": "mall",
+      "norm_x": 540,
+      "norm_y": 300,
+      "open_hours": "10:00-22:00",
+      "is_indoor": true,
+      "scene_anchor_en": "modern shopping plaza interior, glass atrium, cafe storefronts, bright clean lighting",
+      "tags": [
+        "商圈",
+        "逛街",
+        "室内"
+      ],
+      "note": "西站大街旁商业广场"
+    },
+    {
+      "poi_id": "tingyue_garden",
+      "name": "廷悦Garden街区",
+      "category": "food_street",
+      "norm_x": 645,
+      "norm_y": 315,
+      "open_hours": "10:00-22:30",
+      "is_indoor": false,
+      "scene_anchor_en": "open-air garden commercial street, boutique storefronts, warm evening string lights",
+      "tags": [
+        "街区",
+        "餐饮",
+        "散步"
+      ],
+      "note": "西站大街东段花园式商业街"
+    },
+    {
+      "poi_id": "nanchang_west_station",
+      "name": "南昌西站",
+      "category": "metro",
+      "norm_x": 585,
+      "norm_y": 475,
+      "open_hours": "06:00-23:30",
+      "is_indoor": true,
+      "scene_anchor_en": "spacious high-speed rail and metro concourse, travelers walking past, clean daylight",
+      "tags": [
+        "交通",
+        "地铁",
+        "枢纽"
+      ],
+      "note": "片区核心交通枢纽"
+    },
+    {
+      "poi_id": "nanchang_aero_museum",
+      "name": "南昌航空科技馆",
+      "category": "other",
+      "norm_x": 335,
+      "norm_y": 55,
+      "open_hours": "09:00-17:00",
+      "is_indoor": true,
+      "scene_anchor_en": "bright aviation science museum hall, sleek aircraft models, modern glass architecture",
+      "tags": [
+        "展馆",
+        "探索",
+        "室内"
+      ],
+      "note": "北侧特色科技展馆"
+    },
+    {
+      "poi_id": "wanyue_tiandi",
+      "name": "南昌建发·湾悦天地",
+      "category": "mall",
+      "norm_x": 730,
+      "norm_y": 790,
+      "open_hours": "10:00-22:00",
+      "is_indoor": true,
+      "scene_anchor_en": "trendy shopping mall courtyard and indoor gallery, cozy dessert shops, warm lighting",
+      "tags": [
+        "商圈",
+        "奶茶",
+        "室内"
+      ],
+      "note": "九龙大道旁商业综合体"
+    },
+    {
+      "poi_id": "greenland_expo",
+      "name": "绿地·国际博览城",
+      "category": "mall",
+      "norm_x": 525,
+      "norm_y": 970,
+      "open_hours": "09:00-21:00",
+      "is_indoor": true,
+      "scene_anchor_en": "grand modern exhibition center plaza, wide glass facade, open skyline",
+      "tags": [
+        "展馆",
+        "地标",
+        "室内"
+      ],
+      "note": "南侧会展综合体与国博地铁站周边"
+    },
+    {
+      "poi_id": "vr_industry_base",
+      "name": "中国南昌VR产业基地",
+      "category": "other",
+      "norm_x": 675,
+      "norm_y": 945,
+      "open_hours": "09:00-18:00",
+      "is_indoor": true,
+      "scene_anchor_en": "futuristic tech campus lobby, sleek metallic accents, cool modern lighting",
+      "tags": [
+        "科技",
+        "探索",
+        "室内"
+      ],
+      "note": "国博东侧科技园区"
+    },
+    {
+      "poi_id": "honggutan_civic_center",
+      "name": "红谷滩区市民中心周边",
+      "category": "park",
+      "norm_x": 925,
+      "norm_y": 410,
+      "open_hours": "07:00-21:30",
+      "is_indoor": false,
+      "scene_anchor_en": "open riverside civic plaza, neat greenery, wide walking promenade",
+      "tags": [
+        "广场",
+        "散步",
+        "水岸"
+      ],
+      "note": "东侧靠近赣江水岸与市民中心"
+    },
+    {
+      "poi_id": "nanchang_sports_center",
+      "name": "南昌国际体育中心",
+      "category": "other",
+      "norm_x": 945,
+      "norm_y": 620,
+      "open_hours": "08:00-22:00",
+      "is_indoor": true,
+      "scene_anchor_en": "large modern stadium concourse and outer running track, evening breeze",
+      "tags": [
+        "运动",
+        "演出",
+        "地标"
+      ],
+      "note": "东侧国体中心"
+    },
+    {
+      "poi_id": "nit_campus",
+      "name": "南昌工学院校园",
+      "category": "campus",
+      "norm_x": 165,
+      "norm_y": 865,
+      "open_hours": "07:00-22:00",
+      "is_indoor": false,
+      "scene_anchor_en": "peaceful university campus avenue, academic buildings, students strolling under trees",
+      "tags": [
+        "校园",
+        "散步",
+        "湖景"
+      ],
+      "note": "左下角高校校园区"
+    },
+    {
+      "poi_id": "campus_snack_street",
+      "name": "校园周边小吃街（轩辕龙虾一带）",
+      "category": "food_street",
+      "norm_x": 45,
+      "norm_y": 935,
+      "open_hours": "10:30-23:30",
+      "is_indoor": false,
+      "scene_anchor_en": "lively campus-side snack street, glowing food stall signs, delicious evening street food aroma",
+      "tags": [
+        "小吃",
+        "夜宵",
+        "烟火气"
+      ],
+      "note": "左下角高校旁餐饮一条街"
+    }
+  ]
+}

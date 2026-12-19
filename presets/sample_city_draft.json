@@ -1,0 +1,89 @@
+{
+  "city_name": "星月市",
+  "center_lat": 31.2304,
+  "center_lon": 121.4737,
+  "map_width_km": 6.0,
+  "source": "sample",
+  "pois": [
+    {
+      "poi_id": "home",
+      "name": "小窝",
+      "category": "home",
+      "norm_x": 500,
+      "norm_y": 500,
+      "is_indoor": true,
+      "open_hours": "00:00-24:00",
+      "scene_anchor_en": "cozy small room, warm lamp"
+    },
+    {
+      "poi_id": "park_lake",
+      "name": "月见湖公园",
+      "category": "park",
+      "norm_x": 420,
+      "norm_y": 380,
+      "is_indoor": false,
+      "open_hours": "06:00-22:00",
+      "scene_anchor_en": "lakeside park, willow trees"
+    },
+    {
+      "poi_id": "cafe_corner",
+      "name": "转角咖啡",
+      "category": "cafe",
+      "norm_x": 560,
+      "norm_y": 430,
+      "is_indoor": true,
+      "open_hours": "08:00-22:00",
+      "scene_anchor_en": "corner cafe, window seat"
+    },
+    {
+      "poi_id": "bookstore_old",
+      "name": "拾页旧书屋",
+      "category": "bookstore",
+      "norm_x": 470,
+      "norm_y": 610,
+      "is_indoor": true,
+      "open_hours": "10:00-21:00",
+      "scene_anchor_en": "secondhand bookstore, wooden shelves"
+    },
+    {
+      "poi_id": "mall_star",
+      "name": "星海广场",
+      "category": "mall",
+      "norm_x": 620,
+      "norm_y": 560,
+      "is_indoor": true,
+      "open_hours": "10:00-22:00",
+      "scene_anchor_en": "modern mall atrium"
+    },
+    {
+      "poi_id": "food_street",
+      "name": "夜市小吃街",
+      "category": "food_street",
+      "norm_x": 380,
+      "norm_y": 650,
+      "is_indoor": false,
+      "open_hours": "17:00-24:00",
+      "scene_anchor_en": "night food street, warm lights"
+    },
+    {
+      "poi_id": "metro_star",
+      "name": "星月站",
+      "category": "metro",
+      "norm_x": 540,
+      "norm_y": 520,
+      "is_indoor": false,
+      "open_hours": "05:30-23:30",
+      "scene_anchor_en": "subway entrance"
+    },
+    {
+      "poi_id": "bus_star",
+      "name": "星月公交站",
+      "category": "bus_stop",
+      "norm_x": 500,
+      "norm_y": 560,
+      "is_indoor": false,
+      "open_hours": "00:00-24:00",
+      "scene_anchor_en": "bus stop"
+    }
+  ]
+}

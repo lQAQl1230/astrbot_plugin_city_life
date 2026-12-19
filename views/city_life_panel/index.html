@@ -1,0 +1,338 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f3f6ef">
+  <title>城市生活控制台</title>
+  <link rel="stylesheet" href="style.css?v=20261219i">
+  <script src="api.js?v=20261219i" defer></script>
+  <script src="realworld_map.js?v=20261219i" defer></script>
+  <script src="app.js?v=20261219i" defer></script>
+</head>
+<body>
+  <main class="app-shell">
+    <header class="topbar">
+      <div class="compact-identity"><span id="topbar-chibi" class="chibi-avatar is-hajimi" aria-hidden="true"><img id="topbar-chibi-img" src="pet_hajimi_avatar.png" alt=""></span><div><strong id="companion-name">哈基米</strong><span id="current-place">等待定位</span></div></div>
+      <span id="compact-weather" class="weather-pill">天气等待更新</span>
+      <span id="compact-summary" aria-live="polite">正在连接城市引擎</span>
+      <button id="toggle-window" type="button" aria-expanded="true" aria-controls="widget-content">收起成一条</button>
+    </header>
+
+    <div id="widget-content">
+      <div class="window-tools">
+        <div><span class="title-motif" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg></span><strong id="city-title">城市生活控制台</strong><span class="subtle">多伙伴联动地图</span></div>
+        <label class="engine-field">引擎地址 <input id="engine-url" type="url" placeholder="同源 /api，失败自动尝试 127.0.0.1:8765"></label>
+        <label>角色 <select id="character"><option value="hajimi">哈基米</option><option value="dafeiyu">大肥鱼</option><option value="gpt">GPT</option><option value="mang">芒</option></select></label>
+        <span id="source-badge" class="source-badge" aria-live="polite">正在连接</span>
+        <button id="refresh" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 7v5h-5"/><path d="M19.5 12a7.5 7.5 0 1 0-2 5.1"/></svg><span>刷新</span></button>
+      </div>
+
+      <nav class="tabs" aria-label="城市生活扩展标签页" role="tablist">
+        <button class="tab is-active" data-tab="map" role="tab" aria-selected="true" aria-controls="tab-map" title="地图与自设地点"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg><span>地图</span></button>
+        <button class="tab" id="home-tab" data-tab="home" role="tab" aria-selected="false" aria-controls="tab-home"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z"/></svg><span>合租小窝</span></button>
+        <button class="tab" data-tab="status" role="tab" aria-selected="false" aria-controls="tab-status" title="今日状态"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg><span>今日</span></button>
+        <button class="tab" data-tab="settings" role="tab" aria-selected="false" aria-controls="tab-settings" title="导图与扩展设置"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h7M15 7h5M4 17h3M11 17h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>设置</span></button>
+        <button class="tab" data-tab="owner" role="tab" aria-selected="false" aria-controls="tab-owner" title="我的时间表"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M7 15h3M7 18h6"/></svg><span>时间表</span></button>
+        <button class="tab" data-tab="economy" role="tab" aria-selected="false" aria-controls="tab-economy" title="钱包、打工、借贷、梦想与远行"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v10H6a3 3 0 0 1-3-3V7"/><path d="M20 12h-5a2 2 0 0 0 0 4h5"/></svg><span>生活钱包</span></button>
+        <button class="tab" data-tab="transports" role="tab" aria-selected="false" aria-controls="tab-transports" title="交通方式工具设置"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 11h14M9 3v8M7 19l-2 3M17 19l2 3M8 15h1M15 15h1"/></svg><span>交通</span></button>
+        <button class="tab" data-tab="places" role="tab" aria-selected="false" aria-controls="tab-places" title="真实世界地点与实景参考图"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg><span>真实世界</span></button>
+      </nav>
+
+      <section id="tab-map" class="tab-panel is-active" role="tabpanel" aria-labelledby="tab-map">
+        <div class="map-layout">
+          <section class="map-card" aria-label="城市平面地图">
+            <div class="map-topline">
+              <div><span class="live-dot"></span><strong>城市生活地图</strong><span class="map-caption">Q版多伙伴实时定位 · 可编辑 POI</span></div>
+              <div id="companion-strip" class="companion-strip" aria-live="polite"></div>
+              <div class="map-actions"><label class="switch-label"><input id="add-poi-toggle" type="checkbox"><span>＋点图设地点</span></label></div>
+            </div>
+            <div class="map-stage">
+              <canvas id="city-map" aria-label="城市地点与伙伴当前位置地图"></canvas>
+              <div class="map-controls" aria-label="地图缩放"><button id="zoom-in" type="button" aria-label="放大">＋</button><button id="zoom-out" type="button" aria-label="缩小">−</button><button id="recenter" type="button">回到全图</button><output id="zoom-level">1.0x</output></div>
+              <div id="map-tip" class="map-tip" role="status" hidden></div>
+              <div class="map-legend" aria-label="地点类型图例"><span><i class="legend-mark home" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 1.8 1.8 7.2H3.5V14h9V7.2h1.7L8 1.8Z" fill="#e56b4e"/><rect x="4.3" y="7.5" width="7.4" height="5.8" rx="0.8" fill="#fffaf0"/><rect x="6.7" y="9.4" width="2.6" height="3.9" rx="0.5" fill="#c77656"/></svg></i>家</span><span><i class="legend-mark metro">M</i>地铁站</span><span><i class="legend-mark bus-stop">B</i>公交站</span><span><i class="legend-mark park"></i>公园</span><span><i class="legend-mark mall"></i>商圈</span><span><i class="legend-mark food-street"></i>小吃街</span></div>
+              <div class="map-scale"><span></span><small>约 1 公里</small></div>
+            </div>
+            <footer class="map-footer"><span><span class="live-dot"></span><span id="updated-at">等待首次更新</span></span><span id="map-source">坐标范围 0 – 1000</span></footer>
+          </section>
+          <aside class="poi-panel" aria-label="自设地点列表">
+            <div class="section-heading"><h2>自设地点</h2><span id="poi-count">0 个</span></div>
+            <p class="hint">滚轮放大、按住拖动地图；打开“点图设地点”后轻点即可设点。点击已有地点可编辑。</p>
+            <ul id="poi-list" class="poi-list"></ul>
+          </aside>
+        </div>
+      </section>
+
+      <section id="tab-home" class="tab-panel" role="tabpanel" aria-labelledby="home-tab" hidden></section>
+      <section id="tab-status" class="tab-panel" role="tabpanel" aria-labelledby="tab-status" hidden>
+        <div class="status-actions"><button id="generate-plan" class="primary" type="button">立即生成 / 刷新今日剧本</button><button id="generate-tomorrow" type="button">提前准备 / 刷新明日剧本</button><label class="check-row" title="勾选后生成剧本时会同步让 ComfyUI 准备对应场景图"><input id="plan-with-images" type="checkbox">同时让 ComfyUI 准备配图</label><button id="reject-plan" type="button">驳回微调意见</button><button id="backup" type="button">立即异地备份</button><span id="action-status" class="subtle" aria-live="polite"></span></div>
+        <div class="status-layout">
+          <aside class="sidebar" aria-label="今日四块城市生活信息">
+            <section class="weather-card" aria-labelledby="weather-heading"><h2 id="weather-heading">实时天气</h2><div class="weather-reading"><strong id="temperature">—°C</strong><span id="weather-city">天气等待更新</span><span id="rain-status">降雨等待更新</span></div><p id="weather-detail">等待天气信息</p></section>
+            <section class="schedule-card" aria-labelledby="schedule-heading"><div class="section-heading"><h2 id="schedule-heading">当天行程块</h2><span id="plan-date"></span></div><div id="timeline" class="timeline"><p class="empty-state">等待今日行程</p></div></section>
+            <section class="memories-card" aria-labelledby="memories-heading"><h2 id="memories-heading">近期三类记忆清单</h2><h3>最近去过的地方</h3><ul id="memories-location" class="note-list"></ul><h3>最近的同行与交往</h3><ul id="memories-relation" class="note-list"></ul><h3>最近的心情与小事</h3><ul id="memories-mood" class="note-list"></ul></section>
+            <section class="meetup-card" aria-labelledby="meetup-heading"><h2 id="meetup-heading">同城动态摘要</h2><p id="meetup-summary">今天各自慢慢逛，暂时没有新的同城约定。</p><ul id="city-updates" class="note-list"></ul></section>
+          </aside>
+          <section id="tomorrow-card" class="tomorrow-panel" aria-labelledby="tomorrow-heading">
+            <div class="section-heading"><h2 id="tomorrow-heading">明日剧本卡（提前一天准备）</h2><div><span id="tomorrow-date" class="subtle"></span> <span id="tomorrow-badge" class="tomorrow-badge">尚未提前准备</span></div></div>
+            <p id="tomorrow-meetup" class="hint">可随时点击上方「提前准备明日剧本」，先生成明天的双伙伴行程和同城偶遇草稿，再按需驳回微调。</p>
+            <div id="tomorrow-timeline" class="tomorrow-grid"><p class="empty-state">明天的剧本还未提前生成，默认会在每晚 22:30 自动准备，也可以现在提前生成。</p></div>
+          </section>
+          <section id="week-card" class="tomorrow-panel" aria-labelledby="week-heading">
+            <div class="section-heading">
+              <h2 id="week-heading">本周回顾</h2>
+              <div><span id="week-range" class="subtle"></span> <button id="week-generate" class="primary" type="button">生成本周卡片</button></div>
+            </div>
+            <p id="week-hint" class="hint">汇总这一周去过哪、花了多少、遇见谁。</p>
+            <div id="week-content"></div>
+          </section>
+        </div>
+        <div id="feedback-dialog" class="inline-dialog" hidden><label for="feedback">微调意见</label><textarea id="feedback" maxlength="500" placeholder="例如：下午想改成室内安静活动"></textarea><div><button id="feedback-submit" class="primary" type="button">提交驳回意见</button><button id="feedback-cancel" type="button">取消</button></div></div>
+      </section>
+
+      <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <div class="settings-grid settings-grid-3">
+          <section class="settings-card"><h2>免截图自动导图区</h2><p class="hint">输入中心地址和半径，优先使用引擎的高德 Web Key；留空时走开源 OpenStreetMap。</p><label>城市 / 中心地址<input id="import-address" type="text" value="南昌西站" maxlength="120"></label><label>半径（公里）<input id="import-radius" type="number" min="0.1" max="50" step="0.1" value="4"></label><label>高德 Web Key（选填）<input id="amap-key" type="password" autocomplete="off" placeholder="留空自动走 OpenStreetMap"></label><button id="auto-import" class="primary" type="button">一键抓图入库</button></section>
+          <section class="settings-card"><h2>伙伴昵称与桌宠形象</h2><p class="hint">不同使用者的桌宠名字与形象都可以自定义，保存后立即同步到地图、标题栏与剧本中。</p>
+            <div class="pet-config-card"><strong>伙伴 1（主实例）</strong><label>显示名称<input id="name-hajimi" type="text" maxlength="24" value="哈基米"></label><label>桌宠形象<select id="sprite-hajimi-choice"><option value="coo_pet">Coopanion · 哈基米（星璃猫娘）</option><option value="whale_pet">Coopanion · 大肥鱼（鲸鱼娘）</option><option value="dragon_pet">Coopanion · GPT（银白龙娘）</option><option value="mang_pet">Coopanion · 芒（橙发书卷少女）</option></select></label></div>
+            <div class="pet-config-card"><strong>伙伴 2（联动伙伴）</strong><label>显示名称<input id="name-dafeiyu" type="text" maxlength="24" value="大肥鱼"></label><label>桌宠形象<select id="sprite-dafeiyu-choice"><option value="whale_pet">Coopanion · 大肥鱼（鲸鱼娘）</option><option value="coo_pet">Coopanion · 哈基米（星璃猫娘）</option><option value="dragon_pet">Coopanion · GPT（银白龙娘）</option><option value="mang_pet">Coopanion · 芒（橙发书卷少女）</option></select></label></div>
+            <div class="pet-config-card"><strong>伙伴 3（联动伙伴）</strong><label>显示名称<input id="name-gpt" type="text" maxlength="24" value="GPT"></label><label>桌宠形象<select id="sprite-gpt-choice"><option value="dragon_pet">Coopanion · GPT（银白龙娘）</option><option value="coo_pet">Coopanion · 哈基米（星璃猫娘）</option><option value="whale_pet">Coopanion · 大肥鱼（鲸鱼娘）</option><option value="mang_pet">Coopanion · 芒（橙发书卷少女）</option></select></label></div>
+            <div class="pet-config-card"><strong>伙伴 4（联动伙伴）</strong><label>显示名称<input id="name-mang" type="text" maxlength="24" value="芒"></label><label>桌宠形象<select id="sprite-mang-choice"><option value="mang_pet">Coopanion · 芒（橙发书卷少女）</option><option value="coo_pet">Coopanion · 哈基米（星璃猫娘）</option><option value="whale_pet">Coopanion · 大肥鱼（鲸鱼娘）</option><option value="dragon_pet">Coopanion · GPT（银白龙娘）</option></select></label></div>
+            <button id="save-profiles" class="primary" type="button">保存伙伴与全局设置</button>
+          </section>
+          <section class="settings-card"><h2>可视化与 ComfyUI 开关</h2><p class="hint">由您自主决定是否调用 ComfyUI 生图；关闭后仅运行纯文字城市生活与地图。</p><label class="check-row"><input id="enable-comfy" type="checkbox">启用 ComfyUI 场景配图调用</label><label class="check-row"><input id="enable-ai-autonomy" type="checkbox" checked>允许 AI 自主决定银行借贷、面试、接零工、追梦与买票远行</label><label class="check-row"><input id="rain-to-indoor" type="checkbox">早间转雨自动改室内</label><div id="comfy-subsettings" class="comfy-subsettings"><div class="field-row"><label>自选生图开始<input id="image-window-start" type="time" value="07:00"></label><label>结束<input id="image-window-end" type="time" value="22:00"></label></div><label class="check-row"><input id="auto-fill-images" type="checkbox">允许白天缺图时立刻补画（超出设定时段也即时补生）</label><label>模型家族<select id="model-family"><option>Anima</option><option>SDXL</option></select></label></div><button id="save-settings" class="primary" type="button">保存可视化设置</button></section>
+        </div>
+      </section>
+      <section id="tab-owner" class="tab-panel" role="tabpanel" hidden>
+        <div class="settings-card"><h2>我的时间表</h2><p class="hint">设置老板何时工作学习、空闲或休息，地点可关联地图。时间段按先后排列，午夜结束可选 24:00。</p><p id="owner-status" role="status"></p><label>时间表<select id="schedule-kind"><option value="weekday">工作日</option><option value="weekend">周末</option><option value="today">今日覆盖</option></select></label><div id="owner-rows"></div><div><button id="add-schedule" type="button">＋添加时间段</button> <button id="save-schedule" class="primary" type="button">保存三份时间表</button></div></div>
+      </section>
+      <section id="tab-economy" class="tab-panel" role="tabpanel" hidden>
+        <section class="dl-panel" aria-labelledby="dl-title">
+          <h2 id="dl-title">日常生活</h2>
+          <div class="dl-scroll-wrap">
+            <div class="dl-scroll">
+              <section class="dl-card">
+                <h3><svg class="dl-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 3v6m3-6v6M3 3v4a4 4 0 0 0 8 0V3M7 11v10M20 21V3c-4 2-5 6-5 10h5"/></svg><span>饱腹 / 健康</span></h3>
+                <details class="dl-details">
+                  <summary>
+                    <span class="dl-summary-title">当前状态 <span class="dl-expand-hint">展开记录</span></span>
+                    <span class="dl-metric"><span>饱足度</span><strong id="dl-fullness-text">—</strong></span>
+                    <progress id="dl-fullness" class="dl-progress" max="100" aria-label="当前饱足度" hidden></progress>
+                    <span id="dl-health" class="dl-health">健康状态待更新</span>
+                  </summary>
+                  <div class="dl-detail-body">
+                    <p id="dl-meals" class="dl-hint"></p>
+                    <p id="dl-recovery" class="dl-hint" hidden></p>
+                    <p class="dl-hint">饮食偏好</p>
+                    <ul id="dl-favorites" class="dl-list"></ul>
+                    <p class="dl-hint">温差与饮食影响</p>
+                    <ul id="dl-effects" class="dl-list"></ul>
+                  </div>
+                </details>
+              </section>
+              <section class="dl-card">
+                <h3><svg class="dl-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M5 3h14v18l-3-2-4 2-4-2-3 2ZM9 7l3 4 3-4m-3 4v6m-4-6h8m-8 3h8"/></svg><span>今日开销</span></h3>
+                <strong id="dl-cost" class="dl-number">—</strong>
+                <p id="dl-cost-empty" class="dl-empty">开销记录待更新</p>
+                <ul id="dl-expenses" class="dl-list"></ul>
+              </section>
+              <section class="dl-card">
+                <h3><svg class="dl-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><path d="M12 9v6m-3-3h6"/></svg><span>目标储蓄</span></h3>
+                <p id="dl-wish-name" class="dl-wish-name" hidden></p>
+                <p id="dl-savings-text" class="dl-hint" hidden></p>
+                <progress id="dl-savings" class="dl-progress dl-savings-progress" max="100" aria-label="目标储蓄进度" hidden></progress>
+                <p id="dl-wish-empty" class="dl-empty">小愿望清单待更新</p>
+              </section>
+              <section class="dl-card">
+                <h3><svg class="dl-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 7 9-4 9 4v10l-9 4-9-4Zm0 0 9 4 9-4m-9 4v10M7 5l10 4"/></svg><span>个人物品</span></h3>
+                <ul id="dl-assets" class="dl-assets"></ul>
+                <p id="dl-assets-empty" class="dl-empty">物品记录待更新</p>
+              </section>
+              <section class="dl-card">
+                <h3><svg class="dl-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M7 3h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Zm2 0v18M3 7h4m-4 5h4m-4 5h4m5-10h5m-5 5h5m-5 5h3"/></svg><span>最近生活事迹</span></h3>
+                <ol id="dl-events" class="dl-timeline"></ol>
+                <p id="dl-events-empty" class="dl-empty">生活记录待更新</p>
+              </section>
+            </div>
+          </div>
+        </section>
+        <section class="partner-panel" hidden aria-labelledby="partner-panel-title">
+          <h2 id="partner-panel-title">伙伴往来</h2>
+          <div class="partner-grid">
+            <section class="partner-card partner-card-active" aria-labelledby="partner-active-title">
+              <h3 id="partner-active-title"><svg class="partner-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m2 8 4-3 5 2m11 1-4-3-5 1-5 5 2 2 4-3 6 6M2 8l3 9 5 3 3-1m9-11-2 8-5 5-3-2m-5-5 6 5m-4-8 7 7"/></svg><span>当前活动</span></h3>
+              <p id="partner-active" class="partner-active-text" hidden></p>
+              <p id="partner-active-empty" class="partner-empty">暂无进行中的活动</p>
+            </section>
+            <section class="partner-card partner-card-events" aria-labelledby="partner-events-title">
+              <h3 id="partner-events-title"><svg class="partner-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="8" cy="8" r="5"/><path d="M8 5v3l2 1m5-4h6m-6 5h6M4 17h17M4 21h13"/></svg><span>往来记录</span></h3>
+              <ol id="partner-events" class="partner-timeline"></ol>
+              <p id="partner-events-empty" class="partner-empty">暂无往来记录</p>
+            </section>
+            <section class="partner-card partner-card-relations" aria-labelledby="partner-relations-title">
+              <h3 id="partner-relations-title"><svg class="partner-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="9" cy="7" r="4"/><path d="M2 21v-3a7 7 0 0 1 14 0v3M16 3a4 4 0 0 1 0 8m3 3a6 6 0 0 1 3 5v2"/></svg><span>关系档案</span></h3>
+              <ul id="partner-relations" class="partner-list"></ul>
+              <p id="partner-relations-empty" class="partner-empty">暂无关系记录</p>
+            </section>
+            <section class="partner-card partner-card-gifts" aria-labelledby="partner-gifts-title">
+              <h3 id="partner-gifts-title"><svg class="partner-card-icon" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m5 12 7 10 7-10-7 3Zm7 3V7m0 7L6 8m6 6 6-6"/><circle cx="12" cy="4" r="3"/><circle cx="5" cy="6" r="3"/><circle cx="19" cy="6" r="3"/><path d="m9 18 6 1"/></svg><span>花束礼物</span></h3>
+              <ul id="partner-gifts" class="partner-list"></ul>
+              <p id="partner-gifts-empty" class="partner-empty">暂无礼物往来</p>
+            </section>
+          </div>
+        </section>
+        <div class="settings-grid"><section class="settings-card"><h2>角色钱包</h2><p id="economy-status" role="status"></p><strong id="wallet-balance" class="balance">—</strong><label>每日零花钱（元）<input id="daily-allowance" type="number" min="0" step="0.01"></label><button id="save-allowance" type="button">保存每日零花钱</button><label>本次发放（元）<input id="allowance-amount" type="number" min="0.01" step="0.01" value="20"></label><button id="give-allowance" class="primary" type="button">发一笔零花钱</button><h3>最近收支流水</h3><ul id="wallet-ledger" class="note-list"></ul></section><section class="settings-card"><h2>礼物背包</h2><div id="gift-list"></div><h3>建筑功能 / 服务与价格</h3><p class="hint">进入“地图与自设地点”，点击地点或列表中的编辑，可设置服务标签、人均价格范围和可买礼物示例。</p><button id="edit-buildings" type="button">去地图编辑建筑</button></section>
+          <section class="settings-card">
+            <h2>职场打工与按周结算</h2>
+            <dl id="career-summary" class="career-meta"></dl>
+            <p id="last-autonomous-action" class="hint" hidden></p>
+            <button id="run-autonomy-tick" class="secondary" type="button">触发一次 AI 自主巡检</button>
+            <button id="trigger-unexpected-event" class="secondary" type="button">触发突发事件</button>
+            <label>长工岗位<select id="career-job-select"></select></label>
+            <button id="save-job" type="button" disabled>保存长工岗位</button>
+            <div class="open-career-fields">
+              <label>自设岗位<input id="custom-job-name" type="text" placeholder="自设岗位（如 夜市柠檬茶摊主）"></label>
+              <label>时薪（18–55 元）<input id="custom-job-rate" type="number" min="18" max="55" step="0.01" value="25" required></label>
+              <div class="career-actions">
+                <button id="imagine-job" type="button" disabled>AI 构思岗位</button>
+                <button id="apply-job" class="primary" type="button" disabled>投简历面试</button>
+              </div>
+            </div>
+            <label>即时结薪兼职<select id="career-gig-select"></select></label>
+            <div class="open-career-fields">
+              <label>自设兼职<input id="custom-gig-name" type="text" placeholder="留空则使用上方兼职"></label>
+              <label>兼职时薪（10–35 元）<input id="custom-gig-rate" type="number" min="10" max="35" step="0.01" value="18" required></label>
+            </div>
+            <button id="run-gig" type="button" disabled>完成一次兼职</button>
+            <button id="settle-week" class="primary" type="button" disabled>结算本周收入</button>
+          </section>
+          <section class="settings-card">
+            <h2>银行借贷（含利息）</h2>
+            <dl id="bank-summary" class="career-meta"></dl>
+            <p id="bank-hints" class="hint" hidden></p>
+            <label>借款或还款金额（元）<input id="bank-amount" type="number" min="0.01" step="0.01" value="100"></label>
+            <div class="field-row">
+              <button id="bank-borrow" type="button" disabled>借款</button>
+              <button id="bank-repay" type="button" disabled>还款</button>
+            </div>
+          </section>
+          <section class="settings-card">
+            <h2>梦想赛道与创业成长</h2>
+            <dl id="dream-summary" class="career-meta"></dl>
+            <label>梦想赛道<select id="dream-track-select"></select></label>
+            <button id="switch-dream" type="button" disabled>切换赛道</button>
+            <div class="open-career-fields">
+              <label>自设梦想<input id="custom-dream-name" type="text" placeholder="如 深海主题甜品店主理人" required></label>
+              <label>每周基础收入（250–900 元）<input id="custom-dream-rate" type="number" min="250" max="900" step="0.01" placeholder="默认 420"></label>
+              <div class="career-actions">
+                <button id="imagine-dream" type="button" disabled>AI 构思梦想</button>
+                <button id="save-custom-dream" type="button" disabled>保存自设梦想</button>
+              </div>
+            </div>
+            <button id="practice-dream" type="button" disabled>练习 2 小时</button>
+            <label>突破投入（元）<input id="dream-stake" type="number" min="0.01" step="0.01" value="100"></label>
+            <button id="attempt-dream" class="primary" type="button" disabled>尝试突破</button>
+          </section>
+          <section class="settings-card">
+            <h2>火车站与机场 · 跨省及出国远行</h2>
+            <div id="travel-active" class="trip-box"></div>
+            <label>目的地<select id="travel-dest"></select></label>
+            <div class="open-career-fields">
+              <label>查询其他目的地<input id="travel-world-query" type="search" placeholder="输入任意国内/海外城市或景点（如 大理 / 冰岛维克）"></label>
+              <div class="career-actions">
+                <button id="resolve-world-dest" type="button" disabled>查询天气与路程</button>
+                <button id="imagine-travel" type="button" disabled>AI 想去哪</button>
+              </div>
+            </div>
+            <div class="field-row">
+              <label>交通方式<select id="travel-mode"></select></label>
+              <label>停留天数<select id="travel-days"><option value="1">1 天</option><option value="2" selected>2 天</option><option value="3">3 天</option></select></label>
+            </div>
+            <fieldset class="companion-checks">
+              <legend>同行角色</legend>
+              <label class="check-row"><input class="travel-companion" type="checkbox" value="hajimi">哈基米</label>
+              <label class="check-row"><input class="travel-companion" type="checkbox" value="dafeiyu">大肥鱼</label>
+              <label class="check-row"><input class="travel-companion" type="checkbox" value="gpt">GPT</label>
+              <label class="check-row"><input class="travel-companion" type="checkbox" value="mang">芒</label>
+            </fieldset>
+            <p id="travel-preview" class="hint" aria-live="polite"></p>
+            <label class="check-row"><input id="travel-allow-debt" type="checkbox">允许票款造成钱包赤字</label>
+            <button id="start-travel" class="primary" type="button" disabled>预订往返行程</button>
+          </section>
+        </div>
+      </section>
+      <section id="tab-transports" class="tab-panel" role="tabpanel" hidden>
+        <div class="settings-card"><h2>交通方式工具设置</h2><p class="hint">速度单位 km/h，步行上限单位 km，费用单位元。可添加“小电驴”等新工具。</p><p id="transports-status" role="status"></p><div id="unlocked-transports" aria-live="polite"></div><div id="transport-rows"></div><div><button id="add-transport" type="button">＋自定义交通方式</button> <button id="save-transports" class="primary" type="button">保存交通方式</button></div><label>Demo 路线体验<select id="route-mode"></select></label><label class="check-row"><input id="show-route" type="checkbox" checked>显示当前出行路线（放大到 1.2x 后显示）</label></div>
+      </section>
+      <section id="tab-places" class="tab-panel" role="tabpanel" hidden>
+        <section id="rw-map" aria-label="常居生活圈">
+          <div class="rw-tools">
+            <button data-layer="local" aria-pressed="true">示意</button>
+            <button data-layer="2d">2D</button><button data-layer="3d">3D 立体</button>
+            <button data-layer="sat">卫星+路网</button><button id="rw-home">回家</button>
+            <button id="rw-setup">3 步向导 / 地图配置</button>
+          </div>
+          <div id="rw-stage"></div>
+          <div class="rw-tools"><span id="rw-legend"></span><span id="rw-status" role="status"></span></div>
+        </section>
+        <dialog class="poi-dialog" id="rw-guide" aria-labelledby="rw-step">
+          <form autocomplete="off">
+            <div class="section-heading"><h2 id="rw-step"></h2><button type="button" aria-label="关闭" class="icon-button">×</button></div>
+            <section>
+              <label>家的名称<input name="home_name" maxlength="120" required pattern=".*\S.*"></label>
+              <p class="hint">同名常居点会更新，换新名称会保留原地点。请核对高德坐标。</p>
+              <div class="field-row">
+                <label>经度<input name="lon" type="number" min="-180" max="180" step="any" required></label>
+                <label>纬度<input name="lat" type="number" min="-90" max="90" step="any" required></label>
+              </div>
+              <label>常居圈半径（米）<input name="home_radius_m" type="number" min="1" required></label>
+            </section>
+            <section hidden>
+              <label>高德 JS Key<input type="password" name="amap_js_key"></label>
+              <label>高德安全密钥<input type="password" name="amap_js_security_code"></label>
+              <label>百度 AK<input type="password" name="baidu_ak"></label>
+              <p class="hint">均为选填，清空可移除。浏览器可读取这些值。地标解析另需引擎的高德 Web Key。</p>
+            </section>
+            <section hidden>
+              <label class="check-row"><input type="checkbox" name="blur_public_coords" checked>对外模糊经纬度</label>
+              <label class="check-row"><input type="checkbox" name="allow_cloud_ref_photo">允许云端生图使用参考图</label>
+              <p class="hint">在线地图、地标解析和街景功能会向相应地图服务发送定位信息。</p>
+            </section>
+            <span role="status"></span>
+            <div class="dialog-actions"><button type="button">上一步</button><button class="primary">下一步</button></div>
+          </form>
+        </dialog>
+        <dialog class="poi-dialog" id="rw-street" aria-label="360° 街景">
+          <div class="section-heading"><strong></strong><button aria-label="关闭">×</button></div>
+          <p role="status"></p><div id="rw-panorama"></div>
+        </dialog>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="poi-dialog" class="poi-dialog"><form id="poi-form" method="dialog"><div class="section-heading"><h2 id="poi-dialog-title">设定一个地点</h2><button id="poi-close" type="button" class="icon-button" aria-label="关闭">×</button></div><p id="poi-coordinates" class="hint"></p><input id="poi-id" type="hidden"><input id="poi-x" type="hidden"><input id="poi-y" type="hidden"><label>名称<input id="poi-name" type="text" maxlength="120" required placeholder="例如：常去的面包店"></label><label>类型<select id="poi-category"><option value="home">家</option><option value="metro">地铁站</option><option value="bus_stop">公交站</option><option value="train_station">火车站</option><option value="airport">机场</option><option value="park">公园</option><option value="mall">商圈</option><option value="food_street">小吃街</option><option value="campus">校园</option><option value="other">展馆或其它</option></select></label><label>建筑功能 / 服务标签（逗号分隔）<input id="poi-services" maxlength="500" placeholder="餐饮，购物，阅读"></label><div class="field-row"><label>人均最低（元）<input id="poi-price-min" type="number" min="0" step="0.01" value="0"></label><label>人均最高（元）<input id="poi-price-max" type="number" min="0" step="0.01" value="0"></label></div><label>可买礼物示例（逗号分隔）<input id="poi-gifts" maxlength="500" placeholder="手绘书签，城市明信片"></label><label class="check-row"><input id="poi-indoor" type="checkbox">室内地点</label><label class="check-row"><input id="poi-home" type="checkbox">设成默认小窝</label><div class="dialog-actions"><button id="poi-delete" type="button" class="danger" hidden>删除点位</button><button id="poi-save" class="primary" type="submit">保存地点</button></div></form></dialog>
+  <dialog id="photo-dialog" class="photo-dialog"><div class="section-heading"><h2 id="photo-dialog-title">生活现场照</h2><button id="photo-close" type="button" class="icon-button" aria-label="关闭">×</button></div><img id="photo-dialog-img" alt="场景配图"><p id="photo-dialog-meta" class="hint"></p></dialog>
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+  <div hidden aria-hidden="true">
+    <img id="sprite-hajimi" src="pet_hajimi.png" alt="">
+    <img id="sprite-hajimi-avatar" src="pet_hajimi_avatar.png" alt="">
+    <img id="sprite-dafeiyu" src="pet_dafeiyu.png" alt="">
+    <img id="sprite-dafeiyu-avatar" src="pet_dafeiyu_avatar.png" alt="">
+    <img id="sprite-gpt" src="pet_gpt.png" alt="">
+    <img id="sprite-gpt-avatar" src="pet_gpt_avatar.png" alt="">
+    <img id="sprite-mang" src="pet_mang.png" alt="">
+    <img id="sprite-mang-avatar" src="pet_mang_avatar.png" alt="">
+  </div>
+  <button id="snapshot" type="button" class="primary" aria-haspopup="dialog">📸 <span>立刻拍今日照</span></button>
+  <dialog id="snapshot-dialog" aria-labelledby="snapshot-title">
+    <div class="section-heading"><h2 id="snapshot-title">今日照</h2>
+      <form method="dialog"><button class="icon-button" aria-label="关闭">×</button></form>
+    </div>
+    <p role="status"><strong id="snapshot-status"></strong> <span id="snapshot-reason"></span></p>
+    <div id="snapshot-images"></div>
+    <div class="dialog-actions"><button id="snapshot-retry" class="primary">重试</button></div>
+  </dialog>
+  <noscript>请开启浏览器 JavaScript 以查看可视化城市生活控制台。</noscript>
+</body>
+</html>

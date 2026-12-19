@@ -1,0 +1,981 @@
+"""AstrBot plugin shell for City Life Engine (Stage 1 text loop + shared multi-instance bridge)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import random
+from datetime import datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+from astrbot.api import AstrBotConfig, logger
+from astrbot.api.event import AstrMessageEvent, MessageChain, filter
+from astrbot.api.event.filter import PermissionType
+from astrbot.api.message_components import Image, Plain
+from astrbot.api.provider import ProviderRequest
+from astrbot.api.star import Context, Star, StarTools, register
+
+from .core.client import EngineGateway
+from .core.owner_observer import OwnerObserverService, extract_owner_state_from_text
+from .core.place_service import PlaceService
+from .core.engine import CityLifeEngine, LIFE_DEFAULTS, MAP_DEFAULTS
+from .core.models import ALLOWED_MEMORY_CLASSES, now_in_tz
+from .core.server import CityLifeHTTPServer
+from .core import local_peers, social
+
+
+@register(
+    "astrbot_plugin_city_life",
+    "老板QAQ",
+    "AI伙伴真实城市动态生活插件（阶段一纯文字闭环 + 双实例共享核心引擎）",
+    "1.1.0",
+)
+class CityLifePlugin(Star):
+    """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
+
+    def __init__(self, context: Context, config: AstrBotConfig | None = None) -> None:
+        super().__init__(context, config)
+        self.config = config
+        self.tz_name = "Asia/Shanghai"
+        self.auto_adapt_rain_to_indoor = bool(self._cfg("auto_adapt_rain_to_indoor", True))
+        self.render_window_start = str(self._cfg("render_window_start", "01:30"))
+        self.render_window_end = str(self._cfg("render_window_end", "06:00"))
+        self.allow_auto_render_on_missing = bool(self._cfg("allow_auto_render_on_missing", False))
+        self.engine: CityLifeEngine | None = None
+        self.http_server: CityLifeHTTPServer | None = None
+        self.gateway: EngineGateway
+        self._bg_task: asyncio.Task | None = None
+        self._last_evening_plan_date = ""
+        self._last_morning_cal_date = ""
+        self._last_seen_block_id = ""
+        try:
+            self._main_loop = asyncio.get_running_loop()
+        except RuntimeError:
+            self._main_loop = None
+        self._setup_runtime()
+
+    def _cfg(self, key: str, default: Any) -> Any:
+        if self.config is None:
+            return default
+        return self.config.get(key, default)
+
+    def _save_cfg(self, key: str, value: Any) -> None:
+        if self.config is None:
+            return
+        self.config[key] = value
+        save_fn = getattr(self.config, "save_config", None)
+        if callable(save_fn):
+            save_fn()
+
+    def _setup_runtime(self) -> None:
+        mode = str(self._cfg("engine_mode", "embedded")).strip()
+        if mode == "remote":
+            remote_url = str(self._cfg("shared_engine_url", "http://127.0.0.1:8765"))
+            self.gateway = EngineGateway(remote_url=remote_url)
+            logger.info("CityLife running in remote mode -> %s", remote_url)
+        else:
+            data_dir = StarTools.get_data_dir("astrbot_plugin_city_life")
+            backup_dir = str(self._cfg("backup_dir", "")).strip() or None
+            self.engine = CityLifeEngine(
+                data_dir=data_dir,
+                backup_dir=backup_dir,
+                tz_name=self.tz_name,
+                max_daily_replans=int(self._cfg("max_daily_replans", 3)),
+                max_reject_rounds=int(self._cfg("max_reject_rounds", 2)),
+                tea_house_max_daily=int(self._cfg("tea_house_max_daily", 2)),
+                tea_house_cooldown_min=int(self._cfg("tea_house_cooldown_minutes", 90)),
+                enable_desktop_toast=bool(self._cfg("enable_desktop_toast", True)),
+                emotion_engine_url=str(self._cfg("emotion_engine_url", "http://127.0.0.1:8766")),
+            )
+            self.engine.daily_enabled = bool(self._cfg("enable_daily_life", True))
+            self.engine.health_enabled = bool(self._cfg("enable_health", False))
+            self.engine.social_enabled = bool(self._cfg("enable_social", False))
+            self.engine.social_board_path = local_peers.board_path(self._cfg("social_board_path", ""))
+            self.engine.social_cid = str(
+                self._cfg("character_id", "hajimi")
+            ).strip()
+            self.engine.social_name = str(
+                self._cfg("display_name", self.engine.social_cid)
+                or self.engine.social_cid
+            ).strip()
+            self.engine.social_city = str(self._cfg("city_name", "上海")).strip()
+            self.engine.social_peers = [
+                str(peer).strip()
+                for peer in (
+                    self._cfg("joint_character_ids", [self.engine.social_cid]) or []
+                )
+                if str(peer).strip()
+                and str(peer).strip() != self.engine.social_cid
+            ]
+            self.engine.social_autonomy_enabled = bool(
+                self._cfg("enable_ai_autonomy", True)
+            )
+            self.engine.update_panel_settings({
+                "enable_ai_autonomy": bool(self._cfg("enable_ai_autonomy", True)),
+                **{key: self._cfg(key, default) for key, default in {**MAP_DEFAULTS, **LIFE_DEFAULTS}.items()},
+                "amap_web_key": str(self._cfg("amap_web_key", "")),
+                "model_family": str(self._cfg("model_family", "anima")),
+                "city_name": str(self._cfg("city_name", "上海")),
+                "character_id": str(self._cfg("character_id", "hajimi")),
+                "image_window_start": self.render_window_start,
+                "image_window_end": self.render_window_end,
+                "auto_fill_images": self.allow_auto_render_on_missing,
+                "enable_comfy_render": bool(self._cfg("allow_auto_render_on_missing", False)),
+            }, initial=True)
+            self.engine.comfy.comfy_url = (
+                str(self._cfg("comfy_url", "http://127.0.0.1:8188")).strip().rstrip("/")
+                or "http://127.0.0.1:8188"
+            )
+            self.engine.comfy.python_exe = str(self._cfg("comfy_python_exe", "")).strip()
+            self.engine.comfy.main_py = str(self._cfg("comfy_main_py", "")).strip()
+            self.engine.comfy.extra_args = [
+                str(x) for x in (self._cfg("comfy_extra_args", []) or []) if str(x).strip()
+            ]
+            self.engine.comfy.ollama_url = (
+                str(self._cfg("ollama_url", "http://127.0.0.1:11434")).strip().rstrip("/")
+            )
+            evict_cfg = self._cfg("ollama_evict_models", ["qwen2.5:7b", "bge-m3"])
+            if isinstance(evict_cfg, list):
+                self.engine.comfy.ollama_evict_models = [str(x).strip() for x in evict_cfg if str(x).strip()]
+            self.engine.ensure_default_city_map(
+                city_name=str(self._cfg("city_name", "上海")),
+                center_lat=float(self._cfg("center_lat", 31.2304)),
+                center_lon=float(self._cfg("center_lon", 121.4737)),
+            )
+            self.engine.get_or_create_profile(
+                character_id=str(self._cfg("character_id", "hajimi")),
+                display_name=str(self._cfg("display_name", "哈基米")),
+                persona_summary=str(self._cfg("persona_summary", "")),
+            )
+            if str(self._cfg("character_id", "hajimi")) != "dafeiyu":
+                self.engine.get_or_create_profile(
+                    character_id="dafeiyu",
+                    display_name="大肥鱼",
+                    persona_summary="圆滚滚又元气十足的城市鱼鱼伙伴，喜欢在公园水岸、小吃街和咖啡小店慢悠悠逛街，也喜欢和哈基米偶尔约着逛逛。",
+                )
+            if str(self._cfg("character_id", "hajimi")) != "gpt":
+                self.engine.get_or_create_profile(
+                    character_id="gpt",
+                    display_name="GPT",
+                    persona_summary="银白微薰紫发的龙娘姐姐（XIAO3），有点毒舌又自带温和反差，喜欢深夜在书店、安静角落和城市高处看灯火，也会和哈基米、大肥鱼偶尔同城碰面。",
+                )
+            if str(self._cfg("character_id", "hajimi")) != "mang":
+                self.engine.get_or_create_profile(
+                    character_id="mang",
+                    display_name="芒",
+                    persona_summary="偏安静、爱琢磨的橙发书卷搭子，像书桌上一盏不刺眼的小灯，喜欢安静的书店、咖啡角落与散步，偶尔和哈基米、大肥鱼、GPT同城碰面。",
+                )
+            self.engine.register_alert_callback(self._on_engine_alert)
+            if bool(self._cfg("host_shared_server", True)):
+                port = int(self._cfg("shared_server_port", 8765))
+                try:
+                    self.http_server = CityLifeHTTPServer(
+                        self.engine, port=port, career_llm_fn=self._panel_llm_fn,
+                    )
+                    self.http_server.start()
+                    logger.info("CityLife shared HTTP server started on 127.0.0.1:%s", port)
+                except OSError as exc:
+                    self.engine.runtime_degraded = True
+                    self.engine.runtime_degradation_reason = "HTTP bind failed"
+                    logger.warning(
+                        "Shared HTTP port %s busy (%s); falling back to embedded-only.",
+                        port,
+                        exc,
+                    )
+            self.gateway = EngineGateway(engine=self.engine)
+
+        self._bg_task = asyncio.create_task(self._scheduler_loop())
+
+    async def terminate(self) -> None:
+        if self._bg_task and not self._bg_task.done():
+            self._bg_task.cancel()
+            try:
+                await self._bg_task
+            except asyncio.CancelledError:
+                pass
+        if self.http_server is not None:
+            self.http_server.stop()
+
+    async def _on_engine_alert(self, component: str, message: str) -> None:
+        """Loud failure hook: push error notice directly to configured QQ/admin session."""
+        target = str(self._cfg("alert_session", "")).strip() or str(
+            self._cfg("tea_house_group_session", "")
+        ).strip()
+        if not target:
+            return
+        try:
+            chain = MessageChain().message(
+                f"⚠️【CityLife 运行告警 - {component}】\n{message}"
+            )
+            await self.context.send_message(target, chain)
+        except Exception as exc:
+            logger.warning("Failed sending QQ alert: %s", exc)
+
+    def _pick_provider_id(self) -> str | None:
+        prov = self.context.get_using_provider()
+        if prov is not None:
+            return prov.meta().id
+        all_provs = self.context.get_all_providers()
+        if all_provs:
+            return all_provs[0].meta().id
+        return None
+
+    async def _call_text_llm(self, prompt: str) -> str:
+        pid = self._pick_provider_id()
+        if not pid:
+            raise RuntimeError("AstrBot 尚未配置可用的文本大模型 Provider")
+        resp = await self.context.llm_generate(chat_provider_id=pid, prompt=prompt)
+        return (resp.completion_text or "").strip()
+
+    async def _panel_llm_fn(self, prompt: str) -> str:
+        """Run the panel request on AstrBot's event loop."""
+        if self._main_loop is None or not self._pick_provider_id():
+            return ""
+        future = asyncio.run_coroutine_threadsafe(
+            self._call_text_llm(prompt), self._main_loop,
+        )
+        return await asyncio.to_thread(future.result, 45)
+
+    async def _call_vision_llm(self, prompt: str, image_paths: list[str]) -> str:
+        pid = self._pick_provider_id()
+        if not pid:
+            raise RuntimeError("AstrBot 尚未配置可用的支持看图的大模型 Provider")
+        resp = await self.context.llm_generate(
+            chat_provider_id=pid, prompt=prompt, image_urls=image_paths
+        )
+        return (resp.completion_text or "").strip()
+
+    async def _scheduler_loop(self) -> None:
+        """Background ticker for weather calibration, 15-min meetup recheck, and tea-house posts."""
+        await asyncio.sleep(5)
+        while True:
+            try:
+                now_dt = now_in_tz(self.tz_name)
+                today_str = now_dt.strftime("%Y-%m-%d")
+                cid = str(self._cfg("character_id", "hajimi"))
+
+                try:
+                    await asyncio.to_thread(local_peers.pulse, self, cid, now_dt)
+                except Exception as exc:
+                    logger.error("CityLife 本机伙伴定时结算失败 (%s): %s", cid, exc)
+
+                if self.engine is not None:
+                    # 1. Bootstrapping missed today's plan if laptop was off overnight
+                    if self.engine.storage.load_plan(cid, today_str) is None:
+                        chars = list(self._cfg("joint_character_ids", [cid]) or [cid])
+                        try:
+                            llm_fn = self._call_text_llm if self._pick_provider_id() else None
+                            await self.engine.plan_for_date(
+                                character_ids=chars,
+                                target_date=today_str,
+                                llm_fn=llm_fn,
+                                primary_poster=cid,
+                            )
+                        except Exception as exc:
+                            await self.engine.notifier.report_error(
+                                "bootstrap_plan", f"补生成今日剧本失败: {exc}"
+                            )
+
+                    # 2. Morning weather calibration (>= 07:30)
+                    if (now_dt.hour, now_dt.minute) >= (7, 30) and self._last_morning_cal_date != today_str:
+                        snap = await self.engine.refresh_weather(today_str, calibrate=True)
+                        if snap.weather_changed:
+                            logger.info("Weather shifted for %s: %s", today_str, snap.summary_text())
+                            if self.auto_adapt_rain_to_indoor:
+                                chars = list(dict.fromkeys([cid, *(self._cfg("joint_character_ids", [cid]) or [])]))
+                                for character_id in chars:
+                                    changed, message = await asyncio.to_thread(
+                                        self.engine.auto_adapt_weather_shift, character_id, now_dt
+                                    )
+                                    if changed:
+                                        await self._send_weather_adaptation_notice(character_id, message)
+                        self._last_morning_cal_date = today_str
+
+                    # 社交先于饮食结算；只连接本机嵌入式引擎。
+                    try:
+                        if str(self._cfg("engine_mode", "embedded")).strip() != "remote":
+                            self.engine.social_enabled = bool(
+                                self._cfg("enable_social", False)
+                            )
+                            raw_board = self._cfg("social_board_path", "")
+                            self.engine.social_board_path = (
+                                local_peers.board_path(raw_board)
+                                if "local_peers" in globals()
+                                else str(raw_board or "").strip()
+                            )
+                            self.engine.social_autonomy_enabled = bool(
+                                self._cfg("enable_ai_autonomy", True)
+                            )
+                            await asyncio.to_thread(
+                                social.tick, self.engine, cid, now_dt,
+                            )
+                    except Exception as exc:
+                        logger.error(
+                            "CityLife 伙伴社交结算失败 (%s): %s", cid, exc,
+                        )
+
+                    # 在线程中推进生活，先于晚间生成明日计划。
+                    for daily_cid in (cid,):
+                        daily_cid = str(daily_cid).strip()
+                        if not daily_cid:
+                            continue
+                        try:
+                            await asyncio.to_thread(
+                                self.engine.run_daily_life_tick,
+                                daily_cid,
+                                now_dt,
+                            )
+                        except Exception as exc:
+                            logger.error(
+                                "CityLife 生活结算失败 (%s): %s", daily_cid, exc,
+                            )
+
+                    # 3. 15-min pre-meetup verification
+                    self.engine.run_pre_meetup_checks(now=now_dt)
+
+                    # 4. Nightly next-day plan + backup (>= 22:30)
+                    if (
+                        (now_dt.hour, now_dt.minute) >= (22, 30)
+                        and self._last_evening_plan_date != today_str
+                    ):
+                        self._last_evening_plan_date = today_str
+                        tomorrow_str = (now_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+                        chars = list(dict.fromkeys([cid, *(self._cfg("joint_character_ids", [cid]) or [])]))
+                        llm_fn = self._call_text_llm if self._pick_provider_id() else None
+                        try:
+                            await self.engine.plan_for_date(
+                                character_ids=chars,
+                                target_date=tomorrow_str,
+                                llm_fn=llm_fn,
+                                primary_poster=cid,
+                            )
+                            self.engine.run_backup()
+                        except Exception as exc:
+                            await self.engine.notifier.report_error(
+                                "nightly_plan", f"次日剧本/备份失败: {exc}"
+                            )
+
+                    # 4b. Daytime unexpected event trigger (10:30 - 20:30)
+                    if (10, 30) <= (now_dt.hour, now_dt.minute) <= (20, 30):
+                        await self._tick_unexpected_events(cid, now_dt)
+
+                # 5. Track block transitions -> record visit snapshots & optional tea-house post
+                await self._tick_active_block(cid)
+
+                # 6. Pre-render scene photos via ComfyUI when enabled & policy permits
+                if self.engine is not None and self.engine.is_comfy_enabled():
+                    settings = self.engine.get_panel_settings()
+                    chars = list(dict.fromkeys([cid, *(self._cfg("joint_character_ids", [cid]) or [])]))
+                    weather_snap = self.engine.storage.load_weather(today_str)
+                    weather_desc = weather_snap.summary_text() if weather_snap else ""
+                    tomorrow_str = (now_dt + timedelta(days=1)).strftime("%Y-%m-%d")
+                    budget = 1
+                    for target_d, w_desc in ((today_str, weather_desc), (tomorrow_str, "")):
+                        for char_id in chars:
+                            if budget <= 0:
+                                break
+                            plan_obj = self.engine.storage.load_plan(char_id, target_d)
+                            if plan_obj is None:
+                                continue
+                            did = await asyncio.to_thread(
+                                self.engine.comfy.render_plan_blocks,
+                                char_id,
+                                target_d,
+                                [b.to_dict() for b in plan_obj.blocks],
+                                w_desc,
+                                settings=settings,
+                                now_dt=now_dt,
+                                max_blocks=budget,
+                            )
+                            budget -= did
+            except asyncio.CancelledError:
+                raise
+            except Exception as exc:
+                logger.warning("Scheduler tick error: %s", exc)
+                if self.engine is not None:
+                    await self.engine.notifier.report_error("scheduler", str(exc))
+            await asyncio.sleep(180)
+
+    async def _tick_unexpected_events(self, cid: str, now_dt: datetime) -> None:
+        """为每个角色保存当天的触发小时，让重启后的巡检沿用同一时间。"""
+        engine = self.engine
+        if engine is None or not engine.get_panel_settings().get("enable_ai_autonomy", True):
+            return
+        today = now_dt.date().isoformat()
+        chars = dict.fromkeys([cid, *(self._cfg("joint_character_ids", [cid]) or [])])
+        llm_fn = self._call_text_llm if self._pick_provider_id() else None
+        for char_id in chars:
+            try:
+                if engine.storage.get_setting(f"unexpected_event_day:{char_id}") == today:
+                    continue
+                key = f"unexpected_target_hour:{char_id}:{today}"
+                hour = engine.storage.get_setting(key)
+                if hour is None:
+                    hour = random.randint(11, 19)
+                    engine.storage.set_setting(key, hour)
+                if now_dt.hour >= hour:
+                    await engine.trigger_unexpected_event(char_id, llm_fn=llm_fn, now=now_dt)
+            except Exception as exc:
+                logger.warning("CityLife 突发事件处理失败 (%s): %s", char_id, exc)
+
+    async def _send_weather_adaptation_notice(self, character_id: str, message: str) -> None:
+        """天气改排是工作提醒，直接发送且不占用茶馆动态名额或冷却。"""
+        target = str(self._cfg("alert_session", "")).strip() or str(
+            self._cfg("tea_house_group_session", "")
+        ).strip()
+        if not target:
+            logger.info("CityLife %s: %s", character_id, message)
+            return
+        try:
+            await self.context.send_message(
+                target, MessageChain().message(f"{message}\n（角色：{character_id}）")
+            )
+        except Exception as exc:
+            logger.error("天气改排提醒发送失败: %s", exc)
+
+    async def _tick_active_block(self, character_id: str) -> None:
+        state = await self.gateway.get_state(character_id)
+        blk = state.get("active_block")
+        if blk and self.engine is not None:
+            await asyncio.to_thread(self.engine.sync_active_block_emotion, character_id)
+        if not blk or blk.get("block_id") == self._last_seen_block_id:
+            return
+        self._last_seen_block_id = str(blk["block_id"])
+
+        if self.engine is not None and not (blk.get("activity_cost", 0) or blk.get("travel_cost", 0)):
+            self.engine.memory.record_poi_visit(
+                character_id=character_id,
+                poi_id=str(blk["poi_id"]),
+                poi_name=str(blk["poi_name"]),
+                summary=str(blk["activity"]),
+            )
+
+        if not bool(self._cfg("enable_proactive_tea_house", True)):
+            return
+        if not blk.get("is_highlight"):
+            return
+        group_session = str(self._cfg("tea_house_group_session", "")).strip()
+        if not group_session:
+            return
+
+        # Hard cooldown + single-poster lock checked BEFORE generating prose
+        slot_key = str(blk["block_id"])
+        draft_text = f"（正在{blk['poi_name']}：{blk['activity']}）"
+        if self._pick_provider_id():
+            try:
+                draft_text = await self._call_text_llm(
+                    f"你是【{self._cfg('display_name', character_id)}】（{self._cfg('persona_summary', '')}）。"
+                    f"你现在在{blk['poi_name']}，状态是：{blk['activity']}。"
+                    f"{('同城动态：' + blk['meetup_note']) if blk.get('meetup_note') else ''}"
+                    "请用一句自然随性的口语在交流茶馆群里发个日常小动态（不超过45字，不生硬报地址坐标，不刷屏感叹号）。"
+                )
+            except Exception:
+                pass
+
+        claim = await self.gateway.claim_tea_house_slot(
+            group_id=group_session,
+            character_id=character_id,
+            slot_key=slot_key,
+            content=draft_text,
+        )
+        if claim.get("allowed"):
+            photo_path: Path | None = None
+            try:
+                cache_dir = StarTools.get_data_dir("astrbot_plugin_city_life") / "remote_media_cache"
+                photo_path = await self.gateway.resolve_block_photo(
+                    character_id,
+                    str(state.get("date") or now_in_tz(self.tz_name).strftime("%Y-%m-%d")),
+                    blk,
+                    str(state.get("weather_summary") or ""),
+                    allow_render=True,
+                    cache_dir=cache_dir,
+                )
+            except Exception as exc:
+                logger.warning("茶馆配图获取失败，降级仅发文字: %s", exc)
+            try:
+                chain = MessageChain([Plain(draft_text)])
+                if photo_path is not None and photo_path.is_file():
+                    chain.chain.append(Image.fromFileSystem(str(photo_path)))
+                await self.context.send_message(group_session, chain)
+            except Exception as exc:
+                logger.error("茶馆动态发送失败，释放占位记录: %s", exc)
+                await self.gateway.release_tea_house_slot(group_session, slot_key)
+
+    # --- Silent context injection ---
+    @staticmethod
+    def _is_daily_life_care(message: str) -> bool:
+        """仅识别直接对角色表达的关怀，排除否定、转述和假设。"""
+        import re
+
+        positive = (
+            "关心你", "担心你", "你要注意身体", "你注意身体",
+            "你要多喝水", "你多喝水", "你早点休息", "你要早点休息",
+            "你好好休息", "你要好好休息", "你要照顾好自己",
+            "你还好吗", "你身体怎么样", "你有没有不舒服", "你生病了吗",
+            "早点休息", "多喝点热水", "好好休息", "好点了吗",
+        )
+        negative = (
+            "不关心", "不担心", "不用关心", "不用担心", "别关心",
+            "别担心", "不要关心", "不要担心", "不用休息", "不要休息",
+            "别休息", "不必休息", "不用喝水", "不要喝水", "别喝水",
+            "不需要", "不想", "才不", "并不", "不是", "没有",
+            "不用", "不要", "别", "不必", "无需", "不能", "不该",
+            "不准", "不可", "勿", "才怪",
+        )
+        indirect = (
+            "如果", "假如", "假设", "比如", "例如", "举例",
+            "转述", "引用", "翻译", "复述", "台词", "怎么说",
+            "他说", "她说", "我说过", "你说",
+            "它说", "有人说", "说过", "说了", "说：", "说:",
+            "转告", "转达", "让你", "叫你",
+        )
+        text = str(message or "").strip()
+        if not text or any(mark in text for mark in ('"', "'", "“", "”", "「", "」", "`")):
+            return False
+        if any(token in text for token in indirect):
+            return False
+        for clause in re.split(r"[，,。！？!?；;\n]+", text):
+            if any(token in clause for token in negative):
+                continue
+            if any(token in clause for token in positive):
+                return True
+        return False
+
+    def _observe_private_message(self, text):
+        if self.engine.get_panel_settings()["enable_owner_observation"]:
+            OwnerObserverService(self.engine.storage).observe_chat_message(text)
+
+    def _private_reference(self, block):
+        if self.engine.get_panel_settings()["send_dual_real_place_photo"]:
+            places = PlaceService(self.engine.storage, self.engine.data_dir)
+            place = places.block_place(block)
+            if place:
+                return places.latest_reference(place["id"])[1]
+
+    @filter.on_llm_request()
+    async def inject_city_life_context(
+        self, event: AstrMessageEvent, req: ProviderRequest
+    ) -> None:
+        """Silently attach non-mandatory current life status & categorized memories."""
+        try:
+            if self.engine is not None and (event.is_private_chat() or event.is_admin()):
+                text = event.get_message_str()
+                if extract_owner_state_from_text(text):
+                    await asyncio.to_thread(self._observe_private_message, text)
+        except Exception:
+            logger.debug("跳过本次主人观测")
+        cid = str(self._cfg("character_id", "hajimi"))
+        try:
+            if (
+                self.engine is None
+                and self._cfg("enable_ai_autonomy", False)
+                and self._cfg("enable_daily_life", True)
+                and self._cfg("enable_health", False)
+                and event.is_private_chat()
+                and self._is_daily_life_care(event.get_message_str())
+            ):
+                await asyncio.to_thread(
+                    local_peers.pulse, self, cid, now_in_tz(self.tz_name), True
+                )
+        except Exception as exc:
+            logger.error("CityLife 本机伙伴关怀结算失败 (%s): %s", cid, exc)
+        try:
+            if (
+                self.engine is not None
+                and self.engine.daily_enabled
+                and self.engine.health_enabled
+                and event.is_private_chat()
+                and self._is_daily_life_care(event.get_message_str())
+            ):
+                try:
+                    await asyncio.to_thread(
+                        self.engine.run_daily_life_tick,
+                        cid,
+                        now_in_tz(self.tz_name),
+                        care=True,
+                    )
+                except Exception as exc:
+                    logger.error("CityLife 关怀结算失败 (%s): %s", cid, exc)
+            state = await self.gateway.get_state(cid)
+            note = str(state.get("context_note") or "").strip()
+            if note:
+                req.system_prompt = (req.system_prompt or "").rstrip() + "\n\n" + note
+        except Exception as exc:
+            logger.debug("CityLife context injection skipped: %s", exc)
+
+    # --- LLM Tools (called optionally by AI) ---
+    @filter.llm_tool(name="city_life_bank_action")
+    async def city_life_bank_action(
+        self, event: AstrMessageEvent, action: str, amount: float, reason: str = "",
+    ) -> str:
+        """办理当前角色的银行借款或还款，单次最多 2000 元。
+
+        Args:
+            action(string): borrow 借款，repay 还款。
+            amount(number): 要办理的金额。
+            reason(string): 这次借款或还款的缘由。
+        """
+        if self.engine is None and not self._cfg("enable_ai_autonomy", True):
+            return "AI 自主行动已关闭。"
+        cid = str(self._cfg("character_id", "hajimi"))
+        try:
+            result = await self.gateway.bank_action(cid, action, amount, autonomous=True)
+            return json.dumps({key: result[key] for key in ("ok", "amount", "loan")}, ensure_ascii=False)
+        except ValueError as exc:
+            return f"银行操作未完成：{exc}"
+        except Exception as exc:
+            logger.error("CityLife 银行工具调用失败: %s", exc)
+            return "银行操作暂时失败。"
+
+    @filter.llm_tool(name="city_life_career_action")
+    async def city_life_career_action(
+        self, event: AstrMessageEvent, action: str, name: str = "", hourly_rate: float = 24.0,
+        hours: float = 3, track_id: str = "", stake: float = 100.0,
+    ) -> str:
+        """参加面试、做兼职或练习及挑战梦想。
+
+        Args:
+            action(string): apply 面试，gig 兼职，switch 切换梦想，custom 自订梦想，
+                practice 练习，attempt 挑战。
+            name(string): 自定义岗位或梦想名称。
+            hourly_rate(number): 自定义岗位时薪，自订梦想时传周收入。
+            hours(number): 兼职或梦想练习时长。
+            track_id(string): 预设梦想或岗位的 ID。
+            stake(number): 梦想挑战投入，最多 500 元。
+        """
+        if self.engine is None and not self._cfg("enable_ai_autonomy", True):
+            return "AI 自主行动已关闭。"
+        cid = str(self._cfg("character_id", "hajimi"))
+        try:
+            if action in {"apply", "gig"}:
+                payload = {"job_id": track_id or None}
+                if name.strip():
+                    payload["custom_job"] = {"name": name, "hourly_rate": hourly_rate, "hours": hours}
+            else:
+                payload = {
+                    "action": action, "track_id": track_id, "name": name,
+                    "weekly_rate": hourly_rate, "hours": hours, "stake": stake,
+                }
+                action = "dream"
+            result = await self.gateway.career_action(cid, action, payload, autonomous=True)
+            career = result["career"]
+            summary = {key: result[key] for key in ("ok", "passed", "interview", "gig") if key in result}
+            summary.update(job=career["job_name"], dream=career["dream_name"],
+                           dream_tier=career["dream_tier"], effort=career["effort"])
+            if "attempt" in result:
+                summary["breakthrough"] = result["attempt"]["success"]
+            return json.dumps(summary, ensure_ascii=False)
+        except ValueError as exc:
+            return f"职业操作未完成：{exc}"
+        except Exception as exc:
+            logger.error("CityLife 职业工具调用失败: %s", exc)
+            return "职业操作暂时失败。"
+
+    @filter.llm_tool(name="city_life_travel_action")
+    async def city_life_travel_action(
+        self, event: AstrMessageEvent, destination_name: str, mode: str = "train",
+        companions: str = "", visit_days: int = 2, allow_debt: bool = False,
+    ) -> str:
+        """用现金购买境内往返车票或机票，出发前须还清贷款。
+
+        Args:
+            destination_name(string): 目的地名称。
+            mode(string): train 火车，flight 飞机。
+            companions(string): 同行角色 ID，以逗号分隔。
+            visit_days(number): 停留天数，最多 7 天。
+            allow_debt(boolean): 自主购票请传 false。
+        """
+        if self.engine is None and not self._cfg("enable_ai_autonomy", True):
+            return "AI 自主行动已关闭。"
+        cid = str(self._cfg("character_id", "hajimi"))
+        try:
+            members = [part.strip() for part in companions.replace("，", ",").split(",") if part.strip()]
+            result = await self.gateway.travel_action(
+                cid, destination_name, mode, members, int(visit_days), allow_debt, autonomous=True,
+            )
+            return json.dumps({"ok": True, "trip": result["trip"]}, ensure_ascii=False)
+        except ValueError as exc:
+            return f"购票未完成：{exc}"
+        except Exception as exc:
+            logger.error("CityLife 旅行工具调用失败: %s", exc)
+            return "购票暂时失败。"
+
+    @filter.llm_tool(name="city_life_deliver_gift")
+    async def tool_deliver_gift(self, event: AstrMessageEvent, gift_id: str) -> str:
+        """在对话中亲手把背包中的礼物送给老板。
+
+        Args:
+            gift_id(string): 当前生活状态中礼物背包的 gift_id。
+        """
+        try:
+            result = await self.gateway.deliver_gift(str(self._cfg("character_id", "hajimi")), gift_id)
+            return f"已亲手把{result['gift']['name']}送给老板。"
+        except Exception as exc:
+            logger.error("CityLife 送礼失败 %s", exc)
+            return "这次没能送出礼物，请检查背包后再试。"
+
+    @filter.llm_tool(name="city_life_get_today_schedule")
+    async def tool_get_today_schedule(self, event: AstrMessageEvent) -> str:
+        """查看自己今天的城市生活行程安排、当前位置和下一段打算。"""
+        cid = str(self._cfg("character_id", "hajimi"))
+        state = await self.gateway.get_state(cid)
+        plan = state.get("plan")
+        if not plan:
+            return "今天暂时还没生成生活日程。"
+        lines = [f"日期 {plan['date']} | 天气：{plan['weather_summary']}"]
+        for b in plan.get("blocks", []):
+            lines.append(
+                f"- {b['start_at'][11:16]}~{b['end_at'][11:16]} [{b['poi_name']}] {b['activity']}"
+            )
+        return "\n".join(lines)
+
+    @filter.llm_tool(name="city_life_adjust_today_schedule")
+    async def tool_adjust_today_schedule(
+        self, event: AstrMessageEvent, poi_name: str, new_activity: str
+    ) -> str:
+        """当对话中老板提出改变去向、太冷回家或改约别处时，调整今天剩余的生活日程。
+
+        Args:
+            poi_name(string): 目标地点名称（例如 小窝、林荫公园、街角咖啡馆 等）
+            new_activity(string): 调整后接下来要做的事情简述
+        """
+        cid = str(self._cfg("character_id", "hajimi"))
+        res = await self.gateway.adjust_schedule(cid, poi_name, new_activity)
+        return str(res.get("message", "调整完成"))
+
+    @filter.llm_tool(name="city_life_review_tomorrow_plan")
+    async def tool_review_tomorrow_plan(
+        self, event: AstrMessageEvent, approve: bool, feedback: str = ""
+    ) -> str:
+        """查看并审阅明天的生活剧本草稿；如果觉得不符合自己的作息可驳回重排（最多2轮）。
+
+        Args:
+            approve(boolean): true表示满意锁定，false表示驳回并按feedback重新排
+            feedback(string): 驳回时的具体修改意见（例如 早上别排太早，十点再出门）
+        """
+        if self.engine is None:
+            return "当前为远程从属实例，请由主核心服务侧统一审阅次日剧本。"
+        cid = str(self._cfg("character_id", "hajimi"))
+        tomorrow_str = (now_in_tz(self.tz_name) + timedelta(days=1)).strftime("%Y-%m-%d")
+        if approve:
+            plan = self.engine.storage.load_plan(cid, tomorrow_str)
+            if not plan:
+                return f"尚未生成 {tomorrow_str} 的草稿。"
+            plan.locked = True
+            plan.review_feedback = feedback or "自己审阅通过"
+            self.engine.storage.save_plan(plan)
+            return f"已锁定 {tomorrow_str} 的生活剧本。"
+        llm_fn = self._call_text_llm if self._pick_provider_id() else None
+        ok, msg, _ = await self.engine.reject_tomorrow_plan(
+            character_id=cid, feedback=feedback, target_date=tomorrow_str, llm_fn=llm_fn
+        )
+        return msg if ok else f"未重排：{msg}"
+
+    @filter.llm_tool(name="city_life_record_highlight")
+    async def tool_record_highlight(
+        self,
+        event: AstrMessageEvent,
+        category: str,
+        event_type: str,
+        summary: str,
+        poi_id: str = "",
+    ) -> str:
+        """记录高价值长期记忆（仅限五类高价值事件，日常买水等流水请勿入长期库）。
+
+        Args:
+            category(string): 记忆分类：location（地点）/ relation（关系）/ mood（情绪）
+            event_type(string): 事件类型：new_exploration, meetup, owner_interaction, mood_spike, habit_preference
+            summary(string): 一句话事件总结
+            poi_id(string): 关联地点 ID（可选）
+        """
+        if event_type not in ALLOWED_MEMORY_CLASSES:
+            return f"该事件类型({event_type})不属于五类长期记忆，已跳过长期入库。"
+        cid = str(self._cfg("character_id", "hajimi"))
+        res = await self.gateway.record_memory(
+            character_id=cid,
+            category=category,
+            event_type=event_type,
+            summary=summary,
+            poi_id=poi_id,
+        )
+        return str(res.get("message", "已记录"))
+
+    @filter.llm_tool(name="city_life_send_life_photo")
+    async def tool_send_life_photo(
+        self,
+        event: AstrMessageEvent,
+        caption: str = "",
+        allow_realtime_render: bool = True,
+    ) -> str:
+        """分享一张当前生活场景配图或状态图到当前对话中（仅在自然适合晒图或对方想看照片时调用）。
+
+        Args:
+            caption(string): 随图轻声说的一句小配文（可选，尽量简短自然）
+            allow_realtime_render(boolean): 缺图且允许白天补画开关开启时，是否即时生成一张场景图
+        """
+        cid = str(self._cfg("character_id", "hajimi"))
+        state = await self.gateway.get_state(cid)
+        blk = state.get("active_block") or {}
+        if not blk:
+            return "当前还没有排好的行程，暂时没有可分享的场景图。"
+        date_str = str(state.get("date") or now_in_tz(self.tz_name).strftime("%Y-%m-%d"))
+        cache_dir = StarTools.get_data_dir("astrbot_plugin_city_life") / "remote_media_cache"
+        try:
+            photo_path = await self.gateway.resolve_block_photo(
+                cid,
+                date_str,
+                blk,
+                str(state.get("weather_summary") or ""),
+                allow_render=bool(allow_realtime_render),
+                cache_dir=cache_dir,
+            )
+        except Exception as exc:
+            logger.warning("场景配图准备失败: %s", exc)
+            return f"暂时没有取到场景图（{exc}），可以先用文字描述当下画面。"
+        if photo_path is None or not photo_path.is_file():
+            return "当前暂无可发的场景缓存图或情绪兜底图（可能未开启 ComfyUI 调用或当前处于静默时段），请用文字自然聊即可。"
+        comps: list[Any] = []
+        if caption.strip():
+            comps.append(Plain(caption.strip()))
+        comps.append(Image.fromFileSystem(str(photo_path)))
+        try:
+            if self.engine is not None and event.is_private_chat():
+                reference = await asyncio.to_thread(self._private_reference, blk)
+                if reference:
+                    comps.append(Image.fromFileSystem(str(reference)))
+        except Exception:
+            logger.debug("地点实景不可用，仅发送角色图")
+        await event.send(event.chain_result(comps))
+        return f"已发送场景配图：{photo_path.name}"
+
+    # --- Admin Commands (/citylife ...) ---
+    @filter.command_group("citylife")
+    @filter.permission_type(PermissionType.ADMIN)
+    def citylife(self) -> None:
+        """City Life 管理指令组。"""
+
+    @citylife.command("status")
+    async def cmd_status(self, event: AstrMessageEvent):
+        """查看城市生活引擎当前状态、今日日程与茶馆冷却状态。"""
+        cid = str(self._cfg("character_id", "hajimi"))
+        state = await self.gateway.get_state(cid)
+        group_session = str(self._cfg("tea_house_group_session", "")).strip()
+        th_text = "未绑定交流茶馆群"
+        if group_session:
+            th = (await self.gateway.get_tea_house_status(group_session)).get("status", {})
+            th_text = (
+                f"今日已发 {th.get('today_count', 0)}/{th.get('max_daily', 2)} 条，"
+                f"剩余冷却 {th.get('cooldown_remaining_minutes', 0)} 分钟"
+            )
+        note = state.get("context_note") or "暂无今日剧本（可用 /citylife gen_tomorrow 生成测试）"
+        yield event.plain_result(f"【CityLife 状态 · {cid}】\n{note}\n- 茶馆冷却：{th_text}")
+
+    @citylife.command("bind_group")
+    async def cmd_bind_group(self, event: AstrMessageEvent):
+        """将当前群聊/会话绑定为交流茶馆动态推送群。"""
+        umo = event.unified_msg_origin
+        self._save_cfg("tea_house_group_session", umo)
+        yield event.plain_result(f"已绑定交流茶馆目标会话：{umo}")
+
+    @citylife.command("bind_alert")
+    async def cmd_bind_alert(self, event: AstrMessageEvent):
+        """将当前会话绑定为运行异常与崩溃告警接收窗口。"""
+        umo = event.unified_msg_origin
+        self._save_cfg("alert_session", umo)
+        yield event.plain_result(f"已绑定异常告警接收会话：{umo}")
+
+    @citylife.command("init_profile")
+    async def cmd_init_profile(self, event: AstrMessageEvent):
+        """让当前角色根据自身性格自填作息画像。"""
+        if self.engine is None:
+            yield event.plain_result("远程模式下请在主核心服务实例执行。")
+            return
+        cid = str(self._cfg("character_id", "hajimi"))
+        name = str(self._cfg("display_name", cid))
+        persona = str(self._cfg("persona_summary", ""))
+        llm_fn = self._call_text_llm if self._pick_provider_id() else None
+        prof = await self.engine.init_character_profile(
+            character_id=cid, display_name=name, persona_summary=persona, llm_fn=llm_fn
+        )
+        yield event.plain_result(
+            f"【{prof.display_name}】已自主填充作息画像：\n"
+            f"- 作息：{prof.wake_hour}:00 ~ {prof.sleep_hour}:00（午休 {prof.nap_window}）\n"
+            f"- 每日外出上限：{prof.max_daily_outings} 次 | 偏好：{', '.join(prof.preferred_categories)}\n"
+            f"- 习惯：{', '.join(prof.daily_habits) or '无'}"
+        )
+
+    @citylife.command("import_map")
+    async def cmd_import_map(self, event: AstrMessageEvent, width_km: float = 6.0):
+        """识别消息中附带的高德地图截图并自动生成 city_map POI（可带横向公里数参数）。"""
+        if self.engine is None:
+            yield event.plain_result("远程模式下请在主核心服务实例执行地图导入。")
+            return
+        image_refs: list[str] = []
+        for comp in event.get_messages():
+            if isinstance(comp, Image):
+                ref = (
+                    getattr(comp, "path", None)
+                    or getattr(comp, "url", None)
+                    or getattr(comp, "file", None)
+                )
+                if ref:
+                    image_refs.append(str(ref))
+        if not image_refs:
+            yield event.plain_result("请随指令附带至少一张高德地图截图（/citylife import_map 6.0）")
+            return
+        city_name = str(self._cfg("city_name", "上海"))
+        lat = float(self._cfg("center_lat", 31.2304))
+        lon = float(self._cfg("center_lon", 121.4737))
+        yield event.plain_result("正在识别高德截图中的生活地点并生成场景锚点，请稍候…")
+        cmap = await self.engine.import_map_from_screenshot(
+            vision_llm_fn=self._call_vision_llm,
+            image_paths=image_refs,
+            city_name=city_name,
+            center_lat=lat,
+            center_lon=lon,
+            map_width_km=float(width_km),
+        )
+        names = "、".join(p.name for p in cmap.pois[:12])
+        yield event.plain_result(
+            f"高德截图导入完成！共生成 {len(cmap.pois)} 个地点：{names}"
+        )
+
+    @citylife.command("gen_tomorrow")
+    async def cmd_gen_tomorrow(self, event: AstrMessageEvent, target_date: str = ""):
+        """手动立即生成今天或明天的天气与生活剧本（便于验收测试）。"""
+        if self.engine is None:
+            yield event.plain_result("远程模式下请在主核心服务实例执行。")
+            return
+        cid = str(self._cfg("character_id", "hajimi"))
+        d_str = target_date.strip() or now_in_tz(self.tz_name).strftime("%Y-%m-%d")
+        chars = list(self._cfg("joint_character_ids", [cid]) or [cid])
+        llm_fn = self._call_text_llm if self._pick_provider_id() else None
+        res = await self.engine.plan_for_date(
+            character_ids=chars, target_date=d_str, llm_fn=llm_fn, primary_poster=cid
+        )
+        plan = res["plans"].get(cid, {})
+        lines = [
+            f"已生成 {d_str} 剧本（天气：{res['weather']['condition']} {res['weather']['temp_min_c']}~{res['weather']['temp_max_c']}°C）："
+        ]
+        for b in plan.get("blocks", []):
+            lines.append(f"- {b['start_at'][11:16]}~{b['end_at'][11:16]} [{b['poi_name']}] {b['activity']}")
+        yield event.plain_result("\n".join(lines))
+
+    @citylife.command("backup")
+    async def cmd_backup(self, event: AstrMessageEvent):
+        """立即执行一次记忆库与档案的异地快照备份。"""
+        if self.engine is None:
+            yield event.plain_result("远程模式下请在主核心服务实例执行。")
+            return
+        path: Path = await asyncio.to_thread(self.engine.run_backup)
+        yield event.plain_result(f"异地备份完成：{path.name}")
+
+    @citylife.command("test_alert")
+    async def cmd_test_alert(self, event: AstrMessageEvent):
+        """测试崩溃/异常响铃（桌面提示 + QQ 告警推送）。"""
+        if self.engine is None:
+            yield event.plain_result("当前为远程模式，无本地引擎实例。")
+            return
+        await self.engine.notifier.report_error("self_test", "这是一条测试告警：崩溃必响通道正常。")
+        yield event.plain_result("已触发告警测试，请查看桌面通知与绑定窗口。")
