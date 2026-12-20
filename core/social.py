@@ -13,9 +13,13 @@ from typing import Any
 try:
     from astrbot.api import logger
 except ImportError:
-    import logging
-
-    logger = logging.getLogger(__name__)
+    class _NullLogger:
+        def debug(self, *args, **kwargs): pass
+        def info(self, *args, **kwargs): pass
+        def warning(self, *args, **kwargs): pass
+        def error(self, *args, **kwargs): pass
+        def exception(self, *args, **kwargs): pass
+    logger = _NullLogger()
 
 
 _TERMINAL = frozenset({"done", "rejected", "expired"})

@@ -6,7 +6,16 @@ from copy import deepcopy
 from datetime import datetime
 import hashlib
 import json
-import logging
+try:
+    from astrbot.api import logger
+except ImportError:
+    class _NullLogger:
+        def debug(self, *args, **kwargs): pass
+        def info(self, *args, **kwargs): pass
+        def warning(self, *args, **kwargs): pass
+        def error(self, *args, **kwargs): pass
+        def exception(self, *args, **kwargs): pass
+    logger = _NullLogger()
 from math import isfinite
 from typing import Any
 
@@ -190,7 +199,7 @@ def _advance(conn, engine, cid, state, ctx, name, module, stamp) -> list[dict]:
             item = daily_choices._catalog(candidate, {})[asset]
             HomeService(engine).place_purchase(conn, cid, asset, item)
         except Exception:
-            logging.getLogger(__name__).warning("个人物品摆放失败 (%s)", cid, exc_info=True)
+            logger.warning("个人物品摆放失败 (%s)", cid, exc_info=True)
     state[name] = candidate
     ctx["balance"] = round(ctx["balance"] - total, 2)
     state["events"].extend(result)

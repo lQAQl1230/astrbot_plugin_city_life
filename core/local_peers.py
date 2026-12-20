@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import copy
 import json
-import logging
 import math
 import ntpath
 import os
@@ -14,7 +13,16 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-logger = logging.getLogger(__name__)
+try:
+    from astrbot.api import logger
+except ImportError:
+    class _NullLogger:
+        def debug(self, *args, **kwargs): pass
+        def info(self, *args, **kwargs): pass
+        def warning(self, *args, **kwargs): pass
+        def error(self, *args, **kwargs): pass
+        def exception(self, *args, **kwargs): pass
+    logger = _NullLogger()
 
 ALLOWED_REMOTE_ROLES = frozenset({"gpt", "dafeiyu", "mang"})
 REMOTE_PORTS = {"gpt": 8768, "dafeiyu": 8767, "mang": 8769}

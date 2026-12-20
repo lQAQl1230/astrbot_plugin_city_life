@@ -1,6 +1,5 @@
 """Shared household. Each transition and its consequences commit together."""
 import json
-import logging
 from dataclasses import asdict
 from math import hypot
 from uuid import uuid4
@@ -15,7 +14,16 @@ from .owner_observer import OwnerObserverService
 from .models import HomeItem, HomeZoneState, TimelineEvent, parse_iso_dt
 from .wish_service import WishService
 
-logger = logging.getLogger(__name__)
+try:
+    from astrbot.api import logger
+except ImportError:
+    class _NullLogger:
+        def debug(self, *args, **kwargs): pass
+        def info(self, *args, **kwargs): pass
+        def warning(self, *args, **kwargs): pass
+        def error(self, *args, **kwargs): pass
+        def exception(self, *args, **kwargs): pass
+    logger = _NullLogger()
 
 PUBLIC = {"living_room": "客厅沙发", "kitchen": "厨房餐桌", "balcony": "阳台窗台"}
 CORNERS = {"dafeiyu": "书桌代码角", "hajimi": "窗边手作桌", "gpt": "阅读角", "mang": "暖橙台灯书桌"}

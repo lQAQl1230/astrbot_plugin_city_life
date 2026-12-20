@@ -1,10 +1,18 @@
 """City life events are delivered only after the business transaction commits."""
-import logging
 from threading import Lock, Thread
 from time import monotonic
 
 _lock = Lock()
-_log = logging.getLogger(__name__)
+try:
+    from astrbot.api import _log
+except ImportError:
+    class _NullLogger:
+        def debug(self, *args, **kwargs): pass
+        def info(self, *args, **kwargs): pass
+        def warning(self, *args, **kwargs): pass
+        def error(self, *args, **kwargs): pass
+        def exception(self, *args, **kwargs): pass
+    _log = _NullLogger()
 
 
 def _emit(engine, cid, key, label, note, axes, memory="habit_preference"):

@@ -19,9 +19,13 @@ from urllib.request import Request, urlopen
 try:
     from astrbot.api import logger
 except ImportError:
-    import logging
-
-    logger = logging.getLogger(__name__)
+    class _NullLogger:
+        def debug(self, *args, **kwargs): pass
+        def info(self, *args, **kwargs): pass
+        def warning(self, *args, **kwargs): pass
+        def error(self, *args, **kwargs): pass
+        def exception(self, *args, **kwargs): pass
+    logger = _NullLogger()
 
 from .emotion_growth_bridge import emit_career_emotion
 from .career_travel import (
