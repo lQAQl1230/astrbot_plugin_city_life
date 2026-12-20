@@ -27,7 +27,7 @@ except ImportError:
 ALLOWED_REMOTE_ROLES = frozenset({"gpt", "dafeiyu", "mang"})
 REMOTE_PORTS = {"gpt": 8768, "dafeiyu": 8767, "mang": 8769}
 
-DEFAULT_BOARD_PATH = str(Path.home() / "companions.city-social.sqlite3")
+DEFAULT_BOARD_PATH = str(Path("data") / "plugin_data" / "astrbot_plugin_city_life" / "companions.city-social.sqlite3")
 
 
 def board_path(value: str | None) -> str:

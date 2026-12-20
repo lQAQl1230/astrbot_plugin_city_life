@@ -111,7 +111,7 @@ class CityLifeEngine:
     ) -> None:
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.backup_dir = Path(backup_dir) if backup_dir else (self.data_dir.parent / "city_life_backups")
+        self.backup_dir = Path(backup_dir) if backup_dir else (self.data_dir / "city_life_backups")
         self.tz_name = tz_name
         self.max_daily_replans = max_daily_replans
         self.max_reject_rounds = max_reject_rounds

@@ -600,7 +600,18 @@ class CityLifePlugin(Star):
             state = await self.gateway.get_state(cid)
             note = str(state.get("context_note") or "").strip()
             if note:
-                req.system_prompt = (req.system_prompt or "").rstrip() + "\n\n" + note
+                try:
+                    from astrbot.core.agent.message import TextPart
+                    part = TextPart(text=note)
+                    if hasattr(part, "make_as_temp"):
+                        part = part.make_as_temp()
+                except ImportError:
+                    part = {"type": "text", "text": note, "_no_save": True}
+                parts = getattr(req, "extra_user_content_parts", None)
+                if isinstance(parts, list):
+                    parts.append(part)
+                else:
+                    req.extra_user_content_parts = [part]
         except Exception as exc:
             logger.debug("CityLife context injection skipped: %s", exc)
 
