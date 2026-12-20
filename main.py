@@ -27,9 +27,9 @@ from .core import local_peers, social
 
 @register(
     "astrbot_plugin_city_life",
-    "老板QAQ",
-    "AI伙伴真实城市动态生活插件（阶段一纯文字闭环 + 双实例共享核心引擎）",
-    "1.1.0",
+    "QAQ",
+    "AI伙伴真实城市动态生活插件（合租小屋·高德4图层地图·主人观测·自有交通·情绪心智联动）",
+    "2.2.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
