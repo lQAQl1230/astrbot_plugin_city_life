@@ -324,6 +324,34 @@ class ComfyLifeBridge:
         Path(tmp_name).write_text(json.dumps(wf, ensure_ascii=False), encoding="utf-8")
         return Path(tmp_name)
 
+    def _resolve_outfit(self, character_id: str, block: dict[str, Any]) -> tuple[str, str]:
+        outfit_prompt = str(block.get("outfit_prompt_en") or "").strip()
+        outfit_sig = str(block.get("outfit_sig") or "").strip()
+        if not outfit_prompt or not outfit_sig:
+            outfit_lookup = getattr(self, "outfit_lookup", None)
+            if callable(outfit_lookup):
+                try:
+                    res = outfit_lookup(character_id, block)
+                    if isinstance(res, tuple):
+                        if not outfit_prompt and len(res) >= 1:
+                            outfit_prompt = str(res[0] or "").strip()
+                        if not outfit_sig and len(res) >= 2:
+                            outfit_sig = str(res[1] or "").strip()
+                    elif isinstance(res, str) and not outfit_prompt:
+                        outfit_prompt = res.strip()
+                except Exception:
+                    pass
+        if outfit_prompt:
+            try:
+                from .wardrobe import sanitize_outfit_prompt
+                outfit_prompt = sanitize_outfit_prompt(outfit_prompt)
+            except Exception:
+                pass
+        if outfit_prompt and not outfit_sig:
+            import hashlib
+            outfit_sig = hashlib.sha256(outfit_prompt.encode("utf-8")).hexdigest()[:10]
+        return outfit_prompt, outfit_sig
+
     def _compose_prompt(
         self,
         character_id: str,
@@ -331,6 +359,7 @@ class ComfyLifeBridge:
         weather_summary: str,
         model_family: str,
         mood_context: dict[str, Any] | None = None,
+        outfit_prompt: str | None = None,
     ) -> str:
         preset = CHARACTER_VISUAL_PRESETS.get(character_id, CHARACTER_VISUAL_PRESETS["hajimi"])
         base = preset["sdxl_prompt"] if str(model_family).lower() == "sdxl" else preset["base_prompt"]
@@ -354,7 +383,13 @@ class ComfyLifeBridge:
         scene_lookup = getattr(self, "scene_lookup", None)
         if not prompt and scene_lookup:
             prompt = scene_lookup(block)
-        return ", ".join(part for part in (base, scene, prompt, mood_en, emotion_comfy, weather_hint) if part)
+        if outfit_prompt is None:
+            outfit_prompt, _ = self._resolve_outfit(character_id, block)
+        if block.get("meetup_id") and block.get("status") != "cancelled":
+            base = base.replace("1girl, solo", "two companions").replace(", solo,", ", ")
+            scene += ", two companions together, candid interaction, shared activity, medium wide shot"
+        from .wardrobe import sanitize_outfit_prompt
+        return ", ".join(part for part in (base, sanitize_outfit_prompt(outfit_prompt or ""), scene, prompt, mood_en, emotion_comfy, weather_hint) if part)
 
 
     @staticmethod
@@ -456,6 +491,7 @@ class ComfyLifeBridge:
         if not mood_raw and isinstance(mood_context, dict) and not block.get("is_commission"):
             mood_raw = str(mood_context.get("hint") or "")
         mood_tag = self._normalise_mood(mood_raw)
+        outfit_prompt, _ = self._resolve_outfit(cid, block)
         folder = self.cache_dir / date_str / cid
         for row in read_daily_manifest(self.cache_dir, date_str, cid):
             if row.get("valid") is not False and row.get("block_id") == block_id:
@@ -475,7 +511,9 @@ class ComfyLifeBridge:
         model_family = "sdxl" if str(settings.get("model_family", "anima")).lower() == "sdxl" else "anima"
         start_raw = str(block.get("start_at") or f"{date_str}T09:00:00")
         start_naive = datetime.fromisoformat(start_raw).replace(tzinfo=None).isoformat()
-        positive = self._compose_prompt(cid, block, weather_summary, model_family, mood_context=mood_context)
+        positive = self._compose_prompt(
+            cid, block, weather_summary, model_family, mood_context=mood_context, outfit_prompt=outfit_prompt
+        )
 
         with self._render_lock:
             # Re-check inside lock to avoid duplicate renders

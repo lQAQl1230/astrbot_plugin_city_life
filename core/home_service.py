@@ -1,5 +1,12 @@
 """Shared household. Each transition and its consequences commit together."""
 import json
+try:
+    from astrbot.api import logger as _plugin_logger
+except ImportError:
+    class _NullLogger:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+    _plugin_logger = _NullLogger()
 from dataclasses import asdict
 from math import hypot
 from uuid import uuid4
@@ -14,16 +21,7 @@ from .owner_observer import OwnerObserverService
 from .models import HomeItem, HomeZoneState, TimelineEvent, parse_iso_dt
 from .wish_service import WishService
 
-try:
-    from astrbot.api import logger
-except ImportError:
-    class _NullLogger:
-        def debug(self, *args, **kwargs): pass
-        def info(self, *args, **kwargs): pass
-        def warning(self, *args, **kwargs): pass
-        def error(self, *args, **kwargs): pass
-        def exception(self, *args, **kwargs): pass
-    logger = _NullLogger()
+logger = _plugin_logger
 
 PUBLIC = {"living_room": "客厅沙发", "kitchen": "厨房餐桌", "balcony": "阳台窗台"}
 CORNERS = {"dafeiyu": "书桌代码角", "hajimi": "窗边手作桌", "gpt": "阅读角", "mang": "暖橙台灯书桌"}
@@ -193,8 +191,44 @@ class HomeService:
             self.sync_live_household()
         except Exception:
             logger.exception("刷新合租小窝失败")
+        members = self._members()
+        today_str = self.engine._career_now(None).strftime("%Y-%m-%d")
+        furniture_payload = {}
+        wardrobes_payload = {}
+        try:
+            from .home_lifestyle import FURNITURE_CATALOG, ensure_starter_furniture, list_home_furniture
+            from .wardrobe import ACCESSORY_CATALOG, OUTFIT_CATALOG, ensure_starter_wardrobe, list_wardrobe, select_daily_ootd
+
+            profiles = {}
+            for cid in members:
+                prof = self.storage.load_profile(cid)
+                profiles[cid] = str(getattr(prof, "persona_summary", "") or getattr(prof, "display_name", "") or "")
+            with self.storage._connect(immediate=True) as wdb:
+                ensure_starter_furniture(wdb, members)
+                for cid in members:
+                    ptext = profiles[cid]
+                    ensure_starter_wardrobe(wdb, cid, ptext)
+                    select_daily_ootd(wdb, cid, target_date=today_str, persona_text=ptext)
+                flat_furn = list_home_furniture(wdb, members)
+                grouped_furn: dict[str, list] = {}
+                for row in flat_furn:
+                    grouped_furn.setdefault(str(row.get("zone_id") or "living_room"), []).append(row)
+                furniture_payload = {
+                    "zones": grouped_furn,
+                    "items": flat_furn,
+                    "catalog": FURNITURE_CATALOG,
+                }
+                wardrobes_payload = {
+                    "members": {cid: list_wardrobe(wdb, cid, today_str) for cid in members},
+                    "outfit_catalog": OUTFIT_CATALOG,
+                    "accessory_catalog": ACCESSORY_CATALOG,
+                }
+        except Exception:
+            logger.exception("加载小屋家具或衣柜数据失败")
         with self.storage._connect() as db:
             states, light = self._house(db)
+            from .party import overlay
+            overlay(db, states, self.engine._career_now(None).timestamp())
             zones = {z: dict(zone_id=z, name=name, members=[], items=[]) for z, name in PUBLIC.items()}
             bedrooms = {}
             for cid, state in states.items():
@@ -213,6 +247,7 @@ class HomeService:
                     rooms[item["zone_id"]]["items"].append(dict(item))
             return dict(owner=OwnerObserverService(self.storage).get_owner_state(),
                         light=light, members=states, public_zones=zones, bedrooms=bedrooms,
+                        furniture=furniture_payload, wardrobes=wardrobes_payload,
                         timeline=_events(db, 10, home=True))
 
     def set_member_zone(self, character_id, scope="public", zone_id="living_room", activity="",

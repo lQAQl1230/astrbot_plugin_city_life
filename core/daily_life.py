@@ -7,19 +7,16 @@ from datetime import datetime
 import hashlib
 import json
 try:
-    from astrbot.api import logger
+    from astrbot.api import logger as _plugin_logger
 except ImportError:
     class _NullLogger:
-        def debug(self, *args, **kwargs): pass
-        def info(self, *args, **kwargs): pass
-        def warning(self, *args, **kwargs): pass
-        def error(self, *args, **kwargs): pass
-        def exception(self, *args, **kwargs): pass
-    logger = _NullLogger()
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+    _plugin_logger = _NullLogger()
 from math import isfinite
 from typing import Any
 
-from . import daily_choices, daily_health, mind_link
+from . import daily_choices, daily_health, mind_link, funds
 
 
 _REST = "【健康休息】"
@@ -192,6 +189,9 @@ def _advance(conn, engine, cid, state, ctx, name, module, stamp) -> list[dict]:
             "time": stamp[11:16], "text": text, "cost": cost, "kind": kind,
             "joy": max(-2.0, min(2.0, _number(event.get("joy")))),
         })
+    if name == "choices" and any(event["kind"] == "wardrobe" for event in result):
+        from .wardrobe import acquire_wardrobe_item
+        acquire_wardrobe_item(conn, cid, ctx["_funds"]["acquire"])
     if name == "choices" and any(event["kind"] == "purchase" for event in result):
         try:
             from .home_service import HomeService
@@ -199,7 +199,7 @@ def _advance(conn, engine, cid, state, ctx, name, module, stamp) -> list[dict]:
             item = daily_choices._catalog(candidate, {})[asset]
             HomeService(engine).place_purchase(conn, cid, asset, item)
         except Exception:
-            logger.warning("个人物品摆放失败 (%s)", cid, exc_info=True)
+            _plugin_logger.warning("个人物品摆放失败 (%s)", cid, exc_info=True)
     state[name] = candidate
     ctx["balance"] = round(ctx["balance"] - total, 2)
     state["events"].extend(result)
@@ -279,6 +279,7 @@ def tick(engine, cid: str, now: datetime, care: bool = False) -> list[dict]:
                         ))
                     ctx["sick"] = bool(state["health"].get("sick"))
                     if not care:
+                        ctx["_funds"] = funds.context(conn, cid)
                         if mind_session is not None:
                             ctx["_mind"] = mind_session
                         emitted.extend(_advance(
@@ -326,14 +327,15 @@ def tick(engine, cid: str, now: datetime, care: bool = False) -> list[dict]:
 
 
 def snapshot(engine, cid: str, now: datetime) -> dict:
-    """只读面板快照；可用储蓄始终预留三十元生活费。"""
+    """只读预算预览，不结算或购买。"""
     enabled = bool(getattr(engine, "health_enabled", False))
     with engine.storage._connect() as conn:
         state = _read(conn, cid)
         wallet = conn.execute(
             "SELECT balance FROM wallets WHERE character_id=?", (cid,)
         ).fetchone()
-    _normalize(state, now.strftime("%Y-%m-%d"), enabled)
+        _normalize(state, now.strftime("%Y-%m-%d"), enabled)
+        budget, _ = funds.prepare(conn,cid,now,state["choices"],_number(wallet[0] if wallet else 100))
     choices, health = state["choices"], state["health"]
     events = [
         {key: event.get(key) for key in ("day", "time", "text", "cost", "kind")}
@@ -363,9 +365,8 @@ def snapshot(engine, cid: str, now: datetime) -> dict:
         "favorites": deepcopy(choices.get("favorites") or []),
         "events": events,
         "today_cost": round(sum(_number(e["cost"]) for e in events), 2),
-        "available_savings": round(max(
-            0.0, _number(wallet[0] if wallet else 100) - 30
-        ), 2),
+        "budget": budget,
+        "available_savings": budget["rows"][1]["saved"],
     }
 
 
@@ -378,6 +379,9 @@ def hint(engine, cid: str, now: datetime) -> str:
     if data["health_enabled"] and data["health"]["sick"]:
         parts.append(f"身体不适：{data['health']['label']}，宜休息")
     facts = [str(e["text"]) for e in data["events"][-3:] if e.get("text")]
+    travel = data["budget"]["rows"][0]
+    if travel["name"] and travel["saved"] > 0:
+        parts.append(f"旅行心愿（尚未订票）：{travel['name']}，往返已留{travel['saved']:g}/{travel['price']:g}元")
     if facts:
         parts.append("最近生活事实：" + "；".join(facts))
     return "。".join(parts)

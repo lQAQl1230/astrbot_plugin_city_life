@@ -58,6 +58,26 @@ def dispatch(handler, server):
         if path == '/api/v2/health/diagnose' and method == 'GET':
             reply(200, server.diagnose())
             return True
+        if path == "/api/v2/digital" and method == "POST":
+            from ..digital import device
+            from ..shelf import ACTIONS
+            from .. import film_book
+            from .. import pc_games, invites
+            from ..models import now_in_tz
+            try:
+                data = json.loads(raw)
+                if not isinstance(data, dict) or data.get("action") not in ("read","enable","disable","stop","online","offline","topic","forget","interests","reflect_on","reflect_off","video_once","video_review","video_auto","video_auto_review","video_link","video_auto_link","video_cancel",*ACTIONS,*film_book.ACTIONS,*pc_games.ACTIONS, *invites.ACTIONS):
+                    raise ValueError
+                version = data.get("version")
+                if data["action"] != "read" and type(version) is not int:
+                    raise ValueError
+                result = device(server.engine, data.get("character_id"), now_in_tz(server.engine.tz_name), data["action"], version, topic=data.get("topic"), local_media=data.get("local_media",False),cloud_frame=data.get("cloud_frame",False),combined=data.get("combined",False), model_scope=data.get("model_scope"))
+                reply(200, result)
+            except ValueError:
+                reply(400, error="角色或设备状态已变化，请刷新后重试")
+            except Exception:
+                reply(503, error="数字生活暂不可用")
+            return True
         parts = path.strip('/').split('/')
         if parts[2:3] in (['map'], ['onboarding'], ['owner']) or parts[2:] == ['today', 'photo'] or parts[4:5] == ['capture-streetview']:
             status, result = server.phase3.route(method, parts[2:], raw)

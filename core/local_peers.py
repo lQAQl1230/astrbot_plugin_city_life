@@ -2,6 +2,13 @@ from __future__ import annotations
 
 import copy
 import json
+try:
+    from astrbot.api import logger as _plugin_logger
+except ImportError:
+    class _NullLogger:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+    _plugin_logger = _NullLogger()
 import math
 import ntpath
 import os
@@ -13,21 +20,20 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
-try:
-    from astrbot.api import logger
-except ImportError:
-    class _NullLogger:
-        def debug(self, *args, **kwargs): pass
-        def info(self, *args, **kwargs): pass
-        def warning(self, *args, **kwargs): pass
-        def error(self, *args, **kwargs): pass
-        def exception(self, *args, **kwargs): pass
-    logger = _NullLogger()
+logger = _plugin_logger
 
 ALLOWED_REMOTE_ROLES = frozenset({"gpt", "dafeiyu", "mang"})
 REMOTE_PORTS = {"gpt": 8768, "dafeiyu": 8767, "mang": 8769}
 
-DEFAULT_BOARD_PATH = str(Path("data") / "plugin_data" / "astrbot_plugin_city_life" / "companions.city-social.sqlite3")
+def _default_board_path():
+    try:
+        from astrbot.api.star import StarTools
+        return str(StarTools.get_data_dir("astrbot_plugin_city_life") / "companions.city-social.sqlite3")
+    except (ImportError, RuntimeError, AttributeError, TypeError):
+        return ""
+
+
+DEFAULT_BOARD_PATH = _default_board_path()
 
 
 def board_path(value: str | None) -> str:
@@ -226,6 +232,7 @@ def _peer_view(engine: Any, peer_id: str) -> Any:
     view = views.get(peer_id)
     if view is None or view is engine:
         view = copy.copy(engine)
+        view._digital_host = engine
         if hasattr(view, "_city_social_runtime"):
             delattr(view, "_city_social_runtime")
         views[peer_id] = view
@@ -241,6 +248,7 @@ def _tick_peer(
 ) -> None:
     try:
         view = _peer_view(engine, peer_id)
+        view._digital_heartbeat = heartbeat.get("heartbeat_at")
         view.social_cid = peer_id
         view.social_name = PEER_NAMES[peer_id]
         view.social_peers = [cid for cid in TRIO_IDS if cid != peer_id]
@@ -292,10 +300,49 @@ def _tick_peer(
         logger.exception("CityLife 本地同伴自主生活执行失败 (%s)", peer_id)
 
 
+def _shared_encounters(views: dict, now: datetime) -> None:
+    """只对已确认在线、共享同一张地图的空闲伙伴记一次偶遇。"""
+    from .social import _allowed
+    from .social_local import _hard_block
+    from itertools import combinations
+
+    if len(views) < 2:
+        return
+    present = {}
+    for cid, view in views.items():
+        if not _allowed(view, cid):
+            continue
+        _, block, _ = view.get_current_block(cid, now=now)
+        if (not block or not block.poi_id or not block.poi_name or block.block_kind != "leisure"
+                or _hard_block(block) or block.status not in {"planned", "active", "modified"}
+                or any(word in block.activity for word in ("入睡", "睡觉", "午睡", "偶遇", "碰面", "撞见"))):
+            continue
+        profile = view.storage.load_profile(cid)
+        names = view.get_panel_settings().get("companion_profiles") or {}
+        name = (names.get(cid) or {}).get("name") or getattr(profile, "display_name", "") or view.social_name
+        present[cid] = (block, " ".join(str(name).split())[:24])
+    for left, right in combinations(present, 2):
+        if present[left][0].poi_id != present[right][0].poi_id:
+            continue
+        for cid, partner in ((left, right), (right, left)):
+            view = views[cid]
+            block = present[cid][0]
+            note = f"在{block.poi_name[:48]}偶遇了同城的{present[partner][1]}"
+            delivery = json.dumps(["encounter", now.date().isoformat(), partner, block.start_at], ensure_ascii=False)
+            added, _ = view.memory.record_long_term_memory(
+                cid, "relation", "meetup", note, block.poi_id, delivery,
+            )
+            if added and 7 <= now.hour < 23:
+                view._push_emotion_life_event(cid, "meetup", note[:40], [
+                    {"axis": "social_drive", "dir": "up", "tier": "mid"},
+                    {"axis": "valence", "dir": "up", "tier": "low"},
+                ], note)
+
+
 def pulse(plugin: Any, cid: str, now: datetime, care: bool = False) -> None:
     """同步入口，由调用方放入 to_thread；不修改配置或扩展 HTTP。"""
     try:
-        if not bool(plugin._cfg("local_trio", True)):
+        if not bool(plugin._cfg("local_trio", False)):
             return
 
         character_id = str(cid).strip()
@@ -360,6 +407,7 @@ def pulse(plugin: Any, cid: str, now: datetime, care: bool = False) -> None:
                     raise ValueError("社交邀请板不能使用本机城市数据库")
 
             engine.social_peers = ["gpt", "dafeiyu", "mang"]
+            online = {character_id: engine}
             heartbeats = read_heartbeats(str(board))
             for peer_id in ("gpt", "dafeiyu", "mang"):
                 heartbeat = heartbeats.get(peer_id)
@@ -369,9 +417,14 @@ def pulse(plugin: Any, cid: str, now: datetime, care: bool = False) -> None:
                     continue
                 try:
                     _tick_peer(engine, peer_id, heartbeat, current_time, state)
+                    if all(heartbeat.get(key) is True for key in ("enable_ai_autonomy", "enable_daily_life", "enable_social")):
+                        view = getattr(engine, "_local_peer_views", {}).get(peer_id)
+                        if view is not None:
+                            online[peer_id] = view
                 except Exception:
                     logger.exception(
                         "CityLife 本地同伴处理失败 (%s)", peer_id
                     )
+            _shared_encounters(online, current_time)
     except Exception:
         logger.exception("CityLife 本地三人协同 pulse 失败 (%s)", cid)

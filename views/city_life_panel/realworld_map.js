@@ -316,7 +316,26 @@ window.createRealWorldMap = function (refresh, runAction) {
         }
       });
     });
-    row.append(capture, button("360° 街景", () => available() && panorama(place)), hint);
+    const syncBtn = button("同步到主地图", () => {
+      if (locked !== target) return;
+      hint.textContent = "正在同步到主地图…";
+      runAction(syncBtn, locked, async () => {
+        try {
+          const base = (locked.base || "").replace(/\/$/, "");
+          const res = await fetch(`${base}/v240/place/sync-to-map`, {
+            method: "POST",
+            headers: {"Content-Type": "application/json"},
+            body: JSON.stringify({place_id: place.id}),
+          });
+          if (!res.ok) throw new Error(`HTTP ${res.status}`);
+          hint.textContent = "已同步到主地图";
+        } catch (e) {
+          hint.textContent = e.message;
+          throw e;
+        }
+      });
+    });
+    row.append(capture, button("360° 街景", () => available() && panorama(place)), syncBtn, hint);
     coordinates.after(row);
   }
 

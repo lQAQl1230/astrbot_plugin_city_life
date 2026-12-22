@@ -348,9 +348,108 @@
     controls.append(who, generate);
     route.append(homeNode("h3", "今晚回家顺路"), controls, stops, homeNode("small", "建议不会购买物品，记录归家也不会扣钱。"), arrival);
     plans.append(goals, route);
+
+    const v240Post = async (path, body) => {
+      const base = (placesBase || "").replace(/\/$/, "");
+      const res = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+      await loadHome();
+    };
+
+    const lifestyleGrid = homeNode("div", "", "nest-grid plans");
+    const furnCard = homeNode("article");
+    furnCard.append(homeNode("h3", "🛋️ 小屋功能家具"));
+    const furnZones = hub?.furniture?.zones || {};
+    const furnCatalog = (Array.isArray(hub?.furniture?.catalog) ? hub.furniture.catalog : []).filter(item => item && item.item_id);
+    const zoneLabel = (zid) => hub?.public_zones?.[zid]?.name || (zid.startsWith("bedroom:") ? homeName(zid.slice(8)) + "的卧室" : zid);
+    let furnCount = 0;
+    for (const [zid, list] of Object.entries(furnZones)) {
+      const placed = (Array.isArray(list) ? list : []).filter(f => f && Boolean(f.placed));
+      if (!placed.length) continue;
+      furnCount += placed.length;
+      furnCard.append(homeNode("p", `${zoneLabel(zid)}：${placed.map(f => `${f.icon || "🛋️"}${f.name || ""}`).join("、")}`));
+    }
+    if (!furnCount) furnCard.append(homeNode("span", "还没有摆放功能家具", "empty-state"));
+    if (furnCatalog.length) {
+      const fForm = homeNode("form", "", "home-line");
+      const zSel = homeNode("select");
+      Object.keys(hub?.public_zones || {}).forEach(z => zSel.add(new Option(zoneLabel(z), z)));
+      ids.forEach(cid => zSel.add(new Option(homeName(cid) + "的卧室", "bedroom:" + cid)));
+      const iSel = homeNode("select");
+      furnCatalog.forEach(item => iSel.add(new Option(`${item.icon || ""} ${item.name || item.item_id}（${item.function_desc || "功能家具"}）`, item.item_id)));
+      const fBtn = homeNode("button", "添置/摆放");
+      fForm.append(zSel, iSel, fBtn);
+      fForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        try {
+          await v240Post("/v240/home/furniture", {action: "place", zone_id: zSel.value, item_id: iSel.value});
+          showToast("家具已摆进小屋");
+        } catch (e) { showToast("摆放家具失败：" + e.message); }
+      };
+      furnCard.append(fForm);
+    }
+
+    const wardCard = homeNode("article");
+    wardCard.append(homeNode("h3", "👗 今日穿搭与衣柜（联动出图）"));
+    const wardMembers = hub?.wardrobes?.members || {};
+    const outfitCatalog = (Array.isArray(hub?.wardrobes?.outfit_catalog) ? hub.wardrobes.outfit_catalog : []).filter(o => o && (o.outfit_id || o.item_id));
+    for (const cid of ids) {
+      const w = wardMembers[cid];
+      if (!w) continue;
+      const ootd = w.ootd || {};
+      const rawAcc = ootd.accessories;
+      const accList = Array.isArray(rawAcc) ? rawAcc : (rawAcc && typeof rawAcc === "object" ? Object.values(rawAcc) : []);
+      const accNames = accList.map(a => a?.name).filter(Boolean);
+      const ootdName = ootd.outfit_name || ootd.outfit?.name || "默认穿搭";
+      const row = homeNode("div", "", "home-line");
+      row.append(homeNode("span", `${homeName(cid)}：${ootdName}${accNames.length ? " + " + accNames.join(" / ") : ""}`));
+      const ownedOutfits = (Array.isArray(w.outfits) ? w.outfits : []).filter(o => o && (o.outfit_id || o.item_id));
+      if (ownedOutfits.length) {
+        const oSel = homeNode("select");
+        ownedOutfits.forEach(o => {
+          const oid = o.outfit_id || o.item_id;
+          const opt = new Option(o.name || oid, oid);
+          if (oid === ootd.outfit_id) opt.selected = true;
+          oSel.add(opt);
+        });
+        oSel.onchange = async () => {
+          try {
+            await v240Post("/v240/wardrobe/ootd", {character_id: cid, outfit_id: oSel.value});
+            showToast(`已为${homeName(cid)}换装，下次出图自动生效`);
+          } catch (e) { showToast("换装失败：" + e.message); }
+        };
+        row.append(oSel);
+      }
+      wardCard.append(row);
+    }
+    if (outfitCatalog.length && ids.length) {
+      const buyForm = homeNode("form", "", "home-line");
+      const cSel = picker("送衣对象");
+      const oCatalogSel = homeNode("select");
+      outfitCatalog.forEach(o => {
+        const oid = o.outfit_id || o.item_id;
+        oCatalogSel.add(new Option(`${o.name || oid}（${o.category || o.occasion || "日常"}）`, oid));
+      });
+      buyForm.append(cSel, oCatalogSel, homeNode("button", "添置新衣"));
+      buyForm.onsubmit = async (ev) => {
+        ev.preventDefault();
+        try {
+          await v240Post("/v240/wardrobe/acquire", {character_id: cSel.value, item_id: oCatalogSel.value, item_kind: "outfit"});
+          showToast("新衣已放进衣柜");
+        } catch (e) { showToast("添置新衣失败：" + e.message); }
+      };
+      wardCard.append(buyForm);
+    }
+    lifestyleGrid.append(furnCard, wardCard);
+
     setAtmosphere(homePanel, today.weather);
     homePanel.replaceChildren(ownerCard(hub.owner || {is_home:true}, send), header, homeNode("h2", "公共区域"), shared, homeNode("h2", "私人卧室"), rooms,
-      plans, homeNode("h2", "小窝近况"), eventList(hub.timeline));
+      homeNode("h2", "小屋家具与衣柜"), lifestyleGrid, plans, homeNode("h2", "小窝近况"), eventList(hub.timeline));
   }
 
   let placesVersion = 0;
@@ -385,6 +484,7 @@
     try {
       const health = await window.cityLifeV2Lock(base);
       if (version !== placesVersion) return;
+      if (!el("tab-digital").hidden || !el("tab-settings").hidden) syncPhone();
       const notices = [];
       if (health.degraded) notices.push(health.degradation_reason || "引擎已降级");
       if (health.port !== health.requested_port) notices.push(`端口已调整为 ${health.port}`);
@@ -865,6 +965,13 @@
     bankHints.textContent = (loan?.hints ?? []).join("；");
     bankHints.hidden = !bankHints.textContent;
 
+    const effort=career?.effort || 0;
+    el("practice-progress").value=Math.min(50,effort);
+    el("practice-effect").textContent=!career?"":!career.breakthrough_probability?"已达最高等级":
+      "练习加成 +"+(Math.min(50,effort)/25).toFixed(2)+" 个百分点 · "+
+      (effort>=50?"已达到上限":"再练 "+Number((50-effort).toFixed(2))+" 小时达到上限");
+    const lastPractice=career?.last_practice;
+    el("practice-last").textContent=lastPractice ? lastPractice.at.slice(5,16).replace("T"," ")+"　"+lastPractice.text : "下次练习后会在这里显示结果";
     renderMeta(el("dream-summary"), career ? [
       ["当前赛道", career.dream_name], ["等级", career.dream_tier],
       ["当前等级每周收入", money(career.dream_weekly_rate * career.dream_tier)],
@@ -1056,7 +1163,7 @@
       path.startsWith("/transports") || path.startsWith("/travel/resolve?");
     const writing = !["GET", "HEAD", "OPTIONS"].includes((options.method || "GET").toUpperCase());
     const connection = connectionVersion;
-    const bases = writing || management ? [activeBase] : candidateBases();
+    const bases = writing || management || path.startsWith("/plan/status?") ? [activeBase] : candidateBases();
     let lastError = new Error("接口暂不可用");
     for (const base of bases) {
       const controller = new AbortController();
@@ -1761,10 +1868,56 @@
     return defaultCompanionSprite(cid);
   }
 
+  const customSprites = new Map();
+  const spriteKey = cid => "city-life:custom-image:v1:" + encodeURIComponent(cid);
+  function customImage(cid) {
+    if (!customSprites.has(cid)) {
+      let raw;
+      try { raw = localStorage.getItem(spriteKey(cid)); } catch {}
+      const img = new Image();
+      if (raw && raw.length < 700000 && /^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(raw)) img.src = raw;
+      customSprites.set(cid, img);
+    }
+    return customSprites.get(cid);
+  }
+  const upload = el("custom-pet-file");
+  let imageSequence = 0;
+  upload.addEventListener("change", async () => {
+    const file = upload.files[0], cid = selectedId, seq = ++imageSequence;
+    upload.value = "";
+    if (!file || !cid) return;
+    if (!["image/jpeg","image/png","image/webp"].includes(file.type) || file.size > 5*1024*1024)
+      return showToast("请选择不超过 5 MB 的 PNG、JPEG 或 WebP 图片");
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file);
+      if (seq !== imageSequence || cid !== selectedId) return;
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 320;
+      const ratio = 320 / Math.max(bitmap.width, bitmap.height);
+      const w = bitmap.width * ratio, h = bitmap.height * ratio;
+      canvas.getContext("2d").drawImage(bitmap,(320-w)/2,(320-h)/2,w,h);
+      localStorage.setItem(spriteKey(cid),canvas.toDataURL("image/png"));
+      customSprites.delete(cid);
+      renderCompanions();
+      showToast("已在本机保存当前伙伴头像和地图形象");
+    } catch { showToast("图片解码或本地保存失败，请换一张较小的图片"); }
+    finally { bitmap?.close(); }
+  });
+  el("reset-pet-file").addEventListener("click", () => {
+    ++imageSequence;
+    try { localStorage.removeItem(spriteKey(selectedId)); }
+    catch { return showToast("浏览器未允许清除本地数据"); }
+    customSprites.delete(selectedId);
+    renderCompanions();
+    showToast("已恢复预设形象");
+  });
+
   function drawPetSprite(cid, x, y, scale, isCurrent, pulse, spriteOverride = "") {
     const sprite = spriteOverride || companionSprite(cid);
     const meta = PET_SPRITE_META[sprite] || PET_SPRITE_META.coo_pet;
-    const img = el(meta.imgId);
+    const custom = customImage(cid);
+    const img = custom.naturalWidth ? custom : el(meta.imgId);
     if (img && img.complete && img.naturalWidth > 0) {
       const size = 46 * scale;
       ctx.save();
@@ -1806,7 +1959,22 @@
     if (!items.length && stateData?.active_block) {
       items = [{character_id: selectedId, display_name: characterName(), poi_id: stateData.active_block.poi_id, poi_name: stateData.active_block.poi_name, is_current: true}];
     }
-    const located = items.map((comp) => {
+    const located = items.filter(Boolean).map((comp) => {
+      if (comp.character_id === selectedId && stateData?.transit?.in_transit) {
+        const tr = stateData.transit;
+        const ix = Number(tr.interp_x ?? 500);
+        const iy = Number(tr.interp_y ?? 500);
+        const fakePoi = {
+          poi_id: `transit:${tr.incident_id || "now"}`,
+          name: tr.status_text || `前往${tr.destination_poi || tr.to_name || "目的地"}`,
+          norm_x: Number.isFinite(ix) ? ix : 500,
+          norm_y: Number.isFinite(iy) ? iy : 500,
+          lat: tr.interp_lat,
+          lon: tr.interp_lon,
+        };
+        const pt = pointFor(fakePoi, p, false);
+        return pt ? {...comp, poi: fakePoi, pt, in_transit: true} : null;
+      }
       const poi = resolveMapPoi(comp.poi_id, comp.poi_name, pois);
       const pt = poi && pointFor(poi, p, Boolean(poi.shop_id));
       return pt ? {...comp, poi, pt} : null;
@@ -1854,7 +2022,9 @@
       const py = entry.pt.y - (isCurrent ? 10 : 6);
       const scale = isCurrent ? 1.06 : 0.88;
       drawPetSprite(entry.character_id, entry.pt.x, py, scale, isCurrent, pulse);
-      const nameText = `${companionName(entry.character_id)} · ${safe(entry.poi.name, "附近")}`;
+      const nameText = entry.in_transit
+        ? `${companionName(entry.character_id)} · 路上：${safe(entry.poi.name, "移动中")}`
+        : `${companionName(entry.character_id)} · ${safe(entry.poi.name, "附近")}`;
       drawLabel(placeLabel(entry.pt, nameText, p, placed, circles, blocked), badgeStyleForCharacter(entry.character_id));
     }
   }
@@ -1867,8 +2037,12 @@
     const detailed = camera.zoom >= 1.2;
     drawParks(p);
     drawRoads(p, detailed);
+    const shopList = Array.isArray(stateData?.shops) ? stateData.shops : [];
+    const residentIds = new Set(shopList.filter((s) => s && s.tier === "resident").map((s) => String(s.shop_id)));
     const mainPoints = mainPois().filter((poi) => detailed || !["metro", "bus_stop"].includes(poi.category)).map((poi) => pointFor(poi, p)).filter(Boolean);
-    const shopPoints = (detailed ? dailyShops() : []).map((shop) => pointFor(shop, p, true)).filter(Boolean);
+    const shopPoints = dailyShops()
+      .filter((shop) => detailed || residentIds.has(String(shop.shop_id)) || shop.shop_id === stateData?.active_block?.poi_id || shop.shop_id === hoveredPoiId || shop.shop_id === selectedPoiId)
+      .map((shop) => pointFor(shop, p, true)).filter(Boolean);
     const circles = [...mainPoints, ...shopPoints];
     lastPoints = circles;
     drawRoute(p, detailed);
@@ -1876,10 +2050,11 @@
     shopPoints.forEach(drawDailyShop);
     const placed = [];
     const blocked = collisionZones(p);
-    mainPoints.map((point) => placeLabel(point, safe(point.poi.name) + (detailed && point.poi.price_min != null ? ` · ¥${point.poi.price_min}–${point.poi.price_max ?? point.poi.price_min}` : ""), p, placed, circles, blocked)).forEach((label) => drawLabel(label));
+    mainPoints.map((point) => placeLabel(point, (residentIds.has(String(point.poi.poi_id)) ? "⭐ " : "") + safe(point.poi.name) + (detailed && point.poi.price_min != null ? ` · ¥${point.poi.price_min}–${point.poi.price_max ?? point.poi.price_min}` : ""), p, placed, circles, blocked)).forEach((label) => drawLabel(label));
     for (const point of shopPoints) {
-      if (detailed || point.poi.shop_id === stateData?.active_block?.poi_id || point.poi.shop_id === hoveredPoiId || point.poi.shop_id === selectedPoiId) {
-        drawLabel(placeLabel(point, safe(point.poi.name, "今日小店"), p, placed, circles, blocked), {color: "#8b654e", background: "rgba(255,250,242,.95)", lineColor: "rgba(185,139,98,.7)"});
+      if (detailed || residentIds.has(String(point.poi.shop_id)) || point.poi.shop_id === stateData?.active_block?.poi_id || point.poi.shop_id === hoveredPoiId || point.poi.shop_id === selectedPoiId) {
+        const prefix = residentIds.has(String(point.poi.shop_id)) ? "⭐ " : "";
+        drawLabel(placeLabel(point, prefix + safe(point.poi.name, "今日小店"), p, placed, circles, blocked), {color: "#8b654e", background: "rgba(255,250,242,.95)", lineColor: "rgba(185,139,98,.7)"});
       }
     }
     drawCharacter(p, placed, circles, blocked);
@@ -1921,6 +2096,16 @@
       const title = Object.assign(document.createElement("strong"), {textContent: safe(block.activity || block.title, "自由安排")});
       title.append(Object.assign(document.createElement("span"), {className: "status-text", textContent: statusText[status] || "待开始"}));
       copy.append(title, Object.assign(document.createElement("small"), {textContent: `${start} – ${end} · ${safe(block.poi_name || block.location, "附近")}`}));
+      if (block.free_time?.start && block.free_time?.end) {
+        copy.append(Object.assign(document.createElement("small"), {
+          className:"interest-idea", textContent:"自主时间 · " + block.free_time.start + " – " + block.free_time.end
+        }));
+      }
+      if (block.interest_idea) {
+        copy.append(Object.assign(document.createElement("small"), {
+          className:"interest-idea", textContent:"可选灵感 · " + block.interest_idea
+        }));
+      }
       row.append(time, mark, copy);
       const mediaUrl = resolveMediaUrl(block.image_url);
       if (mediaUrl) {
@@ -1969,7 +2154,7 @@
       list.append(Object.assign(document.createElement("li"), {textContent: fallback}));
       return;
     }
-    values.slice(0, 4).forEach((item) => list.append(Object.assign(document.createElement("li"), {textContent: typeof item === "string" ? item : (item.summary || item.title || item.content || fallback)})));
+    values.slice(0, 4).forEach((item) => list.append(Object.assign(document.createElement("li"), {textContent: typeof item === "string" ? item : (item.summary || item.title || item.content || fallback) + (item.occurrences > 1 ? " · 共 " + item.occurrences + " 次" : "")})));
   }
 
   function renderPoiList() {
@@ -1984,9 +2169,14 @@
       const icon = Object.assign(document.createElement("span"), {className: `poi-icon ${poi.category}`, textContent: style.icon});
       const copy = document.createElement("div");
       copy.className = "poi-copy";
-      copy.append(Object.assign(document.createElement("strong"), {textContent: safe(poi.name)}), Object.assign(document.createElement("small"), {textContent: `${style.label} · ${poi.is_indoor ? "室内" : "室外"}`}));
-      const source = poi.tags?.includes("用户创建或编辑") ? "老板自设"
-        : poi.poi_id?.startsWith("script:") || poi.note === "剧本动态生成" ? "剧本自生" : "";
+      const shopList = Array.isArray(stateData?.shops) ? stateData.shops : [];
+      const shopMeta = shopList.find((s) => s && String(s.shop_id) === String(poi.poi_id || poi.shop_id || ""));
+      const isResident = shopMeta?.tier === "resident";
+      copy.append(Object.assign(document.createElement("strong"), {textContent: (isResident ? "⭐ " : "") + safe(poi.name)}), Object.assign(document.createElement("small"), {textContent: `${style.label} · ${poi.is_indoor ? "室内" : "室外"}`}));
+      const tags = Array.isArray(poi.tags) ? poi.tags : [];
+      const source = isResident ? "熟客常驻"
+        : tags.includes("用户创建或编辑") ? "老板自设"
+        : String(poi.poi_id || "").startsWith("script:") || poi.note === "剧本动态生成" ? "剧本自生" : "";
       if (source) copy.lastElementChild.append(Object.assign(document.createElement("span"), {
         className: "poi-source", textContent: source,
       }));
@@ -2018,10 +2208,11 @@
     syncCharacterSelectOptions();
     const avatar = el("topbar-chibi");
     const avatarImg = el("topbar-chibi-img");
+    el("custom-pet-name").textContent = characterName() || selectedId;
     const currentSprite = companionSprite(selectedId);
     if (avatar) {
       avatar.className = `chibi-avatar ${spriteThemeClass(currentSprite)}`;
-      if (avatarImg) avatarImg.src = spriteUrlForChoice(currentSprite, true);
+      if (avatarImg) avatarImg.src = customImage(selectedId).src || spriteUrlForChoice(currentSprite, true);
     }
     const strip = el("companion-strip");
     if (!strip) return;
@@ -2035,7 +2226,7 @@
       const sprite = companionSprite(c.character_id);
       btn.className = `companion-chip ${spriteThemeClass(sprite)}${c.character_id === selectedId ? " is-active" : ""}`;
       const icon = document.createElement("img");
-      icon.src = spriteUrlForChoice(sprite, true);
+      icon.src = customImage(c.character_id).src || spriteUrlForChoice(sprite, true);
       icon.alt = "";
       btn.append(icon, document.createTextNode(`${companionName(c.character_id)} · ${safe(c.poi_name, "自由活动")}`));
       btn.addEventListener("click", () => switchCharacter(c.character_id));
@@ -2058,9 +2249,20 @@
     el("rain-status").textContent = weather.has_rain === true ? "有雨" : weather.has_rain === false ? "无雨" : "降雨等待更新";
     el("weather-detail").textContent = weather.temp_min_c != null && weather.temp_max_c != null ? `${weather.temp_min_c}–${weather.temp_max_c}°C · 降水概率 ${weather.precip_prob ?? "—"}%` : "日温差等待更新";
     el("companion-name").textContent = characterName();
-    el("current-place").textContent = stateData?.active_block?.poi_name || "自由活动中";
+    const tr = stateData?.transit;
+    const latestTrpg = Array.isArray(stateData?.trpg?.recent_stories) ? stateData.trpg.recent_stories[0] : null;
+    const trDest = safe(tr?.destination_poi || tr?.to_name, "目的地");
+    const trEtaRaw = Number(tr?.eta_minutes ?? tr?.remaining_min);
+    const trEta = Number.isFinite(trEtaRaw) ? Math.max(1, Math.round(trEtaRaw)) : 1;
+    el("current-place").textContent = (tr && tr.in_transit)
+      ? `路上 · ${trDest}（剩 ${trEta} 分钟）`
+      : (stateData?.active_block?.poi_name || "自由活动中");
     el("compact-weather").textContent = `${el("temperature").textContent} · ${el("rain-status").textContent}`;
-    el("compact-summary").textContent = stateData?.active_block?.activity || safe(stateData?.meetup_summary, "今天慢慢生活");
+    el("compact-summary").textContent = (tr && tr.in_transit)
+      ? safe(tr.incident?.causal_text || tr.status_text, "正在赶路中")
+      : (latestTrpg?.causal_text
+        ? `${stateData?.active_block?.activity ? stateData.active_block.activity + " · " : ""}${latestTrpg.causal_text}`
+        : (stateData?.active_block?.activity || safe(stateData?.meetup_summary, "今天慢慢生活")));
     const demo = mapData?.demo_mode || stateData?.demo_mode;
     el("source-badge").textContent = demo ? "离线示例 · Demo" : "已连接城市引擎";
     el("source-badge").className = `source-badge ${demo ? "demo" : "engine"}`;
@@ -2250,6 +2452,40 @@
       setText("dl-savings-text", hasWish ? "储蓄进度待更新" : "");
     }
 
+    const wallet = el("dl-funds"), budget = data?.budget;
+    wallet.replaceChildren();
+    wallet.hidden = !Array.isArray(budget?.rows);
+    if (!wallet.hidden) {
+      ["dl-wish-name","dl-savings-text","dl-savings","dl-wish-empty"].forEach(id => show(id,false));
+      function line(box, label, amount) {
+        const row = document.createElement("div");
+        const name = document.createElement("span"), value = document.createElement("span");
+        name.textContent = label;
+        value.textContent = amount;
+        row.append(name,value);
+        box.append(row);
+      }
+      line(wallet,"生活预留 " + number(budget.reserve) + " 元","自由 " + number(budget.free) + " 元");
+      for (const goal of budget.rows) {
+        const box = document.createElement("section");
+        box.dataset.goal = goal.key;
+        line(box, goal.label + (goal.name ? " · " + goal.name : ""), budget.focus === goal.key ? "优先" : "");
+        const bar = document.createElement("progress");
+        bar.className = "dl-progress dl-savings-progress";
+        bar.setAttribute("aria-label",goal.label + "储蓄进度");
+        bar.max = goal.price || 1;
+        bar.value = goal.saved;
+        box.append(bar);
+        line(box,goal.status,goal.price ? number(goal.saved) + " / " + number(goal.price) + " 元" : "");
+        wallet.append(box);
+      }
+      const hint = document.createElement("p");
+      hint.className = "dl-hint";
+      hint.textContent = "先留 " + budget.reserve_target + " 元生活费，旅行按往返火车票估算。攒够后由伙伴决定是否花钱。";
+      wallet.append(hint);
+      if (budget.last) line(wallet,budget.last,"");
+    }
+
     const assets = Array.isArray(data?.assets)
       ? data.assets.filter((asset) => asset && typeof asset === "object" && text(asset.name))
       : [];
@@ -2340,6 +2576,112 @@
       }
       el("dl-events").appendChild(item);
     });
+
+    renderDailyWardrobeCard();
+  }
+
+  function renderDailyWardrobeCard() {
+    const calendar = el("dl-calendar"), journal = el("dl-journal");
+    if (calendar) calendar.textContent = stateData?.calendar?.hint || "";
+    if (journal) {
+      const card = stateData?.journal;
+      journal.hidden = !card;
+      journal.replaceChildren();
+      if (card) {
+        journal.append(homeNode("strong", "睡前手账 · " + card.day));
+        for (const line of card.lines) journal.append(homeNode("p", line));
+        if (card.changes.length) journal.append(homeNode("small",card.changes.join("  ")));
+        if (card.image_url?.startsWith("/media?")) {
+          const img = document.createElement("img");
+          img.src = card.image_url; img.alt = "今日留影"; img.loading = "lazy";
+          journal.append(img);
+        }
+      }
+    }
+    const banner = el("dl-ootd-banner");
+    const oSel = el("dl-ootd-select");
+    const applyBtn = el("dl-ootd-apply");
+    const list = el("dl-wardrobe-list");
+    const catSel = el("dl-wardrobe-catalog");
+    const buyBtn = el("dl-wardrobe-buy");
+    if (!banner || !oSel || !list || !catSel) return;
+
+    const w = stateData?.wardrobe || {};
+    const ootd = w.ootd || stateData?.ootd || {};
+    const owned = (Array.isArray(w.outfits) ? w.outfits : []).filter(o => o && (o.outfit_id || o.item_id));
+    const catalog = (Array.isArray(w.outfit_catalog) ? w.outfit_catalog : []).filter(o => o && (o.outfit_id || o.item_id));
+    const rawAcc = ootd.accessories;
+    const accList = Array.isArray(rawAcc) ? rawAcc : (rawAcc && typeof rawAcc === "object" ? Object.values(rawAcc) : []);
+    const accNames = accList.map(a => a?.name).filter(Boolean);
+    const ootdName = ootd.outfit_name || ootd.outfit?.name || (owned[0]?.name || "待自动选装");
+    const rainTag = ootd.rain_shield ? " · 🌧️防雨" : "";
+    banner.textContent = `今日穿搭：${ootdName}${accNames.length ? " + " + accNames.join(" / ") : ""}${rainTag}`;
+
+    oSel.replaceChildren();
+    const selItems = owned.length ? owned : catalog.slice(0, 6);
+    selItems.forEach(o => {
+      const oid = o.outfit_id || o.item_id;
+      const opt = new Option(o.name || oid, oid);
+      if (oid === ootd.outfit_id) opt.selected = true;
+      oSel.add(opt);
+    });
+
+    list.replaceChildren();
+    owned.forEach(o => {
+      const oid = o.outfit_id || o.item_id;
+      const li = document.createElement("li");
+      li.className = "dl-asset-item";
+      const strong = document.createElement("strong");
+      strong.textContent = (oid === ootd.outfit_id ? "✨ " : "") + (o.name || oid);
+      const small = document.createElement("small");
+      small.textContent = o.category || o.occasion || "日常";
+      li.append(strong, small);
+      list.appendChild(li);
+    });
+    if (!owned.length) {
+      const empty = document.createElement("li");
+      empty.className = "dl-asset-item";
+      empty.textContent = "等待桌宠整理衣柜…";
+      list.appendChild(empty);
+    }
+
+    const ownedIds = new Set(owned.map(o => o.outfit_id || o.item_id));
+    catSel.replaceChildren();
+    const unowned = catalog.filter(o => !ownedIds.has(o.outfit_id || o.item_id));
+    (unowned.length ? unowned : catalog).forEach(o => {
+      const oid = o.outfit_id || o.item_id;
+      catSel.add(new Option(`${o.name || oid}（${o.category || "穿搭"}）`, oid));
+    });
+
+    const postWardrobe = async (path, body, okMsg) => {
+      const base = (placesBase || "").replace(/\/$/, "");
+      const res = await fetch(`${base}${path}`, {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(body),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || data.ok === false) throw new Error(data.error || `HTTP ${res.status}`);
+      showToast(okMsg);
+      await loadAll();
+    };
+
+    if (applyBtn) {
+      applyBtn.onclick = async () => {
+        if (!oSel.value) return;
+        try {
+          await postWardrobe("/v240/wardrobe/ootd", {character_id: selectedId, outfit_id: oSel.value}, "已换装，下次出图自动生效");
+        } catch (e) { showToast("换装失败：" + e.message); }
+      };
+    }
+    if (buyBtn) {
+      buyBtn.onclick = async () => {
+        if (!catSel.value) return;
+        try {
+          await postWardrobe("/v240/wardrobe/acquire", {character_id: selectedId, item_id: catSel.value, item_kind: "outfit"}, "新衣已放进个人衣柜");
+        } catch (e) { showToast("添置失败：" + e.message); }
+      };
+    }
   }
 
   function renderPartnerPanel(social, characterId) {
@@ -2517,6 +2859,18 @@
       if (!el("tab-economy").hidden && !economyData) loadManagement("economy");
       mapData = mapResponse;
       stateData = stateResponse;
+      if (!planning) {
+        for (const draft of [stateData.plan, stateData.tomorrow_plan]) {
+          if (!draft?.date) continue;
+          const key = draft.date + "/" + cid;
+          if (!draft.locked && draft.review_feedback?.startsWith("待审 · ")) {
+            planRetries.set(key, {date: draft.date, cid, review: true,
+              issue: {stage: "审阅", reason: draft.review_feedback.slice(5)}});
+          } else if (planRetries.get(key)?.review) planRetries.delete(key);
+        }
+        renderPlanRetries();
+      }
+      if (!el("tab-digital").hidden || !el("tab-settings").hidden) syncPhone();
       if (Array.isArray(stateData.unlocked_transports)) renderUnlocked(stateData.unlocked_transports);
       renderDailyLifePanel(stateResponse.daily_life);
       renderPartnerPanel(stateResponse.social, cid);
@@ -2611,20 +2965,85 @@
     } catch (error) { showToast(error.message || "删除地点失败"); }
   }
 
-  async function generatePlan(targetDate = "") {
-    const isTomorrow = Boolean(targetDate);
-    const withImages = Boolean(el("plan-with-images")?.checked);
-    setActionStatus(`正在为${companionName("hajimi")}、${companionName("dafeiyu")}、${companionName("gpt")}与${companionName("mang")}联合生成${isTomorrow ? "明日" : "今日"}剧本${withImages ? "并准备 ComfyUI 配图（耗时稍长）" : ""}…`);
+  let planning = false;
+  const planRetries = new Map();
+
+  function renderPlanRetries() {
+    const box = el("plan-retries");
+    box.replaceChildren();
+    for (const {date, cid, review, issue} of planRetries.values()) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.disabled = planning;
+      button.textContent = date.slice(5) + " " + companionName(cid) + " · " +
+        (review ? "待审" : issue.stage + "失败") + "（" + issue.reason + "） · " +
+        (review ? "重新审阅" : "单独重试");
+      button.onclick = () => generatePlan(date, cid, review);
+      box.append(button);
+    }
+  }
+
+  async function generatePlan(targetDate = "", cid = "", review = false) {
+    if (planning) return;
+    planning = true;
+    const controls = [el("generate-plan"), el("generate-tomorrow")].filter(Boolean);
+    controls.forEach(b => b.disabled = true);
+    renderPlanRetries();
+    const base = activeBase;
+    const started = Date.now();
+    setActionStatus("正在提交剧本任务…");
     try {
-      const body = {character_ids: ["hajimi", "dafeiyu", "gpt", "mang"], with_images: withImages};
+      const body = {
+        character_ids: cid ? [cid] : ["hajimi", "dafeiyu", "gpt", "mang"],
+        with_images: !review && Boolean(el("plan-with-images")?.checked),
+        retry: Boolean(cid), review_only: review
+      };
       if (targetDate) body.date = targetDate;
-      const result = await postJson("/plan/generate", body);
-      await refresh();
-      const count = Number(result?.rendered_images || 0);
-      const imageNote = withImages ? (count > 0 ? `（已准备 ${count} 张 ComfyUI 配图）` : "（已尝试准备配图，详见缓存或设置）") : "";
-      const imageError = result?.image_error;
-      setActionStatus(`四伙伴${isTomorrow ? "明日剧本卡" : "今日剧本"}与同城联动已就绪${imageError ? ` (${imageError})` : imageNote}`);
-    } catch (error) { setActionStatus(error.message || "生成失败"); }
+      const job = await postJson("/plan/start", body);
+      if (!job.job_id) throw new Error("未收到任务编号，请检查城市服务版本");
+      let misses = 0;
+      while (true) {
+        if (activeBase !== base) throw new Error("连接已切换，原服务仍可能在生成");
+        let state;
+        try {
+          state = await fetchJson("/plan/status?id=" + encodeURIComponent(job.job_id));
+          misses = 0;
+        } catch (error) {
+          if (++misses >= 3) throw new Error("暂时无法获取进度，请先刷新查看已保存的剧本");
+          await new Promise(resolve => setTimeout(resolve, 1500));
+          continue;
+        }
+        const {cid: who, stage} = state.progress || {};
+        const label = (who ? companionName(who) + " · " : "") + (stage || "准备");
+        if (state.status === "failed") throw new Error(label + "失败（" + state.error + "）");
+        if (state.status === "completed") {
+          const result = state.result;
+          for (const id of result.requested) {
+            const key = result.date + "/" + id;
+            const issue = result.issues[id];
+            if (issue) planRetries.set(key, {date: result.date, cid: id, issue,
+              review: issue.stage === "审阅" && result.saved.includes(id)});
+            else planRetries.delete(key);
+          }
+          const pending = result.saved.filter(id => result.issues[id]).length;
+          renderPlanRetries();
+          setActionStatus(result.date + " · 已保存 " + result.saved.length + "/" + result.requested.length +
+            " 份剧本" + (Object.keys(result.preserved_until || {}).length ? " · 已保留当前及过去的安排" : "") + (pending ? "，其中 " + pending + " 份待审" : "") +
+            (result.image_failed ? "，配图未全部完成" : result.images ? "，配图 " + result.images + " 张" : ""));
+          await refresh();
+          break;
+        }
+        setActionStatus((job.busy ? "已有任务进行中，本次未重复提交 · " : "") +
+          label + " · " + Math.floor((Date.now() - started) / 1000) + " 秒");
+        await new Promise(resolve => setTimeout(resolve, 1200));
+      }
+    } catch (error) {
+      setActionStatus(error.message || "未能获取剧本结果，请刷新检查");
+    } finally {
+      planning = false;
+      controls.forEach(b => b.disabled = false);
+      renderPlanRetries();
+    }
   }
 
   function setActionStatus(value) { el("action-status").textContent = value; }
@@ -2674,9 +3093,914 @@
     catch (error) { showToast(error.message || "设置保存失败"); }
   }
 
+  let phoneData = null, phoneTarget = null, phoneVersion = 0, phoneBusy = false;
+  const phoneSwitches = document.querySelectorAll(".phone-power");
+  function renderPhone(data, error = "") {
+    const vid = el("video-url");
+    if(data && (phoneData?.review_scope!==data.review_scope||phoneData?.vision_scope!==data.vision_scope)){
+      for(const id of ["video-review","video-link","video-mix","video-media","video-cloud"])el(id).checked=false;
+    }
+    if (!data || phoneData?.character_id !== data.character_id) {
+      vid.value = "";
+      el("video-trial").open = false;
+      el("video-auto").checked = false;
+      el("video-review").checked = false;
+      el("video-proof").open = false;
+    }
+    const queued = data?.video_active || data?.video_queue;
+    vid.disabled = phoneBusy || !data?.enabled || !!queued || data.attempts >= (data.film?.daily||2) || !("video_queue" in data);
+    const auto = el("video-auto");
+    auto.disabled = vid.disabled || !data?.video_discovery;
+    if (queued) auto.checked = queued === "auto-bili";
+    vid.hidden = el("video-label").hidden = auto.checked;
+    el("video-explain").hidden = !auto.checked;
+    el("video-once").textContent = auto.checked ? "授权搜索并试播一次" : "授权试播一次";
+    el("video-once").disabled = vid.disabled;
+    el("video-review").disabled = vid.disabled || !data?.video_configured;
+    if (queued || !data?.video_configured) el("video-review").checked = false;
+    const media = el("video-media");
+    media.disabled = !el("video-review").checked || el("video-review").disabled || !("local_media" in (data || {}));
+    el("video-media-row").hidden = el("video-media-info").hidden = media.disabled;
+    if (media.disabled || queued || media.dataset.owner !== selectedId) media.checked = false;
+    media.dataset.owner = selectedId;
+    const cloud = el("video-cloud");
+    cloud.disabled = media.disabled || !data?.cloud_ready;
+    el("video-cloud-row").hidden = el("video-cloud-info").hidden = cloud.disabled;
+    if (cloud.disabled || queued || cloud.dataset.owner !== selectedId) cloud.checked = false;
+    cloud.dataset.owner = selectedId;
+    const mix = el("video-mix");
+    mix.disabled = cloud.disabled || !("combined" in (data || {}));
+    if (mix.disabled || queued || mix.dataset.owner !== selectedId) mix.checked = false;
+    mix.dataset.owner = selectedId;
+    el("video-mix-row").hidden = el("video-mix-info").hidden = mix.disabled;
+    if (mix.checked) {
+      media.disabled = cloud.disabled = true;
+      media.checked = cloud.checked = false;
+      for (const id of ["video-media-row","video-media-info","video-cloud-row","video-cloud-info"]) el(id).hidden = true;
+    }
+    el("video-link-row").hidden = el("video-link-info").hidden = !el("video-review").checked || !("video_link" in (data || {}));
+    el("video-link").disabled = el("video-link-row").hidden || el("video-review").disabled;
+    if (!el("video-review").checked || queued) el("video-link").checked = false;
+    el("video-privacy").textContent = queued
+      ? (data?.combined ? "本次已授权综合理解（按档位最多 1 / 4 / 8 帧）" + (data.video_link ? "和心情回忆联动" : "") : data?.cloud_frame ? "本次已授权云端看图" + (data.local_media ? "和本机转写" : "") + (data.video_link ? "及心情回忆联动" : "") : data?.local_media ? "本次已授权本机语音转写" + (data.video_link ? "和心情回忆联动" : "") : data?.video_link ? "本次已授权文字分析和心情回忆联动" : data?.video_review ? "本次已授权文字分析" : "本次仅记录播放")
+      : data?.video_configured ? "默认仅将实播字幕或画面识字发给所选云端文字模型。可另选本机转写或云端看图。每次最多发送 360 字。"
+      : "主端尚未配置可用的观后感模型，可仅试播。";
+    el("video-cancel").disabled = phoneBusy || !queued;
+    el("video-state").textContent = queued
+      ? (data.video_active ? "进行中 · " : "等待空闲时段 · ") + (queued === "auto-bili" ? "自主选片" : queued)
+      : data?.attempts >= (data?.film?.daily||2) ? "今日额度已用完" : "未安排试播";
+    const rec = data?.video_record;
+    el("video-record").hidden = !rec;
+    el("video-feedback").hidden = !rec?.feedback;
+    el("video-feedback").textContent = rec?.feedback || "";
+    el("video-choice").hidden = !rec?.query;
+    el("video-choice").textContent = rec?.query ? "搜索「" + rec.query + "」 · " + rec.why +
+      (rec.title ? "。从 " + rec.matches + " 条候选中选了《" + rec.title + "》" : "") : "";
+    const note = rec?.note;
+    const ev = note?.evidence;
+    el("video-note").hidden = !note;
+    el("video-kind").textContent = note?.notice || (ev ? (note.model || "观后感模型")+" · " + note.source + (note.sources ? " · " + note.sources.join("、") + " · 采用 " + note.frames + " 帧" : "") : "");
+    el("video-summary").textContent = note?.summary || "";
+    el("video-thought").textContent = note?.thought ? "“" + note.thought + "”" : "";
+    el("video-proof").hidden = !ev;
+    el("video-evidence").textContent = ev ? (ev.kind ? ev.kind + " · " : "") + ev.from.toFixed(1) + " 秒附近 · " + ev.content : "";
+    el("video-limit").textContent = ev ? "基于片段文字，识别与理解可能有误。" : "仅记录实际播放区间。";
+    const total = list => (list || []).reduce((n,[a,b]) => n+b-a,0).toFixed(1);
+    el("video-result").textContent = rec ? (rec.key ? rec.key + " · " : "") + (rec.error || "本次播放 " + total(rec.last) + " 秒") : "";
+    el("video-ranges").textContent = rec?.ranges?.length ? "累计去重 " + total(rec.ranges) + " 秒 · " +
+      rec.ranges.map(([a,b])=>a.toFixed(1)+"–"+b.toFixed(1)+" 秒").join("，") : "";
+    const interest = el("phone-interest");
+    if (!data || phoneData?.character_id !== data.character_id || !interest.dataset.dirty) {
+      interest.value = data?.interests || "";
+      delete interest.dataset.dirty;
+    }
+    phoneData = data;
+    if (!data) resetDevices();
+    renderShelf(data);
+    renderPc(data);
+    renderInvites(data);
+    el("phone-name").textContent = (el("character").selectedOptions[0]?.text || selectedId) + "的手机";
+    const intentLabel = {read:"想读点东西",video:"想看视频",game:"想玩游戏",invite:"想约伙伴"}[data?.leisure_choice];
+    el("phone-status").textContent = error || ((intentLabel ? "自主选择 · "+intentLabel+" ｜ " : "") + (data?.status || "正在读取设备"));
+    el("phone-time").textContent = data?.video_active ? "最多 90 秒" : data?.active ? "本次还剩 " + Math.ceil(data.remaining / 60) + " 分钟" : "";
+    el("phone-window").textContent = data?.free_seconds ? "当前空闲还剩 " + Math.ceil(data.free_seconds / 60) + " 分钟" : "";
+    el("phone-note").textContent = error;
+    el("phone-mode").textContent = queued ? "视频 · 单次授权" : data?.online_access ? "网页阅读 · 已授权" : "离线模式";
+    el("phone-online").checked = !!data?.online_access;
+    el("phone-online").disabled = !data?.enabled || phoneBusy;
+    const picker = el("phone-topic");
+    picker.replaceChildren(new Option("轮流阅读","auto"), new Option("按兴趣探索","explore"));
+    for (const [id, name] of Object.entries(data?.sources || {})) picker.add(new Option(name,id));
+    picker.value = data?.topic || "auto";
+    picker.disabled = !data?.enabled || phoneBusy;
+    el("interest-row").hidden = picker.value !== "explore" && !auto.checked;
+    interest.disabled = el("save-interest").disabled = picker.disabled;
+    el("phone-reflect").disabled = !data?.online_access || !data?.read_scope || phoneBusy;
+    el("phone-reflect").checked = !!data?.reflect;
+    el("phone-budget").textContent = "今日已尝试 " + (data?.attempts || 0) + " / "+(data?.film?.daily||2);
+    renderFilmBook(data);
+    el("phone-guard").textContent = data?.starpost_guard ? "已关联星邮状态，忙碌时暂缓阅读。" : "未关联星邮。若另有 B 站浏览任务，建议先配置星邮目录。";
+    const article = data?.article;
+    el("reading-card").hidden = !article;
+    el("reading-why").textContent = article?.query ? "搜索「" + article.query + "」 · " + article.why : "";
+    el("reading-notes").hidden = !article?.thought && !article?.note_error;
+    el("reading-summary").textContent = article?.summary || article?.note_error || "";
+    el("reading-thought").textContent = article?.thought || "";
+    el("reading-cite").hidden = !article?.evidence;
+    el("reading-evidence").textContent = article?.evidence || "";
+    el("reading-title").textContent = article?.error || article?.title || (article ? data.sources[article.page] : "");
+    el("reading-text").textContent = article?.excerpt || "";
+    el("reading-meta").textContent = article ? (article.error ? "读取失败" : "原文片段") + " · " + new Date(article.at*1000).toLocaleString() : "";
+    const link = el("reading-source");
+    link.removeAttribute("href");
+    link.hidden = !article?.url?.startsWith("https://");
+    if (!link.hidden) link.href = article.url;
+    el("phone-forget").disabled = phoneBusy;
+    phoneSwitches.forEach(box => {
+      box.checked = Boolean(data?.enabled);
+      box.disabled = !data || phoneBusy;
+    });
+    el("phone-stop").disabled = !data?.active || phoneBusy;
+    updateDesk(error);
+  }
+  const bay=el("bay"), sheet=el("bay-permit");
+  let selectedGame=null, pendingAccess=null;
+  const pages={phone:"home",tv:"room",pc:"library"}, offsets={};
+  const icons={
+    phone:"M6 2h12v20H6zM11 18h2",tv:"M2 4h20v14H2zM8 22h8",pc:"M4 4h16v13H4zM2 20h20",
+    read:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14",
+    video:"M3 6h18v15H3zM8 2l4 4 4-4M8 12v2m8-2v2",shelf:"M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
+    me:"M8 8a4 4 0 1 0 8 0 4 4 0 1 0-8 0M4 21a8 7 0 0 1 16 0",
+    invite:"M2 5h20v15H2zM2 6l10 8L22 6",diary:"M6 3h14v18H6zM3 7h5m-5 5h5m-5 5h5M12 8h4",
+    home:"M2 11l10-9 10 9M5 9v12h5v-7h4v7h5V9",room:"M3 4h18v16H3zM10 9v6l5-3z",
+    library:"M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6M6 11h4M8 9v4m7-1h.2m2-2h.2",
+    history:"M3 20h18M5 16v-5m7 5V4m7 12V8",prefs:"M3 7h7m4 0h7M3 17h12m4 0h2M10 5h4v4h-4zM15 15h4v4h-4z"
+  };
+  const names={home:"首页",read:"阅读",video:"视频",me:"我",shelf:"收藏",invite:"邀约",diary:"手记",room:"放映室",tv:"电视",pc:"电脑",library:"游戏库",history:"战绩",prefs:"偏好"};
+  function glyph(key){
+    return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[key]+'"/></svg>';
+  }
+  function deviceSummary(data){
+    const n=data?.attempts;
+    return {status:!data?"未知":!data.enabled?"未启用":data.online_access?"已授权":"未授权",
+      quota:Number.isInteger(n)&&n>=0?Math.max(0,(data?.film?.daily||2)-n)+" 次":"未知"};
+  }
+  function updateDesk(error=""){
+    const data=phoneData, summary=deviceSummary(data), pane=bay.dataset.pane;
+    el("bay-access").textContent=summary.status;
+    el("bay-quota").textContent=summary.quota;
+    el("desk-message").textContent=error ||
+      (["invite","diary"].includes(pane)&&el("invite-box").hidden?"伙伴邀约与手记暂不可用，请检查数字生活开关。":
+       pane==="shelf"&&!data?.shelf?"暂无收藏数据。":
+       pane==="read"&&!data?.online_access?"网页阅读未授权，可在「我」中开启。":
+       pane==="video"&&!data?.enabled?"请先在「我」中启用数字生活。":"");
+    bay.querySelectorAll("button[data-app]").forEach(b=>{
+      const k=b.dataset.app;
+      b.setAttribute("aria-pressed",String(k===pane));
+      b.disabled=k==="pc"&&!data?.pc;
+      const state=!data?.enabled?"关":k==="read"&&!data.online_access?"待确认":
+        k==="video"&&!data.video_active&&!data.video_queue?"待确认":
+        k==="pc"&&!data.pc?.enabled?"关":k==="diary"&&el("diary-mode").value==="off"?"关":
+        k==="invite"&&el("invite-mode").value==="off"?"关":"开";
+      b.dataset.state=state;
+      b.title=b.closest("#desk-apps")&&bay.dataset.device==="phone"?b.textContent+" · "+state:b.textContent;
+    });
+  }
+  function openPane(key){
+    pages[bay.dataset.device]=bay.dataset.pane=key;
+    bay.querySelectorAll("[data-view]").forEach(n=>n.classList.toggle("bay-away",!n.dataset.view.split(" ").includes(key)));
+    if(key==="video")el("video-trial").open=true;
+    if(key==="shelf")el("life-shelf").open=true;
+    el("bay-body").scrollTop=0;
+    updateDesk();
+  }
+  function launch(key){
+    if(key==="tv"||key==="pc")return showDevice(key==="pc",key==="tv");
+    const data=phoneData;
+    if(data&&!phoneBusy&&bay.dataset.device==="phone"&&
+      ((!data.enabled&&["read","video","invite","diary"].includes(key))||(key==="read"&&!data.online_access))){
+      const web=data.enabled;
+      pendingAccess={key,web,cid:selectedId,version:phoneVersion};
+      el("permit-title").textContent=web?"允许真实网页阅读？":"启用数字生活？";
+      el("permit-info").textContent=web?"空闲时会访问公开站点，站点可见网络出口。兴趣探索只向中文维基发送预设主题词。与视频共用档位额度，网页每天最多两次。":"仅为当前伙伴开启数字生活。网页阅读和视频需要另行授权。";
+      el("permit-label").textContent=web?"允许这位伙伴阅读网页":"启用这位伙伴的数字生活";
+      el("permit-toggle").checked=false;
+      el("permit-yes").disabled=true;
+      sheet.showModal();
+    }else openPane(key);
+  }
+  el("permit-toggle").onchange=e=>el("permit-yes").disabled=!e.target.checked;
+  function resolvePermit(allow){
+    const p=pendingAccess;
+    pendingAccess=null;
+    sheet.close();
+    if(!p||p.cid!==selectedId||p.version!==phoneVersion)return;
+    openPane(p.key);
+    if(allow&&el("permit-toggle").checked&&!phoneBusy)syncPhone(p.web?"online":"enable");
+  }
+  el("permit-no").onclick=()=>resolvePermit(false);
+  el("permit-yes").onclick=()=>resolvePermit(true);
+  sheet.oncancel=()=>{pendingAccess=null;};
+  function menu(id,keys){
+    const nav=el(id);
+    nav.replaceChildren();
+    nav.hidden=!keys.length;
+    for(const k of keys){
+      const b=document.createElement("button");
+      b.type="button";b.dataset.app=k;
+      b.innerHTML="<i>"+glyph(k)+"</i>"+(id==="desk-apps"&&k==="me"?"权限":names[k]);
+      b.onclick=()=>launch(k);
+      nav.append(b);
+    }
+  }
+function validate(raw) {
+  const games = ["garden", "beacon", "beat"];
+  const exact = (value, keys) =>
+    value !== null &&
+    typeof value === "object" &&
+    Object.getPrototypeOf(value) === Object.prototype &&
+    Reflect.ownKeys(value).length === keys.length &&
+    keys.every(key => {
+      const d = Object.getOwnPropertyDescriptor(value, key);
+      return d && d.enumerable && Object.hasOwn(d, "value");
+    });
+  const integer = (value, max) =>
+    Number.isInteger(value) && value >= 0 && value <= max;
+
+  if (!exact(raw, ["schema", "favorite", "saves"])) return false;
+  if (raw.schema !== "city-pc/1") return false;
+  if (!["auto", ...games].includes(raw.favorite)) return false;
+  if (!exact(raw.saves, games)) return false;
+
+  return games.every(game => {
+    const save = raw.saves[game];
+    return exact(save, ["rounds", "wins", "best"]) &&
+      integer(save.rounds, 1000000) &&
+      integer(save.wins, save.rounds) &&
+      integer(save.best, 100);
+  });
+}
+function renderPort(root,pc,send,busy){
+  const box=root.querySelector("textarea"), preview=root.querySelector("[data-port=preview]");
+  const btn=k=>root.querySelector("[data-port="+k+"]");
+  const copy=btn("copy"),apply=btn("apply"),undo=btn("undo");
+  const before=pc.portable, blocked=busy||pc.enabled||pc.active||pc.games.some(g=>g.progress>0);
+  undo.hidden=!pc.canUndo;
+  undo.disabled=!!blocked;
+  copy.disabled=!before;
+  copy.onclick=async()=>{
+    const text=JSON.stringify(before);
+    try {
+      await navigator.clipboard.writeText(text);
+      copy.textContent="已复制 ✓";
+      setTimeout(()=>copy.textContent="复制 JSON",2000);
+    }catch{
+      box.value=text; box.select(); apply.disabled=true;
+      preview.textContent="请手动复制选中的存档。";
+    }
+  };
+  function check(){
+    apply.disabled=true;
+    const hint=blocked?"请先完成对局并关闭游戏。":"";
+    if(!box.value.trim()){preview.textContent=hint;return;}
+    try{
+      const data=JSON.parse(box.value);
+      if(!validate(data))throw Error();
+      const sum=x=>Object.values(x.saves).reduce((n,g)=>n+g.rounds,0);
+      const same=before.favorite===data.favorite && Object.keys(before.saves).every(k=>
+        ["rounds","wins","best"].every(f=>before.saves[k][f]===data.saves[k][f]));
+      preview.textContent="检测到 3 款游戏 · "+sum(data)+" 局，当前 "+sum(before)+" 局。"+
+        (same?"存档相同。":hint);
+      apply.disabled=!!blocked||same;
+      apply.onclick=()=>{
+        if(apply.disabled || !confirm("替换当前角色的累计战绩和偏好？仅保留最近一次导入前的备份。"))return;
+        apply.disabled=true;
+        send("pc_import",{before,data});
+      };
+    }catch{preview.textContent="内容无法识别，请重新粘贴。";}
+  }
+  undo.onclick=()=>{
+    if(!undo.disabled && confirm("恢复当前角色上次导入前的战绩和偏好？")){
+      undo.disabled=true;
+      send("pc_undo",{before});
+    }
+  };
+  box.oninput=check;
+  check();
+}
+  function resetDevices(){
+    el("pc-port").open=false;
+    el("pc-port").querySelector("textarea").value="";
+    if(sheet.open)sheet.close();
+    pendingAccess=selectedGame=null;
+    el("game-detail").replaceChildren();
+    el("life-shelf").open=false;
+    Object.assign(pages,{phone:"home",tv:"room",pc:"library"});
+    for(const key of Object.keys(pages))offsets[key]=0;
+    el("bay-body").scrollTop=0;
+  }
+  function showDevice(pc,tv=false){
+    const device=tv?"tv":pc?"pc":"phone";
+    offsets[bay.dataset.device]=el("bay-body").scrollTop;
+    bay.dataset.device=device;
+    for(const key of Object.keys(pages))el("show-"+key).setAttribute("aria-pressed",String(device===key));
+    el("phone-scene").hidden=pc||tv;
+    el("pc-desk").hidden=!pc;
+    el("device-home").hidden=pc;
+    el("bay-brand").textContent=tv?"客厅影院":"";
+    menu("desk-apps",tv?["room","invite","diary"]:pc?[]:["read","video","shelf","me","invite","diary","tv","pc"]);
+    menu("bay-dock",pc?["library","history","prefs","room","invite","diary"]:tv?[]:["home","video","read","me"]);
+    renderInvites(phoneData);
+    openPane(pages[device]);
+    el("bay-body").scrollTop=offsets[device]||0;
+  }
+  for(const key of Object.keys(pages)){
+    const b=el("show-"+key);
+    b.insertAdjacentHTML("afterbegin",glyph(key));
+    b.onclick=()=>showDevice(key==="pc",key==="tv");
+  }
+  for(const id of ["device-switch","desk-apps","bay-dock"]){
+    el(id).onkeydown=e=>{
+      const step={ArrowUp:-1,ArrowLeft:-1,ArrowDown:1,ArrowRight:1}[e.key];
+      if(!step)return;
+      e.preventDefault();
+      const btns=[...el(id).querySelectorAll("button:not(:disabled)")];
+      const stride=id==="desk-apps"&&bay.dataset.device==="phone"&&["ArrowUp","ArrowDown"].includes(e.key)?4:1;
+      btns[(btns.indexOf(e.target)+step*stride+btns.length)%btns.length]?.focus();
+    };
+  }
+  showDevice(false);
+
+  el("pc-power").onchange = e => syncPhone(e.target.checked ? "pc_on":"pc_off");
+  el("pc-link").onchange = e => syncPhone(e.target.checked ? "pc_link":"pc_unlink");
+  el("pc-fav").onchange = e => syncPhone("pc_auto",e.target.value);
+  el("pc-cancel").onclick = () => syncPhone("pc_cancel");
+  el("pc-stop").onclick = () => syncPhone("stop");
+  el("pc-reset").onclick = () => {
+    if (confirm("结束本局并清除当前伙伴的全部游戏进度、偏好、预约和战绩？手机收藏会保留。")) syncPhone("pc_reset");
+  };
+
+  const pcArt = {
+    garden:'<path d="M0 102 Q58 35 147 85 T300 59 V135 H0Z" fill="#5ba888"/><path d="M0 116 Q85 145 174 90 T300 91 V140 H0Z" fill="#316d68"/><path d="M105 109V58L151 22 197 58V109Z" fill="#f4ffdf85" stroke="ivory" stroke-width="4"/><path d="M151 23V108 M104 59H198 M125 108V44 M177 108V44" stroke="ivory" stroke-width="3"/><g fill="#ffd57e"><circle cx="92" cy="93" r="13"/><circle cx="213" cy="105" r="17"/><circle cx="137" cy="108" r="10"/></g><g fill="#ffada0"><circle cx="114" cy="100" r="13"/><circle cx="183" cy="111" r="16"/></g>',
+    beacon:'<circle cx="215" cy="44" r="28" fill="#f8df9f"/><ellipse cx="215" cy="44" rx="47" ry="8" transform="rotate(-22 215 44)" fill="none" stroke="#fff1cf" stroke-width="3"/><path d="M0 110L54 78 130 101 193 82 300 115V140H0Z" fill="#585688"/><path d="M0 130L84 93 198 120 300 92V140H0Z" fill="#322e61"/><path d="M85 56L8 26V66Z" fill="#fff0cb70"/><path d="M72 107L81 61H98L107 107Z" fill="#fff2d8"/><path d="M80 60V44H99V60Z" fill="#ffcc60"/><path d="M74 45L89 31 105 45Z M76 81H102" stroke="#e97785" stroke-width="7" fill="#e97785"/><path d="M26 87l5-11 4 11-4 9Z M151 36l4-11 4 11-4 10Z M257 78l4-11 4 11-4 10Z" fill="white"/>',
+    beat:'<path d="M0 108V68H37V44H69V94H208V59H240V27H274V59H300V140H0Z" fill="#874d76"/><path d="M0 124Q61 82 149 119T300 105" fill="none" stroke="#ffc795" stroke-width="5"/><g stroke="#fff2ca" stroke-width="8" stroke-linecap="round"><path d="M117 90V40L180 24V74" fill="none"/><path d="M18 80V91 M51 56V68 M223 74V86 M256 44V53"/></g><g fill="#fff2ca"><ellipse cx="106" cy="91" rx="15" ry="11"/><ellipse cx="169" cy="76" rx="15" ry="11"/></g>'
+  };
+  function renderWatchChat(id,card) {
+    const box=el(id);
+    box.replaceChildren();
+    box.hidden=!card?.talk?.length;
+    if(box.hidden) return;
+    let phase="";
+    for(const row of card.talk){
+      if(phase!==row.phase){
+        phase=row.phase;
+        const heading=document.createElement("strong");
+        heading.textContent=phase==="watch"?"观影悄悄话":"散场聊两句";
+        box.append(heading);
+      }
+      const line=document.createElement("div"), label=document.createElement("b");
+      label.textContent=row.name+(row.source==="model"?" · 模型":" · 模拟")+(row.tone?" · "+row.tone:"")+(row.target?" 回 "+row.target:"");
+      const time=document.createElement("small");
+      time.textContent=phase==="watch"?row.at+" 秒":"";
+      line.append(label,time,document.createTextNode(row.text));
+      const reason={no_caption:"没有可用字幕",not_ready:"同伴未就绪",expired:"请求已失效",
+        timeout:"等待超时",error:"模型调用失败",empty:"模型未返回内容",skip:"模型选择跳过",
+        filtered:"回复未通过检查",repeat:"与上文重复"}[row.reason];
+      if(row.source==="local" && reason){
+        const why=document.createElement("small");
+        why.style.gridColumn="1 / -1";
+        why.textContent=reason+"，使用本地短句";
+        line.append(why);
+      }
+      box.append(line);
+    }
+    const hint=document.createElement("small");
+    hint.textContent="仅在本次邀约内展示 · 模拟为本地短句";
+    box.append(hint);
+  }
+
+  function renderRoom(data) {
+    const room=el("movie-room"), tv=el("show-tv").getAttribute("aria-pressed")==="true";
+    room.hidden=!tv && el("pc-desk").hidden;
+    if(room.hidden) return;
+    const place=tv?"tv":"pc", info=data?.social, card=info?.card;
+    room.dataset.place=place;
+    const choice=el("cinema-mode");
+    choice.value=info?.cinema || "off";
+    choice.disabled=phoneBusy || !data?.enabled || !data.online_access || !info ||
+      info.mode==="off" || (card?.status==="screening" && choice.value==="off");
+    el("cinema-hint").textContent=!data?.online_access?"先在手机页开启联网，才能自主约看。":
+      "每人每天最多一场自主放映，按兴趣决定。仅使用近 24 小时看过的影片。";
+    choice.onchange=()=>{
+      const value=choice.value;
+      choice.value=info.cinema;
+      if(value!=="off" && card?.status==="screening")return;
+      if(value!=="off" && !window.confirm("允许这位伙伴在所选设备自主邀请和赴约？每场会播放一次公开视频并占用一次额度。若全员开启模型接话，还会发送短字幕及上句评论给各自模型。"))return;
+      syncPhone("cinema_mode",value);
+    };
+    renderWatchChat("movie-chat",card?.members && card.room===place ? card : null);
+    const seats=el("movie-seats"), note=el("movie-note"), buttons=el("movie-buttons");
+    const sameOwner=room.dataset.owner===data?.character_id;
+    const choosing=sameOwner && room.querySelector("details[open]");
+    const selected=sameOwner?[...room.querySelectorAll("input:checked")].map(x=>x.value):[];
+    room.dataset.owner=data?.character_id || "";
+    seats.replaceChildren();buttons.replaceChildren();
+    el("movie-title").textContent=tv?"客厅电视":"卧室电脑";
+    const button=(text,fn)=>{
+      const b=document.createElement("button");b.type="button";b.disabled=phoneBusy;
+      b.textContent=text;b.onclick=fn;buttons.append(b);return b;
+    };
+    if(!data?.enabled || !info || info.mode==="off"){
+      note.textContent="请先在手机页开启数字生活与伙伴邀约。";return;
+    }
+    const portrait=id=>{
+      const img=document.createElement("img");
+      img.alt="";img.width=40;img.height=40;
+      img.src=customImage(id).src || spriteUrlForChoice(companionSprite(id),true);
+      return img;
+    };
+    const live=card && ["pending","accepted","started","finishing","screening"].includes(card.status);
+    if(card?.members && card.room===place) {
+      const labels={left:"已单独离席",pending:"等候回应",accepted:"全员已同意，等待共同空闲",screening:"正在一起看",ended_early:"放映中止",declined:"伙伴婉拒，本次散场",cancelled:"已取消",together:"共同看过 "+(card.seconds||0)+" 秒"};
+      el("movie-title").textContent=tv?"客厅电视":card.peer+"的卧室电脑";
+      note.textContent=(card.automatic?"自主约看 · ":"")+card.key+" · "+labels[card.status]+(card.quiet?" · 有伙伴离席，已停止讨论":"");
+      card.members.forEach((id,i)=>{
+        const seat=document.createElement("span");
+        const yes=card.accepted.includes(id);
+        seat.dataset.ready=String(yes);
+        const label=document.createElement("b");
+        label.textContent=card.names[i];
+        const state=document.createElement("small");
+        state.textContent=card.status==="left"?(id===data.character_id?"已离席":"原同伴"):card.status==="together"?"一起看过":card.status==="screening"?"观影中":
+          !live?"已散场":id===card.sender?"发起人":yes?"✓ 已同意":"等待回应";
+        seat.append(portrait(id),label,state);
+        seats.append(seat);
+      });
+      if(card.status==="pending" && !card.accepted.includes(data.character_id)){
+        button("同意本次放映",()=>syncPhone("party_watch",card.id));
+        button("婉拒",()=>syncPhone("invite_decline",card.id));return;
+      }
+      if(live){
+        if(card.status==="screening"){
+          if(info.can_leave)button("单独离席",()=>syncPhone("cinema_leave",card.id));
+          button("停止放映",()=>syncPhone("video_cancel"));
+        }
+        else button("取消放映",()=>syncPhone("invite_cancel",card.id));
+        return;
+      }
+    } else if(live) {
+      note.textContent=card.members?"请到"+(card.room==="tv"?"客厅电视":"卧室电脑")+"查看邀请。":"已有其他邀约。";return;
+    } else note.textContent="选择两到三位伙伴。";
+    if(!tv && !data.pc.enabled){note.textContent+=" 请先开启电脑。";return;}
+    if(!info.shareable || !data.video_record?.key){note.textContent+=" 需先有 24 小时内的有效试播记录。";return;}
+    if(info.peers.length<2){note.textContent+=" 还需要至少两位已开启数字生活和邀约的伙伴。";return;}
+    const key=data.video_record.key;
+    const launch=button("发起放映",()=>{
+      const guests=[...room.querySelectorAll("input:checked")].map(x=>x.value);
+      if(guests.length<2||guests.length>3)return;
+      if(window.confirm("邀请 "+guests.length+" 位伙伴在"+(tv?"客厅电视":"自己的卧室电脑")+"同屏试播 "+key+"？全员同意后各用一次额度。"))
+        syncPhone("party_send",{guests,room:place,key});
+    });
+    const count=()=>{
+      const n=room.querySelectorAll("input:checked").length;
+      launch.disabled=phoneBusy||n<2||n>3;
+      launch.textContent="发起放映 · 已选 "+n+" 位伙伴";
+    };
+    for(const peer of info.peers){
+      const label=document.createElement("label"), check=document.createElement("input");
+      check.type="checkbox";check.value=peer.id;check.checked=selected.includes(peer.id);check.onchange=count;
+      label.append(check,portrait(peer.id),document.createTextNode(peer.name));seats.append(label);
+    }
+    if(card?.members && card.room===place){
+      const next=document.createElement("details"), heading=document.createElement("summary");
+      heading.textContent="再约一场";
+      next.open=!!choosing;
+      next.append(heading,...seats.querySelectorAll("label"),launch);
+      buttons.append(next);
+    }
+    count();
+  }
+  function renderDiary(data) {
+    const mode=el("diary-mode"), list=el("diary-list"), current=data.diary_mode || "off";
+    mode.value=current;
+    mode.disabled=phoneBusy || !("diary_mode" in data);
+    const playing=data.social?.card?.status==="screening";
+    for(const option of mode.options)option.disabled=playing && option.value!=="off";
+    mode.onchange=()=>{
+      const next=mode.value;
+      mode.value=current;
+      if(next==="off" && !confirm("关闭并清除此角色的本地观影手记？已送达情绪中枢的记录和原邀约卡不受影响。"))return;
+      if(next==="link" && !confirm("允许此角色将明确的个人感受作为低档事件发给本机情绪中枢？管理员私聊问起时，聊天模型可参考同伴、分集、时长、主题和本人的情绪标签。不会从手记转发原台词或字幕。"))return;
+      syncPhone("diary_mode",next);
+    };
+    el("diary-hint").textContent=current==="off"?"单独开启后，记录这位伙伴的同屏经历和个人感受。":
+      "只保留近 24 小时的手记。模拟台词不影响心情。"+(playing?"放映中只能关闭。":"");
+    list.replaceChildren();
+    if(current==="off")return;
+    for(const item of [...(data.watch_diary || [])].reverse()){
+      const entry=document.createElement("article"), title=document.createElement("b"),
+        line=document.createElement("div"), note=document.createElement("small");
+      title.textContent=({tv:"客厅电视",pc:"卧室电脑",phone:"双人同屏"}[item.room] || "同屏")+
+        " · "+item.peers.map(id=>data.social.peers.find(p=>p.id===id)?.name || companionName(id)||id).join("、");
+      line.textContent=(item.topic?item.topic+" · ":"")+item.key+" · "+item.seconds+" 秒"+
+        (item.count>1?" · 共 "+item.count+" 次":"");
+      note.textContent=(item.mood?(item.count>1?"初看时":"")+"我感到"+item.mood:"未记录明确情绪")+
+        (item.status?" · "+item.status.split(" · ")[0]:"");
+      entry.append(title,line,note);
+      list.append(entry);
+    }
+    if(!list.childElementCount)list.textContent="暂无记录。成功同屏满 6 秒后可在这里查看。";
+  }
+
+  function renderInvites(data) {
+    renderRoom(data);
+    const box=el("invite-box"), info=data?.social;
+    box.hidden=!info || !data.enabled;
+    if(box.hidden) return;
+    renderDiary(data);
+    const mode=el("invite-mode"), tools=el("invite-tools"), note=el("invite-note");
+    mode.value=info.mode;
+    mode.disabled=phoneBusy;
+    mode.onchange=()=>syncPhone("invite_mode",mode.value);
+    const remembered=[...tools.querySelectorAll("select")].map(x=>x.value);
+    tools.replaceChildren();
+    const button=(label,fn,disabled=false)=>{
+      const b=document.createElement("button");
+      b.type="button"; b.textContent=label; b.disabled=phoneBusy||disabled;
+      b.onclick=fn; tools.append(b);
+    };
+    const picker=(label,items,i)=>{
+      const s=document.createElement("select");
+      s.setAttribute("aria-label",label);
+      items.forEach(([k,t])=>s.add(new Option(t,k)));
+      if(box.dataset.owner===data.character_id && items.some(([k])=>k===remembered[i])) s.value=remembered[i];
+      s.disabled=phoneBusy; tools.append(s); return s;
+    };
+    const c=info.card;
+    renderWatchChat("invite-chat",c?.screen && !c.members ? c : null);
+    note.textContent=info.mode==="off"?"已关闭邀约":info.mode==="auto"?"根据兴趣主动约局或回应游戏邀请。分享视频仍需手动确认。":"手动发送和回应，邀请保留 24 小时。";
+    if(info.mode==="off") return;
+    if(c?.members && ["pending","accepted","screening"].includes(c.status)){
+      note.textContent="多人放映 · 请前往"+(c.room==="tv"?"客厅电视":"卧室电脑")+"查看。";
+      return;
+    }
+    if(c && !c.members){
+      const label=c.game==="video"?"视频 "+c.key:data.pc.games.find(g=>g.key===c.game)?.title;
+      const status={pending:"等待回应",accepted:c.game==="video"?"已接受，试播需另行授权":"已约好，等双方在家空闲至少 7 分钟",started:"已一起开局，进度分别保存",finishing:"一方已完成，等待另一方结算",completed:"双方已完成本局，战绩分别保存",interrupted:"结伴中断，按个人偏好续玩或暂停",declined:"已婉拒",cancelled:"已取消",watched:"对方分享的视频双方都已试播"};
+      if(c.screen) Object.assign(status,{
+        pending:"同屏邀请 · 对方需单独同意。双方各用一次额度，不上传画面。若双方配置模型接话，会向各自模型发送短字幕与上句评论",
+        accepted:"等待双方在线、空闲且有额度，最长静音试播 90 秒",
+        screening:"共同观影中 · 任一方停止即结束",
+        ended_early:"本次未核实共同播放，未生成共同经历",
+        together:"共同看过 "+Number(c.seconds || 0).toFixed(1)+" 秒 · "+(c.segments||[]).map(([a,b])=>a.toFixed(1)+"–"+b.toFixed(1)+" 秒").join("、")
+      });
+      note.textContent=(c.incoming?c.peer+" 邀请我":"我邀请 "+c.peer)+" · "+label+" · "+status[c.status];
+      if(c.status==="screening"){button("停止共同观影",()=>syncPhone("video_cancel"));return;}
+      if(c.status==="started" || c.status==="finishing") return;
+      if(c.status==="pending" && c.incoming){
+        if(c.screen) button("同意一次共同试播",()=>syncPhone("invite_watch",c.id));
+        else button("接受",()=>syncPhone("invite_accept",c.id));
+        button("婉拒",()=>syncPhone("invite_decline",c.id));
+        return;
+      }
+      if(c.status==="pending" || c.status==="accepted"){
+        if(c.key && c.incoming && !c.screen) button("填入手机试播栏",()=>{
+          showDevice(false);
+          openPane("video");
+          el("video-trial").open=true;
+          ["video-auto","video-review","video-link","video-mix","video-media","video-cloud"].forEach(id=>{if(el(id)) el(id).checked=false;});
+          const field=el("video-url");
+          field.value=c.key; field.dispatchEvent(new Event("input")); field.focus();
+        },el("video-url").disabled);
+        button("取消邀约",()=>syncPhone("invite_cancel",c.id));
+        return;
+      }
+    }
+    if(!info.peers.length){note.textContent+=" 暂无开启数字生活和邀约的伙伴。";return;}
+    const items=data.pc.enabled?data.pc.games.map(g=>[g.key,g.title]):[];
+    if(info.shareable) items.push(["video","分享最近试播的视频"]);
+    if(info.shareable && data.video_record?.key) items.push(["screen","邀请共同试播 · 各用一次额度"]);
+    if(!items.length){note.textContent+=" 请启用模拟游戏或先试播视频。";return;}
+    const peer=picker("邀请对象",info.peers.map(p=>[p.id,p.name]),0);
+    const game=picker("活动",items,1);
+    box.dataset.owner=data.character_id;
+    const send=()=>{
+      if(game.value!=="screen") return syncPhone("invite_send",{to:peer.value,game:game.value});
+      const key=data.video_record.key;
+      if(window.confirm("邀请对方共同静音试播 "+key+"？对方同意后，24 小时内双方空闲时联网一次，各用一次额度。不会调用观后感模型。"))
+        syncPhone("invite_send",{to:peer.value,game:"video",screen:true,key});
+    };
+    button("发出邀请",send);
+  }
+
+  function renderPc(data) {
+    const pc=data?.pc;
+    el("show-pc").disabled=!pc;
+    const grid=el("pc-library"), history=el("pc-history"), fav=el("pc-fav");
+    grid.replaceChildren();
+    history.replaceChildren();
+    if (!pc) {showDevice(false);return;}
+    const title=k=>pc.games.find(g=>g.key===k)?.title || "";
+    const disabled=phoneBusy || !data.enabled || !pc.enabled;
+    el("pc-title").textContent=(el("character").selectedOptions[0]?.text || selectedId)+"的电脑";
+    renderPort(el("pc-port"),{...pc,enabled:pc.enabled && data.enabled},syncPhone,phoneBusy);
+    el("pc-power").checked=pc.enabled;
+    el("pc-power").disabled=phoneBusy || !data.enabled;
+    el("pc-link").checked=pc.link;
+    el("pc-link").disabled=fav.disabled=disabled;
+    el("pc-status").textContent=!data.enabled ? "请先在手机页启用数字生活" : !pc.enabled ? "模拟游戏已关闭" :
+      pc.active ? "正在模拟 · "+title(pc.active) : data.active ? "正在使用手机" : "游戏库 · 休闲模拟";
+    el("pc-count").textContent="今日开玩 "+pc.starts+" / 2";
+    el("pc-note").textContent=pc.queue ? "下次预约 · "+title(pc.queue) : "没有预约时，伙伴可以按兴趣自行选择。";
+    el("pc-cancel").hidden=!pc.queue;
+    el("pc-stop").hidden=!pc.active;
+    for (const id of ["pc-reset","pc-cancel","pc-stop"]) el(id).disabled=phoneBusy;
+    function node(parent,tag,text) {
+      const n=document.createElement(tag);
+      n.textContent=text;
+      parent.append(n);
+      return n;
+    }
+    el("game-detail").replaceChildren();
+    el("game-detail").hidden=true;
+    for (const g of pc.games) {
+      if (!Array.from(fav.options).some(o=>o.value===g.key)) fav.add(new Option(g.title,g.key));
+      const card=node(grid,"article","");
+      card.dataset.game=g.key;
+      const art=node(card,"button","");
+      art.type="button";
+      art.className="pc-art";
+      art.innerHTML='<svg viewBox="0 0 300 135" aria-hidden="true">'+pcArt[g.key]+'</svg>';
+      node(art,"strong",g.title);
+      const body=document.createElement("div");
+      const close=node(body,"button","收起详情");
+      close.type="button";
+      const display=()=>{
+        const detail=el("game-detail");
+        detail.replaceChildren(body);
+        detail.hidden=false;
+        selectedGame=g.key;
+        grid.querySelectorAll("button").forEach(btn=>btn.setAttribute("aria-expanded",String(btn===art)));
+      };
+      close.onclick=()=>{selectedGame=null;el("game-detail").hidden=true;art.setAttribute("aria-expanded","false");art.focus();};
+      art.setAttribute("aria-controls","game-detail");
+      art.setAttribute("aria-expanded","false");
+      art.onclick=()=>{display();close.focus();};
+      if(selectedGame===g.key) display();
+      node(body,"small",g.genre+"　·　"+(g.key===pc.active ? "进行中" : g.progress ? "有存档" : "免费"));
+      node(body,"h3",g.title);
+      node(body,"p",g.description);
+      const bar=node(body,"progress","");
+      bar.max=pc.duration; bar.value=g.progress;
+      bar.setAttribute("aria-label",g.title+" 存档进度");
+      node(body,"small",Math.floor(g.progress/pc.duration*100)+"%　"+g.wins+" 胜 / "+g.rounds+" 局　最佳 "+g.best+"　偏好 "+(g.taste || 0));
+      const b=node(body,"button",pc.queue===g.key ? "已预约" : g.progress ? "预约续玩" : pc.queue ? "改约这款" : "预约下一局");
+      b.disabled=disabled || pc.queue===g.key || !!pc.active;
+      b.type="button";
+      b.onclick=()=>syncPhone("pc_pick",g.key);
+    }
+    fav.value=pc.favorite;
+    if (!pc.history.length) history.textContent="还没有完成的对局";
+    for (const r of pc.history) {
+      const row=node(history,"div","");
+      node(row,"span",title(r.key));
+      node(row,"strong",(r.won?"过关":"未过关")+" · "+r.score+" 分");
+      node(row,"small",new Date(r.at*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"}));
+    }
+  }
+
+  function renderShelf(data) {
+    const s = data?.shelf;
+    const share = el("share-ideas");
+    share.checked=!!s?.share_ideas;
+    share.disabled=phoneBusy || !data?.enabled || !s?.day_ideas;
+    share.onchange=()=>syncPhone(share.checked ? "share_on":"share_off");
+    el("life-shelf").hidden = !s;
+    const actions = el("shelf-actions"), topics = el("shelf-topics"), list = el("shelf-items");
+    for (const box of [actions, topics, list]) box.replaceChildren();
+    el("shelf-count").textContent = s ? s.items.length + " / 50" : "";
+    if (!s) return;
+    function button(box, label, action, arg, disabled = false) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = label;
+      b.disabled = phoneBusy || disabled;
+      b.addEventListener("click", () => syncPhone(action, arg));
+      box.append(b);
+      return b;
+    }
+    for (const [kind, label] of [["web","网页"],["video","视频"]]) {
+      const id = s.current[kind], saved = s.items.some(i => i.id === id);
+      button(actions, saved ? label + "已收藏" : "收藏最近" + label, "save_" + kind, null,
+        !data.enabled || saved || !id || s.items.length >= 50);
+    }
+    const toggle = button(actions,s.day_ideas ? "明日灵感 · 已开启" : "开启明日灵感",
+      s.day_ideas ? "ideas_off" : "ideas_on", null, !s.day_ideas && !data.enabled);
+    toggle.id = "day-ideas";
+    toggle.setAttribute("aria-pressed",String(!!s.day_ideas));
+    const keys = Object.keys(s.topics).sort((a,b) => (s.scores[b] || 0) - (s.scores[a] || 0));
+    for (const k of keys) {
+      const paused = s.rest.includes(k);
+      const b = button(topics, s.topics[k] + (paused ? " · 已暂停" : " · " + (s.scores[k] || 0)),
+        paused ? "resume_topic" : "rest_topic", k, !paused && keys.length - s.rest.length <= 1);
+      b.setAttribute("aria-pressed", String(paused));
+      b.title = paused ? "恢复推荐" : "暂停推荐三天，至少保留一个主题";
+    }
+    if (!s.items.length) list.textContent = "还没有收藏";
+    for (const entry of s.items) {
+      const row = document.createElement("div"), link = document.createElement("a");
+      link.textContent = (entry.kind === "web" ? "网页 · " : "视频 · ") + entry.title;
+      if (["zh.wikipedia.org","science.nasa.gov","docs.python.org","developer.mozilla.org","www.bilibili.com"]
+          .some(host => entry.url.startsWith("https://" + host + "/"))) {
+        link.href = entry.url;
+        link.target = "_blank";
+        link.rel = "noopener noreferrer";
+        link.title = "在浏览器打开，不计入桌宠回访";
+      }
+      row.append(link);
+      button(row,"取消收藏","unsave",entry.id);
+      list.append(row);
+    }
+  }
+
+  let filmTab='all', filmPage=0, filmOwner='';
+  function pageFilms(rows,tab,page){
+    const list=rows.filter(r=>tab==='stars'?r.favorite:tab==='rated'?r.rating:true);
+    list.sort((a,b)=>Number(b.favorite)-Number(a.favorite));
+    const pages=Math.max(1,Math.ceil(list.length/8));
+    page=Math.min(pages-1,Math.max(0,page));
+    return {items:list.slice(page*8,page*8+8),page,pages};
+  }
+  function renderFilmBook(data){
+    const root=el('film-book');if(!root)return;
+    const f=data?.film;
+    if(filmOwner!==data?.character_id){filmTab='all';filmPage=0;filmOwner=data?.character_id}
+    const rows=f?.entries||[],list=pageFilms(rows,filmTab,filmPage);
+    filmPage=list.page;
+    const tag=JSON.stringify([filmOwner,f?.enabled,f?.profile,f?.source,f?.learning,data?.enabled,data?.attempts,
+      !!(data?.video_active||data?.video_queue),filmTab,list,rows.length,rows.filter(x=>x.favorite).length,rows.filter(x=>x.rating).length]);
+    if(root._tag===tag)return;
+    root._tag=tag;root.replaceChildren();if(!f)return;
+    const add=(kind,label,node=root)=>{const child=document.createElement(kind);child.textContent=label;node.append(child);return child};
+    const button=(label,fn,node=root)=>{const b=add('button',label,node);b.type='button';b.onclick=()=>{if(data.character_id===selectedId)fn()};return b};
+    const locked=!!(data.video_active||data.video_queue);
+    const bar=()=>{const b=add('div','');b.className='fb-row';return b};
+    const quota=add('strong','今日剩余 '+Math.max(0,f.daily-(data.attempts||0))+' / '+f.daily+' 次');
+    quota.className='fb-quota';quota.dataset.low=String(f.daily-(data.attempts||0)<=1);
+    const modes=bar();
+    for(const [id,name] of [['eco','节能 3 分钟'],['standard','标准 15 分钟'],['immersive','沉浸 60 分钟']]){
+      button(name,()=>{if(confirm('变更每天尝试上限？当日已用次数保留，原有联网和模型授权不变。'))syncPhone('video_profile',id)},modes).disabled=locked||!data.enabled||f.profile===id;
+    }
+    add('p','每条最多 90 秒，网页每天最多两次。手记只在本机保存，实播满 6 秒收录。');
+    button(f.enabled?'暂停手记':'开启手记',()=>syncPhone(f.enabled?'journal_off':'journal_on')).disabled=!f.enabled&&!data.enabled;
+    add('small','自动选片来源');const feeds=bar();
+    for(const [id,label] of [['search','兴趣搜索'],['home','公开首页'],['popular','热门'],['related','相关推荐']]){
+      button(label,()=>{if(id==='search'||confirm('允许读取公开候选？相关推荐会把最近视频的 BV 号提交给 B 站。'))syncPhone('film_source',id)},feeds).disabled=locked||!data.enabled||f.source===id;
+    }
+    button(f.learning?'停止从手记学习':'从手记学习兴趣',()=>{if(f.learning||confirm('允许根据近期手记形成兴趣？个人评分与批注不会参与。'))syncPhone('film_learning',!f.learning)}).disabled=locked||!data.enabled||!f.enabled;
+    add('p','学习参考伙伴评分、收藏和重看次数。开启明日灵感后可影响空闲安排。个人评分与批注不参与。');
+    add('p','管理员私聊 /citylife bili 帮助 可查看登录、关注、热评和分享选项。');
+    button('清空手记' ,()=>{if(confirm('清空所有本机观影手记与评分？'))syncPhone('journal_clear')});
+    const tabs=bar();
+    const navigate=(tab,page)=>{filmTab=tab;filmPage=page;renderFilmBook(data)};
+    for(const [id,label,n] of [['all','历史',rows.length],['stars','收藏',rows.filter(v=>v.favorite).length],['rated','已评分',rows.filter(v=>v.rating).length]]){
+      const b=button(label+' '+n,()=>navigate(id,0),tabs);b.setAttribute('aria-pressed',String(id===filmTab));
+    }
+    const pane=add('div','');pane.className='fb-list';
+    if(!list.items.length)add('p',filmTab==='rated'?'还没有个人评分。':filmTab==='stars'?'还没有收藏。':'开启手记后，实播满 6 秒的片段会留在这里。',pane);
+    if(list.pages>1){
+      const nav=bar();
+      button('上一页',()=>navigate(filmTab,filmPage-1),nav).disabled=!filmPage;
+      add('span',(filmPage+1)+' / '+list.pages,nav);
+      button('下一页',()=>navigate(filmTab,filmPage+1),nav).disabled=filmPage+1>=list.pages;
+    }
+    for(const v of list.items){
+      const card=add('details','',pane),key=v.key;
+      add('summary',(v.favorite?'♥ ':'')+v.title+' · '+v.count+' 次',card);
+      add('p',new Date(v.at*1000).toLocaleString()+' · '+key+' · '+(v.group?'同看':'独看')+' '+v.seconds+' 秒',card);
+      if(v.group&&v.companions)add('p','与 '+v.companions+' 位伙伴同看'+(v.mood?' · 我的感受 '+v.mood:''),card);
+      button('填入试播',()=>{
+        if(el('video-url').disabled)return;
+        showDevice(false);openPane('video');
+        for(const id of ['video-auto','video-review','video-link','video-mix','video-media','video-cloud'])el(id).checked=false;
+        const input=el('video-url');input.value=key;input.dispatchEvent(new Event('input'));renderPhone(phoneData);input.focus();
+      },card).disabled=locked||!data.enabled||data.attempts>=f.daily;
+      button('分享草稿',()=>{
+        card.querySelector('textarea[readonly]')?.remove();
+        const field=add('textarea','',card);field.readOnly=true;field.setAttribute('aria-label','本地草稿，未发送');
+        field.value='想一起看看这段视频吗？ https://www.bilibili.com/video/'+key.replace('?','/?');field.select()
+      },card);
+      if(v.rating)add('small','我的评分 '+v.rating+'/10',card);
+      if(v.thought)add('p',v.thought+(v.score?' · 伙伴评分 '+v.score+'/10':''),card);
+      button(v.favorite?'取消收藏':'收藏',()=>syncPhone('journal_star',{key}),card);
+      const score=add('select','',card);score.setAttribute('aria-label','个人评分');score.add(new Option('未评分',''));
+      for(let n=1;n<=10;n++)score.add(new Option(n+'/10',String(n)));
+      score.value=String(v.rating||'');
+      const memo=add('textarea','',card);memo.placeholder='个人批注';memo.value=v.memo||'';memo.maxLength=160;
+      button('保存',()=>syncPhone('journal_edit',{key,rating:Number(score.value)||null,memo:memo.value}),card);
+      button('删除',()=>{if(confirm('删除这条手记？'))syncPhone('journal_delete',{key})},card);
+    }
+  }
+  async function syncPhone(action = "read", shelfArg = null) {
+    const target = window.cityLifeV2Target(), cid = selectedId;
+    if (phoneBusy) return;
+    const writing = action !== "read";
+    if (!target?.serverId) return renderPhone(null, "请连接本机城市服务后刷新");
+    if (writing && (!phoneData || phoneData.character_id !== cid || phoneTarget !== target)) {
+      return renderPhone(null, "连接已切换，请刷新");
+    }
+    const version = ++phoneVersion;
+    const payload = {character_id:cid, action};
+    if (shelfArg !== null) payload.topic = shelfArg;
+    if (["video_review","video_auto_review","video_link","video_auto_link"].includes(action)
+        && el("video-mix").checked && !el("video-mix").disabled) {
+      payload.combined = true;
+      el("video-mix").checked = false;
+    }
+    if (["video_review","video_auto_review","video_link","video_auto_link"].includes(action)
+        && el("video-media").checked && !el("video-media").disabled) {
+      payload.local_media = true;
+      el("video-media").checked = false;
+    }
+    if (["video_review","video_auto_review","video_link","video_auto_link"].includes(action)
+        && el("video-cloud").checked && !el("video-cloud").disabled) {
+      payload.cloud_frame = true;
+      el("video-cloud").checked = false;
+    }
+    if (["video_once","video_review","video_link"].includes(action)) payload.topic = el("video-url").value.trim();
+    if(["video_review","video_auto_review","video_link","video_auto_link"].includes(action)){
+      payload.model_scope=[phoneData.review_scope,(payload.cloud_frame||payload.combined)?phoneData.vision_scope:""];
+    }
+    if (action === "topic") payload.topic = el("phone-topic").value;
+    if (action === "interests") payload.topic = el("phone-interest").value;
+    if (writing) {
+      payload.version = phoneData.version;
+      phoneBusy = true;
+      renderPhone(phoneData);
+    }
+    try {
+      const data = await window.cityLifeV2Fetch("/api/v2/digital", {
+        target,method:"POST",body:JSON.stringify(payload)
+      });
+      if (version !== phoneVersion || cid !== selectedId) return;
+      if (target !== window.cityLifeV2Target() || data.character_id !== cid) throw new Error("请刷新角色");
+      phoneBusy = false;
+      if (["video_once","video_review","video_link"].includes(action)) el("video-url").value = "";
+      if (action === "interests") {
+        delete el("phone-interest").dataset.dirty;
+        showToast("兴趣已保存，下次探索生效");
+      }
+      phoneTarget = target;
+      renderPhone(data);
+      if (["ideas_on","ideas_off","save_web","save_video","unsave","rest_topic","resume_topic","forget","disable","enable"].includes(action)) {
+        refresh();
+      }
+    } catch (e) {
+      if (version !== phoneVersion) return;
+      phoneBusy = false;
+      renderPhone(null, e.message || "设备暂不可用");
+    }
+  }
+  phoneSwitches.forEach(box => box.addEventListener("change", () => syncPhone(box.checked ? "enable" : "disable")));
+  el("phone-interest").addEventListener("input", e => {e.target.dataset.dirty = "1";});
+  el("save-interest").addEventListener("click", () => syncPhone("interests"));
+  el("phone-reflect").addEventListener("change", e => {
+    if(e.target.checked&&!confirm("允许将本角色今后阅读的公开网页摘录和主题发送给主端所选云端模型？可能计费，可随时关闭。")){e.target.checked=false;return}
+    syncPhone(e.target.checked?"reflect_on":"reflect_off",e.target.checked?phoneData.read_scope:null)
+  });
+  el("phone-online").addEventListener("change", e => syncPhone(e.target.checked ? "online" : "offline"));
+  el("phone-topic").addEventListener("change", () => syncPhone("topic"));
+  el("phone-forget").addEventListener("click", () => {
+    if (confirm("清除当前角色的数字生活记录、收藏、兴趣分、主题暂停设置及游戏存档？手填兴趣会保留。")) syncPhone("forget");
+  });
+  el("phone-stop").addEventListener("click", () => syncPhone("stop"));
+  el("video-mix").addEventListener("change", () => renderPhone(phoneData));
+  el("video-review").addEventListener("change", () => renderPhone(phoneData));
+  el("video-url").addEventListener("input", () => {
+    el("video-review").checked = false;
+    renderPhone(phoneData);
+  });
+  el("video-auto").addEventListener("change", () => {
+    el("video-review").checked = false;
+    renderPhone(phoneData);
+  });
+  el("video-once").addEventListener("click", () => {
+    if (el("video-auto").checked) {
+      if (el("phone-interest").dataset.dirty) return showToast("请先保存兴趣关键词");
+      return syncPhone(el("video-link").checked && el("video-review").checked ? "video_auto_link" : el("video-review").checked ? "video_auto_review" : "video_auto");
+    }
+    const value = el("video-url").value.trim();
+    if (!/^(?:https:\/\/www\.bilibili\.com\/video\/)?BV[a-zA-Z0-9]{10}\/?(?:\?[^#]*)?(?:#.*)?$/.test(value))
+      return showToast("请输入 BV 号或完整的 B 站视频链接");
+    syncPhone(el("video-link").checked && el("video-review").checked ? "video_link" : el("video-review").checked ? "video_review" : "video_once");
+  });
+  el("video-cancel").addEventListener("click", () => syncPhone("video_cancel"));
+  el("phone-refresh").addEventListener("click", () => syncPhone());
+
   function setTab(name) {
     document.querySelectorAll(".tab").forEach((tab) => { const active = tab.dataset.tab === name; tab.classList.toggle("is-active", active); tab.setAttribute("aria-selected", String(active)); });
     document.querySelectorAll(".tab-panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; panel.classList.toggle("is-active", !panel.hidden); });
+    if (name === "digital" || name === "settings") syncPhone();
     if (name === "home") loadHome();
     if (name === "places" && window.cityLifeV2Target()?.serverId) {
       loadPlaces().catch(error => { el("places-message").textContent = error.message; });
@@ -2700,6 +4024,7 @@
     if (selectedId === characterId) return;
     travelQueryVersion++;
     selectedId = characterId;
+    phoneVersion++; phoneBusy = false; phoneTarget = null; renderPhone(null);
     el("character").value = selectedId;
     selectedPoiId = null;
     economyData = null;
@@ -2949,7 +4274,7 @@
     }, "自设梦想已保存", [rate.id]);
   });
   el("practice-dream").addEventListener("click", () =>
-    runCareerAction("/career/dream", {action: "practice", hours: 2}, "已累计 2 小时练习"));
+    runCareerAction("/career/dream", {action: "practice", hours: 2}, result=>result.career?.last_practice?.text || "练习已结算"));
   el("attempt-dream").addEventListener("click", () =>
     runCareerAction("/career/dream", {action: "attempt", stake: el("dream-stake").valueAsNumber},
       (result) => result.attempt.success ? "梦想突破成功" : "这次突破未成功", ["dream-stake"]));

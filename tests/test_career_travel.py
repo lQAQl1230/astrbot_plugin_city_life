@@ -1162,3 +1162,48 @@ class CareerTravelHTTPTests(unittest.TestCase):
                 state = self.request(f"/career?character_id={cid}")
                 self.assertEqual(state["travel"]["active_trip"], trip)
                 self.assertEqual(state["wallet"]["balance"], 100 - trip["total_fare"] / 3)
+
+class Life330Tests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.e=CityLifeEngine(folder.name,enable_desktop_toast=False)
+        self.now=datetime.fromisoformat("2026-12-07T14:00:00+08:00")
+        self.s=self.e.storage
+        self.p=save_unexpected_event_plan(self.e,self.now,"mang")
+        self.p.blocks[1].activity="自由休息"
+        self.s.save_plan(self.p)
+        self.s.set_setting("unexpected_event_day:mang",self.p.date)
+        self.s.set_setting("unexpected_at:mang",self.now.timestamp()-10800)
+
+    def test_extra_once(self):
+        old=self.s.get_economy("mang")["wallet"]["balance"]
+        self.assertTrue(self.e.extra_encounter("mang",self.now))
+        self.assertFalse(self.e.extra_encounter("mang",self.now))
+        plan=self.s.load_plan("mang",self.p.date)
+        self.assertEqual(plan.blocks[0],self.p.blocks[0])
+        self.assertEqual(plan.blocks[2],self.p.blocks[2])
+        self.assertTrue(plan.blocks[1].activity.startswith("自由休息。"))
+        self.assertEqual(plan.blocks[1].end_at,self.p.blocks[1].end_at)
+        self.assertEqual(old,self.s.get_economy("mang")["wallet"]["balance"])
+
+    def test_protected(self):
+        self.assertFalse(self.e.extra_encounter("mang",self.now-timedelta(minutes=1)))
+        for label in ["午休","养病休息","上班","练习后休息","关灯睡觉"]:
+            self.p.blocks[1].activity=label
+            self.s.save_plan(self.p)
+            self.assertFalse(self.e.extra_encounter("mang",self.now))
+        self.p.blocks[1].activity="自由休息"
+        self.p.replan_count=3
+        self.s.save_plan(self.p)
+        self.assertFalse(self.e.extra_encounter("mang",self.now))
+
+    def test_practice(self):
+        self.e.practice_dream("mang",2)
+        def message():
+            return self.e.get_career_panel_state("mang")["career"]["last_practice"]["text"]
+        self.assertIn("0.08 个百分点",message())
+        self.assertIsNone(self.e.get_career_panel_state("gpt")["career"]["last_practice"])
+        self.e.practice_dream("mang",48)
+        self.e.practice_dream("mang",1)
+        self.assertIn("加成已满",message())

@@ -1,8 +1,149 @@
 {
-  "local_trio": {
-    "description": "启用本机四角色协作（哈基米、大肥鱼、GPT、芒），默认开启，仅用于同一台电脑上的角色实例。",
+  "city_script_route": {
+    "description": "剧本、复审、生活决策及城市文字 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto"
+  },
+  "city_script_provider_id": {
+    "description": "剧本、复审、生活决策及城市文字 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "web_read_route": {
+    "description": "网页读后感 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto"
+  },
+  "web_read_provider_id": {
+    "description": "网页读后感 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "video_review_route": {
+    "description": "视频观后感 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto"
+  },
+  "video_review_provider_id": {
+    "description": "视频观后感 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "watch_chat_route": {
+    "description": "同看接话 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto"
+  },
+  "watch_chat_provider_id": {
+    "description": "同看接话 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "video_vision_route": {
+    "description": "视频画面理解 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto"
+  },
+  "video_vision_provider_id": {
+    "description": "视频画面理解 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "map_vision_route": {
+    "description": "地图识图 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto"
+  },
+  "map_vision_provider_id": {
+    "description": "地图识图 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "cloud_text_base": {
+    "description": "独立文字接口 · OpenAI 兼容 HTTPS 地址，含 /v1 或完整 chat/completions 路径",
+    "type": "string",
+    "default": ""
+  },
+  "cloud_text_model": {
+    "description": "独立文字接口 · 模型 ID",
+    "type": "string",
+    "default": ""
+  },
+  "cloud_text_key": {
+    "description": "独立文字接口 · API Key，推荐填 env:环境变量名。直接填写会保存在 AstrBot 插件配置文件中。",
+    "type": "string",
+    "default": ""
+  },
+  "cloud_vision_base": {
+    "description": "独立视觉接口 · OpenAI 兼容 HTTPS 地址，含 /v1 或完整 chat/completions 路径",
+    "type": "string",
+    "default": ""
+  },
+  "cloud_vision_model": {
+    "description": "独立视觉接口 · 模型 ID",
+    "type": "string",
+    "default": ""
+  },
+  "cloud_vision_key": {
+    "description": "独立视觉接口 · API Key，推荐填 env:环境变量名。直接填写会保存在 AstrBot 插件配置文件中。",
+    "type": "string",
+    "default": ""
+  },
+  "watch_model_enabled": {
+    "description": "同屏模型接话（需本机同伴协作）。全员开启后，允许把最多两句已播放字幕和上一句短评发给各自当前文本模型，每场合计最多六次，可能计费。仅在可信的同一电脑使用，修改后重载插件。",
     "type": "bool",
-    "default": true
+    "default": false
+  },
+  "video_review_character_id": {
+    "description": "限制可使用视频观后感的角色 ID。留空时沿用共享主端配置，所有角色可单次授权。",
+    "type": "string",
+    "default": ""
+  },
+  "starpost_directory": {
+    "description": "可选的本机星邮桥接目录。填写后按角色检查 B 站忙碌状态，状态缺失时暂缓阅读。留空表示未关联星邮。",
+    "type": "string",
+    "default": ""
+  },
+  "local_trio": {
+    "description": "启用旧版本机四角色预设协作。通用安装默认关闭；多实例请配置同一邀请板路径。",
+    "type": "bool",
+    "default": false
   },
   "enable_social": {
     "description": "启用本机伙伴社交，默认开启；需要同时开启每日生活与 AI 自主行动。本机四角色协作由 local_trio 控制。伙伴沿用 joint_character_ids，城市沿用 city_name，姓名沿用 display_name。关闭后停止新邀请和扣款，已登记邀请继续等待拒绝或过期并重试本机清算。",
@@ -10,7 +151,7 @@
     "default": true
   },
   "social_board_path": {
-    "description": "本机共享邀请板。留空时四个实例共用当前用户主目录下的 companions.city-social.sqlite3。已有配置优先，四个实例请填写同一本地绝对路径。",
+    "description": "本机共享邀请板。留空使用当前插件数据目录；跨实例请指定同一个本机绝对路径，文件名以 .city-social.sqlite3 结尾。",
     "type": "string",
     "default": ""
   },
@@ -23,6 +164,17 @@
     "description": "启用健康与生病休息模拟；需要同时开启每日生活和 AI 自主行动，私聊中直接表达的真实关怀可触发照顾",
     "type": "bool",
     "default": false
+  },
+  "leisure_provider_id": {
+    "description": "自主娱乐专用云端模型。留空跟随剧本模型，指定后失效只回退到规则，不改聊天或剧本。保存后请重载。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider"
+  },
+  "leisure_ai_ids": {
+    "description": "自主娱乐角色 ID（主端配置，英文逗号分隔，留空关闭）。仅联网空闲时向娱乐云模型发送性格摘要、兴趣、情绪倾向、城市记忆分类和近期活动统计，每只每天最多 2 次。不会授予播放或邀约权限。",
+    "type": "string",
+    "default": ""
   },
   "enable_ai_autonomy": {
     "description": "允许 AI 角色在对话或每日结算中自主决定银行借贷、求职面试、接零工、追梦挑战与买票远行",

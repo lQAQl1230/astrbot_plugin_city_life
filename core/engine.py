@@ -20,11 +20,8 @@ try:
     from astrbot.api import logger
 except ImportError:
     class _NullLogger:
-        def debug(self, *args, **kwargs): pass
-        def info(self, *args, **kwargs): pass
-        def warning(self, *args, **kwargs): pass
-        def error(self, *args, **kwargs): pass
-        def exception(self, *args, **kwargs): pass
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
     logger = _NullLogger()
 
 from .emotion_growth_bridge import emit_career_emotion
@@ -72,6 +69,7 @@ from .planner import (
     schedule_work_shift,
 )
 from .comfy_bridge import ComfyLifeBridge, manifest_image_map
+from .city_calendar import calendar_for
 from .storage import CityLifeStorage
 from .tea_house import TeaHouseCoordinator
 from .transport import DEFAULT_MODES, TransportMode, effective_modes_for_assets
@@ -111,7 +109,7 @@ class CityLifeEngine:
     ) -> None:
         self.data_dir = Path(data_dir)
         self.data_dir.mkdir(parents=True, exist_ok=True)
-        self.backup_dir = Path(backup_dir) if backup_dir else (self.data_dir / "city_life_backups")
+        self.backup_dir = Path(backup_dir) if backup_dir else (self.data_dir.parent / "city_life_backups")
         self.tz_name = tz_name
         self.max_daily_replans = max_daily_replans
         self.max_reject_rounds = max_reject_rounds
@@ -126,6 +124,10 @@ class CityLifeEngine:
         self.social_cid = ""
         self.mind_bridge = None
         self.social_autonomy_enabled = False
+        from uuid import uuid4
+        from .reading import Reader
+        self.reader = Reader()
+        self.digital_session = uuid4().hex
         self._local_peer_views = {}
         self._mutation_thread_lock = threading.RLock()
         self._emotion_blocks_pending: set[str] = set()
@@ -145,6 +147,7 @@ class CityLifeEngine:
         self.scenes = SceneCache(self.storage)
         self.comfy = ComfyLifeBridge(self.data_dir)
         self.comfy.scene_lookup = self.scenes.lookup
+        self.comfy.outfit_lookup = self.get_comfy_outfit_for_block
 
     def _fetch_emotion_mood_hint(self, character_id: str) -> dict[str, Any]:
         """只读拉取情绪中枢心情倾向；离线或停用时安静返回空字典，不影响行程。"""
@@ -374,6 +377,7 @@ class CityLifeEngine:
             "career": {
                 **asdict(career), "job": job, "job_name": job["name"],
                 "dream_name": dream.name, "dream_weekly_rate": dream.weekly_rate,
+                "last_practice": self.storage.get_setting("practice_last:"+character_id),
                 "breakthrough_probability": career.breakthrough_probability(),
                 "jobs": {**{key: asdict(item) for key, item in JOB_CATALOG.items()}, **career.custom_jobs},
                 "dream_tracks": {key: asdict(item) for key, item in DREAM_TRACKS.items()},
@@ -471,6 +475,11 @@ class CityLifeEngine:
                 stake = float(data.get("stake", 100))
                 if autonomous:
                     stake = bounded(data.get("stake", 100), 1, 500)
+                    if getattr(self._local_peer_views.get(cid,self),"daily_enabled",False):
+                        from .funds import protected
+                        with self.storage._connect() as conn:
+                            if round(balance-protected(conn,cid,balance),2) < stake:
+                                raise ValueError("自由余额不足，暂缓梦想挑战")
                     if balance < stake or loan["overdue"]:
                         raise ValueError("余额不足或有逾期贷款，暂缓梦想挑战")
                 result = {"attempt": self.attempt_dream_breakthrough(cid, stake, now=curr)}
@@ -491,6 +500,9 @@ class CityLifeEngine:
                     if allow_debt or loan["debt"]:
                         raise ValueError("自主远行须先还清贷款并用现金购票")
                     days = bounded(days, 1, 7)
+                    if getattr(self._local_peer_views.get(cid,self),"daily_enabled",False):
+                        from .funds import check_window
+                        check_window(self,cid,curr,int(days),route)
                     for member in dict.fromkeys([cid, *(companions or [])]):
                         funds = self.storage.get_economy(member)["wallet"]["balance"]
                         member_loan = self.storage.load_bank_loan(member) or BankLoan()
@@ -499,7 +511,7 @@ class CityLifeEngine:
                 result = {"trip": self.start_travel(
                     cid, mode=mode, companions=companions, visit_days=int(days),
                     now=curr, allow_debt=allow_debt, destination_data=destination,
-                    emit_emotion=False,
+                    emit_emotion=False, autonomous=autonomous,
                 )}
                 event = ("旅行", f"出发去{result['trip']['destination_name']}旅游啦"[:40], [{"axis": "valence", "dir": "up", "tier": "mid"}, {"axis": "calmness", "dir": "up", "tier": "mid"}, {"axis": "social_drive", "dir": "up", "tier": "low"}])
             else:
@@ -564,11 +576,12 @@ class CityLifeEngine:
             claimed = True
             loan, career = panel["loan"], panel["career"]
             balance = panel["wallet"]["balance"]
+            from . import funds
+            saving = getattr(self._local_peer_views.get(cid,self), "daily_enabled", False)
             decision = None
             if llm_fn is not None:
                 profile = self.get_or_create_profile(cid)
-                plan = self.storage.load_plan(cid, today)
-                active_block = plan.block_at(curr) if plan else None
+                plan, active_block, _ = self.get_current_block(cid, curr)
                 status = {
                     "character": profile.display_name, "persona": profile.persona_summary[:300],
                     "mood": active_block.mood if active_block else "",
@@ -585,7 +598,21 @@ class CityLifeEngine:
                     "jobs": {key: job.get("weekly", True) for key, job in career["jobs"].items()},
                     "destinations": list(panel["travel"]["destinations"]),
                 }
+                if saving:
+                    status["savings"] = funds.decision(self,cid,curr)
+                    status["local_time"] = curr.strftime("%a %Y-%m-%d %H:%M")
+                    status["weekday"] = curr.isoweekday()
+                    status["busy_now"] = bool(active_block and (active_block.job_id or active_block.meetup_id))
+                    status["weather"] = plan.weather_summary if plan else ""
                 prompt = (
+                    ("灵感类别只供参考，可以忽略，不能据此直接消费、借钱或更改日程。" if
+                     status.get("savings", {}).get("optional_inspiration") else "") +
+                    ("结合自己的性格、近期旅行和工作安排分配预算。savings.candidates 仅是候选名称及价格。"
+                     "可附加 savings 对象，travel、goods、outfit 各填对应候选名称，focus 填优先类别英文键，"
+                     "buy 填 goods、outfit 或 wait。focus 默认只改变新收入分配，明确想重新分配旧存款才同时填 rebalance=true。"
+                     "只在 action=none 时购买一件已攒够的心愿，想等待就不买。"
+                     "旅行金额为往返火车票，够钱且日程合适时可主动选 start_travel，destination_name 填城市名，"
+                     "mode=train。工作日有班，周五下班后或周六优先考虑一天短途，避开已约好的日程。不要把心愿说成已成行，也可以继续存钱。" if saving else "") +
                     "根据角色近况只输出一个 JSON 对象，使用 action 选择一项："
                     "none、borrow_bank、repay_bank、part_time_gig、apply_job、"
                     "practice_dream、attempt_dream、start_travel。"
@@ -614,6 +641,8 @@ class CityLifeEngine:
             ):
                 raise ValueError("未知自主行动")
             result["action"] = action
+            if saving and isinstance(decision.get("savings"), dict) and self.get_panel_settings()["enable_ai_autonomy"]:
+                funds.decision(self,cid,curr,decision)
             if action != "none":
                 # 每日购票只使用当前角色的钱包。
                 if action == "start_travel":
@@ -809,8 +838,21 @@ class CityLifeEngine:
     def practice_dream(self, character_id: str, hours: float = 2.0) -> dict:
         """累计梦想练习时间。"""
         with self._mutation_thread_lock:
-            state = self._career(character_id).practice(hours)
-            self.storage.save_career_state(character_id, state)
+            before = self._career(character_id)
+            state = before.practice(hours)
+            gain = (state.breakthrough_probability()-before.breakthrough_probability())*100
+            message = f"「{state.dream_info().name}」练习 {hours:g} 小时，累计 {state.effort:g} 小时"
+            if not state.breakthrough_probability():
+                message += "，已达最高等级"
+            elif gain > 0:
+                message += f"，突破概率提升 {gain:.2f} 个百分点"
+            else:
+                message += "，练习加成已满"
+            receipt = dict(at=self._career_now(None).isoformat(), text=message)
+            with self.storage._connect(immediate=True) as conn:
+                self.storage._save_game_data(conn,"career_states",character_id,state)
+                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
+                             ("practice_last:"+character_id,json.dumps(receipt,ensure_ascii=False)))
             return asdict(state)
 
     def attempt_dream_breakthrough(
@@ -840,7 +882,7 @@ class CityLifeEngine:
         companions: list[str] | None = None, visit_days: int = 2,
         now: datetime | None = None, allow_debt: bool = False,
         destination_name: str = "", destination_data: dict | None = None,
-        scene_hint_en: str = "", *, emit_emotion: bool = True,
+        scene_hint_en: str = "", *, emit_emotion: bool = True, autonomous: bool = False,
     ) -> dict:
         """预订往返行程，让每位同行者承担自己的车费。"""
         curr = self._career_now(now)
@@ -872,7 +914,7 @@ class CityLifeEngine:
                 scene_hint_en=scene_hint_en,
             )
         with self._mutation_thread_lock:
-            self.storage.book_travel_trip(trip, allow_negative=allow_debt)
+            self.storage.book_travel_trip(trip, allow_negative=allow_debt, autonomous=autonomous)
             day = curr.date()
             last_day = parse_iso_dt(trip.completed_at, self.tz_name).date()
             while day <= last_day:
@@ -962,15 +1004,31 @@ class CityLifeEngine:
         """由定时任务或真实关怀推进生活，并复核已有计划。"""
         if now.tzinfo is None or now.utcoffset() is None:
             raise ValueError("生活结算时间必须包含时区")
+        if not care:
+            try:
+                from .digital import device
+                device(self, character_id, now.astimezone(get_tz(self.tz_name)), "tick")
+            except Exception as exc:
+                logger.warning("数字生活本轮已跳过 %s", type(exc).__name__)
         if not self.daily_enabled:
             return []
         if not self.get_panel_settings().get("enable_ai_autonomy", True):
             return []
 
         from .daily_life import adapt, tick
+        if not care:
+            self.settle_plan(character_id, now)
 
         curr = now.astimezone(now_in_tz(self.tz_name).tzinfo)
         results = tick(self, character_id, curr, care=care)
+        if not care:
+            from .autonomous_lifestyle import advance
+            from .daily_journal import evening
+            for action in (advance, evening):
+                try:
+                    action(self, character_id, curr)
+                except Exception as exc:
+                    logger.warning("生活扩展 %s 运行失败：%s", action.__name__, type(exc).__name__)
         acquired = any(e["kind"] == "purchase" for e in results)
         for offset in (0, 1):
             d_str = (curr + timedelta(days=offset)).strftime("%Y-%m-%d")
@@ -996,6 +1054,7 @@ class CityLifeEngine:
         now: datetime | None = None,
         *,
         adapt_daily: bool = True,
+        protected: set[str] | None = None,
     ) -> DailyPlan:
         from .planner import apply_life_constraints
         if (
@@ -1009,15 +1068,22 @@ class CityLifeEngine:
         weather = self.storage.load_weather(plan.date)
         return apply_life_constraints(plan, self.city_map_for_date(plan.date), economy["wallet"]["balance"],
                                       self.character_modes(plan.character_id), weather.severity if weather else "clear",
-                                      self.get_owner_status_at if now is None else None, now=now)
+                                      self.get_owner_status_at if now is None or protected else None, now=now, protected=protected)
 
-    def settle_plan(self, character_id: str, now: datetime) -> None:
+    def settle_plan(self, character_id: str, now: datetime, *, simulate: bool = True) -> None:
         """推进旅行、记录完成的工作，并结算到期的生活费用。"""
         credited: list[tuple[str, str]] = []
         cancelled: list[PlanBlock] = []
         with self._mutation_thread_lock:
             self._settle_plan(character_id, self._career_now(now), credited, cancelled)
         self._push_settlement_emotions(character_id, credited, cancelled)
+        if not simulate:
+            return
+        curr = self._career_now(now)
+        plan, active, _ = self.get_current_block(character_id, curr)
+        if plan and plan.blocks:
+            weather = self.storage.load_weather(curr.strftime("%Y-%m-%d"))
+            self._v230_runtime_bundle(character_id, curr, plan, active, weather, mutate=True)
 
     def _push_settlement_emotions(
         self, character_id: str, credited: list[tuple[str, str]], cancelled: list[PlanBlock],
@@ -1533,23 +1599,129 @@ class CityLifeEngine:
         return starter
 
     def get_daily_shops(self, target_date: str) -> list[DailyShop]:
-        """持久化当天小店，保证重启和多角色访问时地点一致。"""
+        """持久化当天小店（自动混合约 50% 真实世界真店 + 50% AI 烟火随机店），保证重启和多角色访问时地点一致。"""
         city_map = self.ensure_default_city_map()
+        amap_web_key = str(self.storage.get_setting("amap_web_key") or "")
         with self.storage._connect(immediate=True) as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS daily_shops (date TEXT PRIMARY KEY, shops TEXT NOT NULL)")
             row = conn.execute("SELECT shops FROM daily_shops WHERE date = ?", (target_date,)).fetchone()
             if row:
                 return [DailyShop(**item) for item in json.loads(row["shops"])]
             shops = generate_daily_shops(city_map, target_date)
+            if shops:
+                try:
+                    from .realworld_bridge import blend_realworld_and_ai_shops
+                    shops = blend_realworld_and_ai_shops(
+                        conn, city_map, target_date, shops,
+                        amap_web_key=amap_web_key, real_ratio=0.5,
+                    )
+                except Exception as exc:
+                    logger.debug("realworld shop blend skipped: %s", exc)
             conn.execute("INSERT INTO daily_shops (date, shops) VALUES (?, ?)",
                          (target_date, json.dumps([shop.to_dict() for shop in shops], ensure_ascii=False)))
             return shops
+
+    def sync_realworld_place_to_map(self, place: dict[str, Any]) -> dict[str, Any]:
+        """将「真实世界」板块地点投影并同步到主地图 POI 列表（仅按稳定 poi_id 去重，不误覆盖异地同名点）。"""
+        from .models import CityPOI
+        from .realworld_bridge import sync_place_to_main_poi
+        if not isinstance(place, dict) or not str(place.get("name") or "").strip():
+            raise ValueError("需要包含有效名称的真实世界地点")
+        city_map = self.ensure_default_city_map()
+        poi_dict = sync_place_to_main_poi(city_map, place)
+        poi = CityPOI.from_dict(poi_dict)
+        replaced = False
+        for idx, existing in enumerate(city_map.pois):
+            if existing.poi_id == poi.poi_id:
+                city_map.pois[idx] = poi
+                replaced = True
+                break
+        if not replaced:
+            city_map.pois.append(poi)
+        self.storage.save_city_map(city_map)
+        return poi.to_dict()
+
+    def get_character_ootd(
+        self, character_id: str, curr: datetime | None = None, *,
+        active=None, weather=None, mutate: bool = False,
+    ) -> dict[str, Any]:
+        """获取角色今日穿搭（含四槽位配饰与 ComfyUI 提示词信息）。"""
+        from .wardrobe import ensure_starter_wardrobe, list_wardrobe, select_daily_ootd
+
+        now_dt = curr or now_in_tz(self.tz_name)
+        day_str = now_dt.strftime("%Y-%m-%d")
+        prof = self.storage.load_profile(character_id)
+        ptext = str(getattr(prof, "persona_summary", "") or getattr(prof, "display_name", "") or "")
+        raw_temp = getattr(weather, "temp_c", None) if weather else None
+        temp_c = 20.0 if raw_temp is None else float(raw_temp)
+        weather_rain = bool(
+            weather and (
+                getattr(weather, "severity", "") == "rain"
+                or any(w in str(getattr(weather, "condition", "")) for w in ("雨", "雷暴"))
+            )
+        )
+        occasion = "casual"
+        if active is not None:
+            pid = str(getattr(active, "poi_id", "") or "")
+            act = str(getattr(active, "activity", "") or "")
+            bkind = str(getattr(active, "block_kind", "") or "")
+            if pid == "home" or bkind == "home":
+                occasion = "home"
+            elif getattr(active, "job_id", "") or bkind in {"work", "job"}:
+                occasion = "work"
+            elif any(k in act for k in ("运动", "跑步", "健身", "瑜伽")):
+                occasion = "sport"
+        if not mutate:
+            with self.storage._connect(immediate=False) as conn:
+                try:
+                    w = list_wardrobe(conn, character_id, day_str)
+                    return w.get("ootd") or {}
+                except Exception as exc:
+                    logger.debug("read-only ootd lookup failed for %s: %s", character_id, exc)
+                    return {}
+        with self.storage._connect(immediate=True) as conn:
+            ensure_starter_wardrobe(conn, character_id, ptext)
+            calendar = calendar_for(day_str)
+            if calendar["festival"]:
+                accessory = calendar["popups"][0]
+                from .wardrobe import acquire_wardrobe_item
+                acquire_wardrobe_item(conn, character_id, "limited_" + day_str[5:], "accessory",
+                    dict(name=accessory["accessory"], slot="handheld", prompt_en={
+                        "草编小提篮":"woven flower basket","针织围巾":"knitted scarf",
+                        "透明吸管杯":"clear tumbler","手持小风扇":"portable fan",
+                        "牛皮纸袋":"kraft bag","帆布书袋":"canvas book bag",
+                        "毛线手套":"knitted mittens","保温提盒":"insulated lunch bag"
+                    }[accessory["accessory"]]))
+            return select_daily_ootd(
+                conn, character_id, target_date=day_str,
+                temp_c=temp_c, weather_rain=weather_rain,
+                occasion=occasion, persona_text=ptext,
+            )
+
+    def get_comfy_outfit_for_block(self, character_id: str, block: dict[str, Any]) -> tuple[str, str]:
+        """为 ComfyUI 出图提供清洗后的纯服饰/配饰英文提示词与缓存签名。"""
+        try:
+            from .wardrobe import compose_comfy_outfit_prompt
+            start_raw = str(block.get("start_at") or "")
+            curr = parse_iso_dt(start_raw, self.tz_name) if start_raw else now_in_tz(self.tz_name)
+            weather = self.storage.load_weather(curr.strftime("%Y-%m-%d"))
+            ootd = self.get_character_ootd(character_id, curr, active=None, weather=weather, mutate=False)
+            return compose_comfy_outfit_prompt(ootd)
+        except Exception:
+            return "", ""
 
     def city_map_for_date(self, target_date: str) -> CityMap:
         """将每日小店加入临时地图，供规划和通勤校验使用。"""
         city_map = self.ensure_default_city_map()
         daily_map = CityMap.from_dict(city_map.to_dict())
         daily_map.pois.extend(shop.to_poi() for shop in self.get_daily_shops(target_date))
+        if city_map.pois:
+            for i, stall in enumerate(calendar_for(target_date)["popups"]):
+                anchor = city_map.pois[i % len(city_map.pois)]
+                daily_map.pois.append(DailyShop(
+                    f"daily_shop_popup_{target_date}_{i}", target_date, stall["name"], "food_street",
+                    anchor.poi_id, min(1000, anchor.norm_x+6), min(1000, anchor.norm_y+6),
+                    note=stall["item"] + " · " + stall["accessory"]).to_poi())
         return daily_map
 
     def _persist_script_pois(self, city_map: CityMap, initial_ids: set[str]) -> None:
@@ -1640,14 +1812,34 @@ class CityLifeEngine:
         primary_poster: str = "",
         prepare_images: bool | None = None,
         run_autonomy: bool | None = None,
+        progress: Callable[[str, str], None] | None = None,
+        review_only: bool = False,
     ) -> dict[str, Any]:
+        if review_only and (len(character_ids) != 1 or not allow_auto_review or llm_fn is None):
+            raise ValueError("重审需要指定一位伙伴和模型")
+        rewritten = False
+        report = progress or (lambda cid, stage: None)
+        issues = {}
+
+        def failed(cid, stage, exc):
+            reason = "超时" if isinstance(exc, TimeoutError) else type(exc).__name__
+            if stage == "审阅" and isinstance(exc, ValueError):
+                reason = "模型未返回有效审阅结果"
+            issues[cid] = {"stage": stage, "reason": reason}
+            logger.warning("CityLife plan %s %s %s %s", d_str, cid, stage, type(exc).__name__)
+
         curr_now = now_in_tz(self.tz_name)
         d_str = target_date or curr_now.strftime("%Y-%m-%d")
+        today_refresh = d_str == curr_now.date().isoformat()
+        preserved = {}
         autonomy_results: dict[str, Any] = {}
         should_run_autonomy = llm_fn is not None if run_autonomy is None else bool(run_autonomy)
         if should_run_autonomy and self.get_panel_settings().get("enable_ai_autonomy", True):
             for cid in character_ids:
                 try:
+                    if today_refresh and self.storage.load_plan(cid,d_str):
+                        continue
+                    report(cid, "生活巡检")
                     autonomy_results[cid] = await self.run_autonomous_life_tick(
                         cid, llm_fn=llm_fn, now=curr_now,
                     )
@@ -1656,68 +1848,116 @@ class CityLifeEngine:
                     autonomy_results[cid] = {"ok": False, "acted": False, "reason": "自主巡检失败"}
         city_map = self.city_map_for_date(d_str)
         initial_poi_ids = {poi.poi_id for poi in city_map.pois}
+        report("", "天气")
         weather = await self.refresh_weather(d_str, calibrate=False)
         plans: dict[str, DailyPlan] = {}
         all_warnings: dict[str, list[str]] = {}
 
         mood_hints: dict[str, dict[str, Any]] = {}
         for cid in character_ids:
-            prof = self.get_or_create_profile(cid)
-            memories = self.memory.retrieve_memories(cid, limit_per_category=2)
-            visit_history = self.memory.planning_visit_history(cid, d_str)
-            mood_ctx = await asyncio.to_thread(self._fetch_emotion_mood_hint, cid)
-            mood_hints[cid] = mood_ctx
-            career_summary = self._career_summary(cid, d_str)
-            daily_hint = self._daily_life_hint(cid, curr_now)
-            if daily_hint:
-                career_summary = f"{career_summary}\n\n{daily_hint}"
-            draft_map = replace(city_map, pois=list(city_map.pois))
-            with self._mutation_thread_lock:
-                had_existing = self.storage.load_plan(cid, d_str) is not None
-                key = f"plan_refresh:{cid}:{d_str}"
-                seed_offset = 0
-                if had_existing:
-                    seed_offset = int(self.storage.get_setting(key) or 0) + 1
-                    self.storage.set_setting(key, seed_offset)
-            plan, warns = await generate_daily_plan(
-                profile=prof,
-                city_map=draft_map,
-                weather=weather,
-                target_date=d_str,
-                memories=memories,
-                visit_history=visit_history,
-                llm_fn=llm_fn,
-                seed_offset=seed_offset,
-                tz_name=self.tz_name,
-                mood_context=mood_ctx,
-                career_summary=career_summary,
-            )
-            if allow_auto_review and llm_fn is not None:
-                plan, rewritten, _ = await review_and_maybe_rewrite_plan(
-                    plan=plan,
-                    profile=prof,
-                    city_map=city_map,
-                    weather=weather,
-                    memories=memories,
-                    visit_history=visit_history,
-                    llm_fn=llm_fn,
-                    max_reject_rounds=self.max_reject_rounds,
-                    tz_name=self.tz_name,
-                    mood_context=mood_ctx,
-                    career_summary=career_summary,
-                )
-                if not rewritten:
+            stage = "准备"
+            report(cid, stage)
+            try:
+                prof = self.get_or_create_profile(cid)
+                memories = self.memory.retrieve_memories(cid, limit_per_category=2)
+                visit_history = self.memory.planning_visit_history(cid, d_str)
+                mood_ctx = await asyncio.to_thread(self._fetch_emotion_mood_hint, cid)
+                mood_hints[cid] = mood_ctx
+                career_summary = self._career_summary(cid, d_str) + "\n可选灵感：" + calendar_for(d_str)["hint"]
+                daily_hint = self._daily_life_hint(cid, curr_now)
+                if daily_hint:
+                    career_summary = f"{career_summary}\n\n{daily_hint}"
+                if llm_fn is not None and not review_only:
+                    from .day_ideas import next_plan_hint
+                    idea_hint = next_plan_hint(self,cid,curr_now,d_str)
+                    if idea_hint:
+                        career_summary += "\n" + idea_hint
+                if today_refresh:
+                    current, active, _ = self.get_current_block(cid,curr_now)
+                    if current:
+                        edge = active.end_at if active else curr_now.isoformat()
+                        career_summary += f"\n今日刷新，仅重新安排 {edge} 之后的空闲时段，保留既有约定。"
+                draft_map = replace(city_map, pois=list(city_map.pois))
+                stage = "生成"
+                report(cid, stage)
+                if review_only:
+                    plan = self.storage.load_plan(cid, d_str)
+                    if not plan or plan.locked or not plan.review_feedback.startswith("待审"):
+                        raise ValueError("没有可重审的草稿")
+                    warns = []
+                else:
+                    with self._mutation_thread_lock:
+                        had_existing = self.storage.load_plan(cid, d_str) is not None
+                        key = f"plan_refresh:{cid}:{d_str}"
+                        seed_offset = 0
+                        if had_existing:
+                            seed_offset = int(self.storage.get_setting(key) or 0) + 1
+                            self.storage.set_setting(key, seed_offset)
+                    plan, warns = await generate_daily_plan(
+                        profile=prof,
+                        city_map=draft_map,
+                        weather=weather,
+                        target_date=d_str,
+                        memories=memories,
+                        visit_history=visit_history,
+                        llm_fn=llm_fn,
+                        seed_offset=seed_offset,
+                        tz_name=self.tz_name,
+                        mood_context=mood_ctx,
+                        career_summary=career_summary,
+                    )
+                if allow_auto_review and llm_fn is not None:
+                    stage = "审阅"
+                    report(cid, stage)
+                    try:
+                        plan, rewritten, _ = await review_and_maybe_rewrite_plan(
+                            plan=plan,
+                            profile=prof,
+                            city_map=city_map,
+                            strict_review=progress is not None,
+                            weather=weather,
+                            memories=memories,
+                            visit_history=visit_history,
+                            llm_fn=llm_fn,
+                            max_reject_rounds=self.max_reject_rounds,
+                            tz_name=self.tz_name,
+                            mood_context=mood_ctx,
+                            career_summary=career_summary,
+                        )
+                    except Exception as exc:
+                        failed(cid, stage, exc)
+                        plan.locked = False
+                        plan.review_feedback = "待审 · " + issues[cid]["reason"]
+                        warns.append(plan.review_feedback)
+                        rewritten = False
+                    if not rewritten:
+                        city_map = draft_map
+                else:
                     city_map = draft_map
-            else:
-                city_map = draft_map
-            plans[cid] = plan
-            all_warnings[cid] = warns
+                plans[cid] = plan
+                all_warnings[cid] = warns
+            except Exception as exc:
+                if progress is None:
+                    raise
+                failed(cid, stage, exc)
+
 
         with self._mutation_thread_lock:
+            commit_time = now_in_tz(self.tz_name)
+            if today_refresh and d_str != commit_time.date().isoformat():
+                raise ValueError("已跨日，保留昨日剧本，请刷新面板")
             self._persist_script_pois(city_map, initial_poi_ids)
-            for cid, plan in plans.items():
-                self._plan_commitments(plan, self.get_or_create_profile(cid), city_map)
-            meetup = schedule_joint_meetup(
+            for cid, plan in list(plans.items()):
+                try:
+                    if not review_only or rewritten:
+                        self._plan_commitments(plan, self.get_or_create_profile(cid), city_map)
+                except Exception as exc:
+                    if progress is None:
+                        raise
+                    failed(cid, "日程安排", exc)
+                    del plans[cid]
+            existing = {cid:self.storage.load_plan(cid,d_str) for cid in plans} if d_str==commit_time.date().isoformat() else {}
+            meetup = None if any(existing.values()) else schedule_joint_meetup(
                 plans=plans,
                 city_map=city_map,
                 weather=weather,
@@ -1727,10 +1967,30 @@ class CityLifeEngine:
             )
             if meetup:
                 self.storage.save_meetup(meetup)
-            for plan in plans.values():
-                self._prepare_life_plan(plan)
-                self.storage.save_plan(plan)
-                self.comfy.invalidate_after(plan.character_id, plan.date, f"{plan.date}T00:00:00")
+            for cid, plan in list(plans.items()):
+                report(cid, "保存")
+                try:
+                    old = existing.get(cid)
+                    if old and old.blocks:
+                        from .refresh_today import preserve
+                        boundary, protected = preserve(self,old,plan,commit_time,city_map)
+                        preserved[cid]=boundary.isoformat()
+                        if not review_only or rewritten:
+                            self._prepare_life_plan(plan,commit_time,protected=protected)
+                    elif not review_only or rewritten:
+                        self._prepare_life_plan(plan)
+                    self.storage.save_plan(plan)
+                except Exception as exc:
+                    if progress is None:
+                        raise
+                    failed(cid, "保存", exc)
+                    del plans[cid]
+                    continue
+                if not review_only or rewritten:
+                    try:
+                        self.comfy.invalidate_after(cid, plan.date, preserved.get(cid,f"{plan.date}T00:00:00"))
+                    except Exception as exc:
+                        logger.warning("CityLife cache %s %s", cid, type(exc).__name__)
 
         rendered_images = 0
         first_image_error: str | None = None
@@ -1751,11 +2011,13 @@ class CityLifeEngine:
             max_blocks = 1 if len(plans) > 1 else 2
             for cid, plan in plans.items():
                 try:
+                    report(cid, "配图")
                     rendered_images += await asyncio.to_thread(
                         self.comfy.render_plan_blocks,
                         cid,
                         d_str,
-                        [b.to_dict() for b in plan.blocks],
+                        [b.to_dict() for b in plan.blocks if cid not in preserved or
+                         parse_iso_dt(b.start_at,self.tz_name)>=parse_iso_dt(preserved[cid],self.tz_name)],
                         w_desc,
                         settings=render_settings,
                         now_dt=curr_naive,
@@ -1770,6 +2032,7 @@ class CityLifeEngine:
                         first_image_error = warning
 
         return {
+            "issues": issues,
             "date": d_str,
             "weather": weather.to_dict(),
             "plans": {cid: p.to_dict() for cid, p in plans.items()},
@@ -1778,6 +2041,7 @@ class CityLifeEngine:
             "rendered_images": rendered_images,
             **({"image_error": first_image_error} if first_image_error is not None else {}),
             "autonomy": autonomy_results,
+            "preserved_until": preserved,
         }
 
     def get_current_block(
@@ -1847,6 +2111,46 @@ class CityLifeEngine:
         finally:
             with self._mutation_thread_lock:
                 self._emotion_blocks_pending.discard(character_id)
+
+    def extra_encounter(self, cid: str, now: datetime) -> bool:
+        """Add a free local detail to a future leisure block, once per day."""
+        from .digital import legacy_leisure
+        day = now.date().isoformat()
+        with self._mutation_thread_lock:
+            if (not self.get_panel_settings().get("enable_ai_autonomy", True)
+                    or self.storage.get_setting(f"unexpected_event_day:{cid}") != day
+                    or self.storage.get_setting(f"extra_day:{cid}") == day):
+                return False
+            first = self.storage.get_setting(f"unexpected_at:{cid}", 0)
+            if not first or now.timestamp()-first < 3*3600:
+                return False
+            plan = self.storage.load_plan(cid, day)
+            if not plan or not check_replan_allowed(plan,self.max_daily_replans)[0]:
+                return False
+            if any(b.meetup_note == "日常小插曲" for b in plan.blocks):
+                return False
+            for b in self._unexpected_event_slots(plan, now):
+                start=parse_iso_dt(b.start_at,self.tz_name)
+                end=parse_iso_dt(b.end_at,self.tz_name)
+                if (start <= now or end-start < timedelta(minutes=15)
+                        or end.hour >= 23 or end.date()!=now.date()
+                        or b.status=="modified" or b.meetup_note or b.free_time or not legacy_leisure(b,start)
+                        or any(w in b.activity for w in ("生病","养病","照顾","会议","练习","复习"))):
+                    continue
+                ideas=("发现一道奇妙的光影，试着画下它的轮廓","听见一段熟悉的旋律，哼了几句",
+                       "发现一张旧照片，想起当时的小事","灵光一闪，记下一个短篇故事的开头",
+                       "看到一朵形状奇特的云，给它起了名字","随手折了只纸船，写下今天的小愿望")
+                detail=ideas[(now.toordinal()+sum(map(ord,cid)))%len(ideas)]
+                b.activity += "。"+detail
+                b.meetup_note="日常小插曲"
+                b.status="modified"
+                plan.replan_count+=1
+                plan.replan_reasons.append("日常小插曲："+detail)
+                self.storage.save_plan(plan)
+                self.storage.set_setting(f"extra_day:{cid}",day)
+                self.comfy.invalidate_after(cid,day,now.isoformat())
+                return True
+            return False
 
     def _unexpected_event_slots(
         self, plan: DailyPlan, curr: datetime,
@@ -1973,6 +2277,7 @@ class CityLifeEngine:
         day_key = f"unexpected_event_day:{character_id}"
         if proposal.get("should_happen") is False:
             if not force:
+                self.storage.set_setting(f"unexpected_at:{character_id}", curr.timestamp())
                 self.storage.set_setting(day_key, date)
                 return {"triggered": False, "reason": "今日暂无特别突发状况"}
             proposal = {}
@@ -2050,6 +2355,7 @@ class CityLifeEngine:
             poi_id=target.poi_id, summary=f"中途突发事件（{reason}）：改去{target.name}{activity}",
             dedup_key=f"unexpected_{date}_{target.poi_id}",
         )
+        self.storage.set_setting(f"unexpected_at:{cid}", max(curr.timestamp(),parse_iso_dt(event.end_at,self.tz_name).timestamp()))
         self.storage.set_setting(f"unexpected_event_day:{cid}", date)
         self.comfy.invalidate_after(cid, date, curr.isoformat())
         self.run_pre_meetup_checks(now=curr)
@@ -2108,7 +2414,7 @@ class CityLifeEngine:
     ) -> dict[str, Any]:
         """统一小窗和聊天使用的状态；缺数据时仍提供稳定的四块结构。"""
         curr = parse_iso_dt(now.isoformat(), self.tz_name) if now else now_in_tz(self.tz_name)
-        self.settle_plan(character_id, curr)
+        self.settle_plan(character_id, curr, simulate=False)
         with self._mutation_thread_lock:
             self.refresh_block_statuses(character_id, curr)
             plan, active, next_block = self.get_current_block(character_id, now=curr)
@@ -2229,6 +2535,9 @@ class CityLifeEngine:
                     _with_image(b, tomorrow_str, tomorrow_images)
                     for b in list(tomorrow_dict.get("blocks") or [])
                 ]
+            from .day_ideas import annotate
+            annotate(self,character_id,curr,[(plan,today_blocks),(tomorrow_plan,(tomorrow_dict or {}).get("blocks",[]))])
+            v230 = self._v230_runtime_bundle(character_id, curr, plan, active, weather, mutate=False)
             return {
                 "owner_status": self.get_owner_status_at(curr),
                 "daily_life": self._daily_life_snapshot(character_id, curr),
@@ -2251,17 +2560,240 @@ class CityLifeEngine:
                 "tomorrow_date": tomorrow_str,
                 "tomorrow_plan": tomorrow_dict,
                 "tomorrow_meetup": "；".join(dict.fromkeys(tomorrow_notes)),
+                "transit": v230["transit"],
+                "trpg": v230["trpg"],
+                "shops": v230["shops"],
+                "ootd": v230.get("ootd"),
+                "wardrobe": v230.get("wardrobe"),
+                "calendar": calendar_for(today_str),
+                "journal": self.storage.get_setting(f"journal:{character_id}:{today_str}"),
                 "memories": memories,
                 "companions": companions,
                 "meetup_summary": "；".join(dict.fromkeys(notes)) or "今天各自慢慢逛，暂时没有新的同城约定。",
             }
+
+    def _v230_runtime_bundle(
+        self, character_id: str, curr: datetime, plan, active, weather, *, mutate: bool = False,
+    ) -> dict[str, Any]:
+        """Compute v2.3.0 in-transit state, hidden TRPG checks (one-shot per block/trip), and promoted shops."""
+        try:
+            from .shop_registry import list_character_shops, record_shop_visit
+            from .transit import compute_transit_state, roll_transit_incident
+            from .trpg_check import (
+                TRPGCheckEngine, default_traits_for, get_settlement, load_character_progress,
+                public_trpg_summary, record_settlement, save_character_progress,
+            )
+
+            city_map = self.city_map_for_date(curr.strftime("%Y-%m-%d"))
+            modes = self.character_modes(character_id)
+            profile = self.storage.load_profile(character_id)
+            persona_text = str(getattr(profile, "persona_summary", "") or getattr(profile, "display_name", "") or "")
+            active_traits = default_traits_for(character_id, persona_text)
+
+            transit_obj = compute_transit_state(plan.blocks, city_map, modes, curr) if plan and plan.blocks else None
+            transit_dict = transit_obj.to_dict() if transit_obj else None
+
+            if not mutate:
+                with self.storage._connect(immediate=False) as conn:
+                    prog = load_character_progress(conn, character_id)
+                    if transit_obj and transit_dict is not None:
+                        tkey = f"transit:{transit_obj.incident_id}"
+                        already, cached_payload = get_settlement(conn, character_id, tkey)
+                        if already and isinstance(cached_payload, dict) and cached_payload.get("trip_id"):
+                            transit_dict["incident"] = cached_payload
+                    shops = list_character_shops(conn, character_id)
+                    trpg_view = public_trpg_summary(character_id, prog, active_traits)
+                ootd = None
+                wardrobe_view = None
+                try:
+                    from .wardrobe import ACCESSORY_CATALOG, OUTFIT_CATALOG, list_wardrobe
+                    day_str = curr.strftime("%Y-%m-%d")
+                    with self.storage._connect(immediate=False) as rconn:
+                        w = list_wardrobe(rconn, character_id, day_str)
+                    ootd = w.get("ootd") or None
+                    wardrobe_view = {
+                        **w,
+                        "outfit_catalog": OUTFIT_CATALOG,
+                        "accessory_catalog": ACCESSORY_CATALOG,
+                    }
+                except Exception:
+                    ootd = None
+                    wardrobe_view = None
+                return {"transit": transit_dict, "trpg": trpg_view, "shops": shops, "ootd": ootd, "wardrobe": wardrobe_view}
+
+            weather_rain = bool(
+                weather and (
+                    getattr(weather, "severity", "") == "rain"
+                    or any(w in str(getattr(weather, "condition", "")) for w in ("雨", "雷暴"))
+                )
+            )
+            online_peers: list[str] = []
+            try:
+                for peer in (p.to_dict() for p in self.storage.list_profiles()):
+                    pid = str(peer.get("character_id") or "")
+                    if pid and pid != character_id:
+                        online_peers.append(str(peer.get("display_name") or pid))
+            except Exception:
+                online_peers = []
+
+            ootd = None
+            try:
+                ootd = self.get_character_ootd(character_id, curr, active=active, weather=weather, mutate=True)
+            except Exception:
+                ootd = None
+            rain_shield_bonus = -12 if (isinstance(ootd, dict) and ootd.get("rain_shield")) else 0
+            pending_emotion_events: list[tuple[str, str, str, list[dict[str, str]], str]] = []
+            with self._mutation_thread_lock:
+                with self.storage._connect(immediate=True) as conn:
+                    self.storage._ensure_wallet(conn, character_id, curr.isoformat())
+                    wrow = conn.execute("SELECT balance FROM wallets WHERE character_id=?", (character_id,)).fetchone()
+                    bal = float(wrow[0]) if wrow else 100.0
+                    prog = load_character_progress(conn, character_id)
+                    trpg_eng = TRPGCheckEngine(progress={character_id: prog})
+                    dirty = False
+
+                    # 1. Persistent one-shot road incident if currently in_transit
+                    if transit_obj and transit_dict is not None:
+                        tkey = f"transit:{transit_obj.incident_id}"
+                        already, cached_payload = get_settlement(conn, character_id, tkey)
+                        if already:
+                            if isinstance(cached_payload, dict) and cached_payload.get("trip_id"):
+                                transit_dict["incident"] = cached_payload
+                        else:
+                            inc = roll_transit_incident(
+                                character_id,
+                                transit_obj,
+                                lambda cid, dom: trpg_eng.check(
+                                    cid, dom, persona_text=persona_text, balance=bal,
+                                    raw_penalty=14.0, today=curr.date(), traits=active_traits,
+                                ),
+                                weather_rain=weather_rain,
+                                online_peers=online_peers or None,
+                            )
+                            record_settlement(conn, character_id, tkey, inc or {})
+                            dirty = True
+                            if inc:
+                                transit_dict["incident"] = inc
+                                road_key = f"road:{character_id}:{curr.date().isoformat()}"
+                                row = conn.execute("SELECT value FROM meta WHERE key=?", (road_key,)).fetchone()
+                                notes = json.loads(row[0]) if row else []
+                                notes.append(inc.get("causal_text", ""))
+                                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)", (road_key,json.dumps(notes[-5:])))
+                                if inc["cost_delta"] > 0:
+                                    self.storage._post_wallet_entry(
+                                        conn, character_id, -inc["cost_delta"], "trpg_transit",
+                                        f"v230:{tkey}", curr.isoformat(), inc["causal_text"][:120],
+                                    )
+                                    bal = max(0.0, bal - inc["cost_delta"])
+                                if inc.get("outcome", {}).get("tier") in {"crit_success", "crit_failure"}:
+                                    pending_emotion_events.append((
+                                        character_id, "trpg_transit", inc["tier"],
+                                        inc["outcome"].get("emotion_deltas") or (
+                                            [{"axis": "valence", "dir": "down", "tier": "mid"}]
+                                            if inc["tier"] == "crit_failure"
+                                            else [{"axis": "valence", "dir": "up", "tier": "mid"}]
+                                        ),
+                                        inc["causal_text"][:160],
+                                    ))
+
+                    # 2. Persistent one-shot block TRPG check + shop visit promotion (only when arrived at non-home POI)
+                    if active and not transit_obj:
+                        home_ids = {"home", str(getattr(city_map, "home_poi_id", "") or "")}
+                        poi_obj = next((p for p in city_map.pois if p.poi_id == active.poi_id), None)
+                        is_home = (
+                            not active.poi_id
+                            or str(active.poi_id) in home_ids
+                            or (poi_obj is not None and getattr(poi_obj, "category", "") == "home")
+                        )
+                        if not is_home:
+                            plan_day = str(getattr(plan, "date", "") or str(getattr(active, "start_at", ""))[:10] or curr.strftime("%Y-%m-%d"))
+                            bkey = f"block:{plan_day}:{active.block_id}"
+                            already, _ = get_settlement(conn, character_id, bkey)
+                            if not already:
+                                domain = (
+                                    "work" if getattr(active, "job_id", "") or getattr(active, "block_kind", "") in {"work", "job"}
+                                    else "rain" if weather_rain and not getattr(active, "is_indoor", True)
+                                    else "food" if any(k in str(active.activity) for k in ("吃", "餐", "奶茶", "咖啡", "甜品", "夜宵"))
+                                    else "explore"
+                                )
+                                outcome = trpg_eng.check(
+                                    character_id, domain, persona_text=persona_text, balance=bal,
+                                    difficulty=(rain_shield_bonus if domain == "rain" else 0),
+                                    raw_penalty=18.0, today=curr.date(), traits=active_traits,
+                                )
+                                record_settlement(conn, character_id, bkey, outcome.to_public_dict())
+                                dirty = True
+                                if outcome.cost_delta > 0:
+                                    self.storage._post_wallet_entry(
+                                        conn, character_id, -outcome.cost_delta, "trpg_event",
+                                        f"v230:{bkey}", curr.isoformat(), outcome.causal_text[:120],
+                                    )
+                                if outcome.tier in {"crit_success", "crit_failure"} and outcome.emotion_deltas:
+                                    pending_emotion_events.append((
+                                        character_id, "trpg_event", outcome.tier,
+                                        outcome.emotion_deltas, outcome.causal_text[:160],
+                                    ))
+                                if poi_obj and getattr(poi_obj, "category", "") != "home":
+                                    record_shop_visit(
+                                        conn, character_id, poi_obj.poi_id, poi_obj.name,
+                                        getattr(poi_obj, "category", "other"),
+                                        float(getattr(poi_obj, "norm_x", 500)),
+                                        float(getattr(poi_obj, "norm_y", 500)),
+                                        getattr(poi_obj, "lat", None), getattr(poi_obj, "lon", None),
+                                        crit_success=(outcome.tier == "crit_success"),
+                                    )
+
+                    if dirty:
+                        save_character_progress(conn, character_id, prog)
+                    shops = list_character_shops(conn, character_id)
+                    trpg_view = public_trpg_summary(character_id, prog, active_traits)
+            for cid, kind, tier, deltas, excerpt in pending_emotion_events:
+                try:
+                    self._push_emotion_life_event(cid, kind, tier, deltas, excerpt=excerpt)
+                except Exception:
+                    pass
+            return {"transit": transit_dict, "trpg": trpg_view, "shops": shops, "ootd": ootd}
+        except Exception as exc:
+            logger.debug("v2.3.0 runtime bundle skipped: %s", exc)
+            return {"transit": None, "trpg": None, "shops": [], "ootd": None}
+
+    def _v230_context_note(self, character_id: str, curr: datetime, plan, active, weather) -> str:
+        bundle = self._v230_runtime_bundle(character_id, curr, plan, active, weather, mutate=False)
+        parts: list[str] = []
+        day = curr.date().isoformat()
+        parts.append(calendar_for(day)["hint"])
+        if curr.hour >= 22:
+            card = self.storage.get_setting(f"journal:{character_id}:{day}") or {}
+            if card.get("lines"):
+                parts.append("睡前手账：" + "；".join(card["lines"])[:160])
+        ootd = bundle.get("ootd")
+        if isinstance(ootd, dict) and ootd.get("outfit_name"):
+            acc = ootd.get("accessories") or []
+            acc_names = [a.get("name") for a in (acc.values() if isinstance(acc,dict) else acc) if isinstance(a, dict) and a.get("name")]
+            acc_txt = f"（搭配{'、'.join(acc_names)}）" if acc_names else ""
+            parts.append(f"今日穿搭：{ootd['outfit_name']}{acc_txt}")
+        tr = bundle.get("transit")
+        if isinstance(tr, dict) and tr.get("in_transit"):
+            line = f"正在路上：{tr['status_text']}"
+            inc = tr.get("incident")
+            if isinstance(inc, dict) and inc.get("causal_text"):
+                line += f"（{inc['causal_text']}）"
+            parts.append(line)
+        trpg = bundle.get("trpg") or {}
+        stories = trpg.get("recent_stories") or []
+        if stories and stories[0].get("date") == curr.strftime("%Y-%m-%d"):
+            parts.append(f"今日小插曲：{stories[0].get('causal_text', '')}")
+        resident_shops = [s["name"] for s in (bundle.get("shops") or []) if s.get("tier") == "resident"][:2]
+        if resident_shops:
+            parts.append(f"常去熟客店：{'、'.join(resident_shops)}")
+        return ("- " + "；".join(parts)) if parts else ""
 
     def build_silent_context_note(
         self, character_id: str, now: datetime | None = None
     ) -> str:
         """Build lightweight non-mandatory subconscious note for on_llm_request injection."""
         curr = self._career_now(now)
-        self.settle_plan(character_id, curr)
+        self.settle_plan(character_id, curr, simulate=False)
         return self._build_silent_context_note(character_id, curr)
 
     def _build_silent_context_note(self, character_id: str, curr: datetime) -> str:
@@ -2281,6 +2813,9 @@ class CityLifeEngine:
         social_hint = self._social_context_note(character_id, curr)
         if social_hint:
             lines.append(social_hint)
+        v230_hint = self._v230_context_note(character_id, curr, plan, active_blk, weather)
+        if v230_hint:
+            lines.append(v230_hint)
         economy = self.storage.get_economy(character_id)
         lines.append(f"- 钱包余额：{economy['wallet']['balance']:.2f} 元，消费可以量力而行")
         panel = self.get_career_panel_state(character_id, curr)
@@ -2296,6 +2831,9 @@ class CityLifeEngine:
             lines.append(f"- 上次周结选择：{decision}")
         lines.append(f"- 梦想「{career['dream_name']}」第 {career['dream_tier']} 级，"
                      f"累计练习 {career['effort']:g} 小时")
+        practice = career.get("last_practice")
+        if practice and practice["at"][:10] == curr.date().isoformat():
+            lines.append("- 今天最近一次练习记录："+practice["text"])
         trip = panel["travel"]["active_trip"]
         if trip:
             mode = "火车" if trip["mode"] == "train" else "飞机"

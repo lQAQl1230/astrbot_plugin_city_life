@@ -342,6 +342,10 @@ def advance(state, ctx):
     events = _eat(state, ctx, daily, budget)
     remaining = budget - sum(event["cost"] for event in events)
     catalog = _catalog(state, ctx)
-    events.extend(_wish(state, ctx, daily, remaining, catalog))
+    if "_funds" in ctx:
+        from . import funds
+        events.extend(funds.advance(state, ctx, daily, remaining, catalog))
+    else:
+        events.extend(_wish(state, ctx, daily, remaining, catalog))
     events.extend(_use(state, ctx, daily))
     return events

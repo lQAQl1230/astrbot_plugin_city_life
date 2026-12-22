@@ -13,11 +13,8 @@ try:
     from astrbot.api import logger
 except ImportError:
     class _NullLogger:
-        def debug(self, *args, **kwargs): pass
-        def info(self, *args, **kwargs): pass
-        def warning(self, *args, **kwargs): pass
-        def error(self, *args, **kwargs): pass
-        def exception(self, *args, **kwargs): pass
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
     logger = _NullLogger()
 
 from . import daily_life
@@ -540,6 +537,7 @@ def finish(engine, cid: str, event: dict, now: datetime) -> None:
     reserve_key = _operation(item["id"], cid, "reserve")
     finish_key = _operation(item["id"], cid, "finish")
     push = False
+    ritual = ""
     text = _text(item, cid)
     try:
         with engine.storage._connect(immediate=True) as conn:
@@ -611,6 +609,12 @@ def finish(engine, cid: str, event: dict, now: datetime) -> None:
                     conn, engine, cid, item, now,
                     local, cost, text, happened,
                 )
+                if item["kind"] in ("visit", "game", "meal_aa", "meal_treat"):
+                    from .autonomous_lifestyle import habit
+                    label = {"game":"游戏夜", "visit":"小屋串门"}.get(item["kind"],"一起吃饭")
+                    if habit(conn,cid,peer,label,item["day"]):
+                        friend = item["b_name"] if cid == item["a"] else item["a_name"]
+                        ritual = f"和{friend}的共同习惯：{label}"
                 push = True
             _save(conn, cid, local)
     except Exception:
@@ -620,9 +624,10 @@ def finish(engine, cid: str, event: dict, now: datetime) -> None:
         try:
             engine._push_emotion_life_event(
                 cid,
-                "social",
-                "伙伴社交",
-                [{"axis": "valence", "dir": "up", "tier": "low"}],
+                "home_ritual" if ritual else "social",
+                ritual or "伙伴社交",
+                memory_note=ritual,
+                deltas=[{"axis": "valence", "dir": "up", "tier": "low"}],
                 excerpt=text[:160],
             )
         except Exception:

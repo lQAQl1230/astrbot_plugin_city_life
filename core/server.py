@@ -18,17 +18,15 @@ from urllib.parse import parse_qs, urlparse, unquote
 
 from .comfy_bridge import safe_media_path
 from .engine import CityLifeEngine
+from .plan_jobs import PlanJobs
 from .models import CityMap, now_in_tz
 
 try:
     from astrbot.api import logger
 except ImportError:
     class _NullLogger:
-        def debug(self, *args, **kwargs): pass
-        def info(self, *args, **kwargs): pass
-        def warning(self, *args, **kwargs): pass
-        def error(self, *args, **kwargs): pass
-        def exception(self, *args, **kwargs): pass
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
     logger = _NullLogger()
 
 
@@ -39,6 +37,7 @@ class CityLifeHTTPServer:
         self, engine: CityLifeEngine, host: str = "127.0.0.1", port: int = 8765,
         *, career_llm_fn=None, fetcher=None, vision_fn=None,
     ) -> None:
+        self.jobs = PlanJobs()
         self.engine = engine
         self.server_id = uuid4().hex
         self.requested_port = port
@@ -282,6 +281,12 @@ class CityLifeHTTPServer:
                     qs = parse_qs(parsed.query, encoding="utf-8", errors="strict")
                     if parsed.path in {"/", "/panel"} or parsed.path.startswith("/panel/"):
                         self._panel(parsed.path)
+                    elif parsed.path == "/plan/status":
+                        job = server.jobs.get((qs.get("id") or [""])[0])
+                        if job is None:
+                            self._send_json(404, {"error": "任务已过期，请刷新查看已保存的剧本"})
+                        else:
+                            self._send_json(200, job)
                     elif parsed.path == "/settings":
                         self._send_json(200, {"ok": True, "settings": engine.get_panel_settings()})
                     elif parsed.path == "/owner_schedule":
@@ -443,6 +448,71 @@ class CityLifeHTTPServer:
                         )
                         payload = {"ok": True, "trip": trip, **engine.get_career_panel_state(cid)}
                         self._send_json(200, payload)
+                    elif parsed.path == "/v240/place/sync-to-map":
+                        place_id = str(data.get("place_id") or "").strip()
+                        if place_id:
+                            place = server.places.get_place(place_id)
+                        elif isinstance(data.get("place"), dict):
+                            place = dict(data["place"])
+                        else:
+                            raise ValueError("请提供有效的 place_id 或 place 对象")
+                        poi = engine.sync_realworld_place_to_map(place)
+                        self._send_json(200, {"ok": True, "poi": poi})
+                    elif parsed.path == "/v240/home/furniture":
+                        from .home_lifestyle import FURNITURE_CATALOG, list_home_furniture, place_furniture, toggle_furniture
+                        action = str(data.get("action") or "place").strip()
+                        if action not in {"place", "toggle"}:
+                            raise ValueError("不支持的家具操作 action")
+                        zone_id = str(data.get("zone_id") or "living_room").strip()
+                        item_id = str(data.get("item_id") or "").strip()
+                        if not item_id:
+                            raise ValueError("缺少家具 item_id")
+                        owner_id = str(data.get("owner_id") or "").strip()
+                        raw_placed = data.get("placed", True)
+                        if isinstance(raw_placed, str):
+                            placed_val = raw_placed.strip().lower() in {"1", "true", "yes"}
+                        else:
+                            placed_val = bool(raw_placed)
+                        member_ids = [c["character_id"] for c in engine.list_characters()]
+                        with engine.storage._connect(immediate=True) as conn:
+                            if action == "toggle":
+                                toggle_furniture(conn, zone_id, item_id, placed_val)
+                            else:
+                                place_furniture(conn, item_id, zone_id, owner_id=owner_id, acquired_by=str(data.get("acquired_by") or "owner"))
+                            flat_furn = list_home_furniture(conn, member_ids)
+                            grouped_furn = {}
+                            for row in flat_furn:
+                                grouped_furn.setdefault(str(row.get("zone_id") or "living_room"), []).append(row)
+                        self._send_json(200, {"ok": True, "furniture": {"zones": grouped_furn, "items": flat_furn, "catalog": FURNITURE_CATALOG}})
+                    elif parsed.path == "/v240/wardrobe/ootd":
+                        from .wardrobe import list_wardrobe, set_manual_ootd
+                        cid = str(data.get("character_id") or "").strip()
+                        outfit_id = str(data.get("outfit_id") or "").strip()
+                        if not cid or not outfit_id:
+                            raise ValueError("缺少 character_id 或 outfit_id")
+                        day_str = str(data.get("date") or engine._career_now(None).strftime("%Y-%m-%d"))
+                        accessories = data.get("accessories")
+                        with engine.storage._connect(immediate=True) as conn:
+                            ootd = set_manual_ootd(conn, cid, day_str, outfit_id, accessories=accessories)
+                            wardrobe = list_wardrobe(conn, cid, day_str)
+                        try:
+                            engine.comfy.invalidate_after(cid, day_str, f"{day_str}T00:00:00")
+                        except Exception:
+                            pass
+                        self._send_json(200, {"ok": True, "ootd": ootd, "wardrobe": wardrobe})
+                    elif parsed.path == "/v240/wardrobe/acquire":
+                        from .wardrobe import acquire_wardrobe_item, list_wardrobe
+                        cid = str(data.get("character_id") or "").strip()
+                        item_id = str(data.get("item_id") or "").strip()
+                        item_kind = str(data.get("item_kind") or "outfit").strip()
+                        if not cid or not item_id or item_kind not in {"outfit", "accessory"}:
+                            raise ValueError("缺少有效 character_id、item_id 或 item_kind")
+                        day_str = str(data.get("date") or engine._career_now(None).strftime("%Y-%m-%d"))
+                        custom_data = data.get("custom_data") if isinstance(data.get("custom_data"), dict) else None
+                        with engine.storage._connect(immediate=True) as conn:
+                            item = acquire_wardrobe_item(conn, cid, item_id, item_kind=item_kind, custom_data=custom_data)
+                            wardrobe = list_wardrobe(conn, cid, day_str)
+                        self._send_json(200, {"ok": True, "item": item, "wardrobe": wardrobe})
                     elif parsed.path == "/settings":
                         settings = engine.update_panel_settings(data.get("patch", data))
                         self._send_json(200, {"ok": True, "settings": settings})
@@ -513,22 +583,40 @@ class CityLifeHTTPServer:
                             cid, str(start) if start else None
                         )
                         self._send_json(200, {"ok": True, "summary": summary})
-                    elif parsed.path == "/plan/generate":
+                    elif parsed.path in {"/plan/generate", "/plan/start"}:
                         ids = data.get("character_ids", [data.get("character_id", "hajimi")])
                         if not isinstance(ids, list) or not ids or not all(isinstance(cid, str) and cid.strip() for cid in ids):
                             raise ValueError("请提供角色 ID 列表")
                         with_images = data.get("with_images")
                         if with_images is not None:
                             with_images = bool(with_images)
-                        result = self._run(
-                            engine.plan_for_date(
-                                ids,
-                                target_date=data.get("date"),
-                                llm_fn=career_llm_fn,
-                                prepare_images=with_images,
+                        ids = list(dict.fromkeys(ids))
+                        date = data.get("date") or now_in_tz(engine.tz_name).date().isoformat()
+                        review = bool(data.get("review_only"))
+                        retry = bool(data.get("retry")) or review
+                        if retry and len(ids) != 1:
+                            raise ValueError("请指定一位伙伴重试")
+
+                        async def generate(report):
+                            result = await engine.plan_for_date(
+                                ids, target_date=date, llm_fn=career_llm_fn,
+                                prepare_images=with_images, progress=report,
+                                run_autonomy=False if retry else None, review_only=review,
                             )
-                        )
-                        self._send_json(200, {"ok": True, **result})
+                            return result
+
+                        if parsed.path == "/plan/start":
+                            async def summary(report):
+                                result = await generate(report)
+                                return {"date": date, "saved": list(result["plans"]),
+                                        "preserved_until": result.get("preserved_until",{}),
+                                        "issues": result["issues"], "requested": ids,
+                                        "images": result["rendered_images"],
+                                        "image_failed": bool(result.get("image_error"))}
+                            self._send_json(202, server.jobs.start(loop, summary))
+                        else:
+                            result = self._run(generate(lambda cid, stage: None))
+                            self._send_json(200, {"ok": True, **result})
                     elif parsed.path == "/plan/unexpected_event":
                         result = self._run(engine.trigger_unexpected_event(
                             str(data["character_id"]), llm_fn=career_llm_fn,

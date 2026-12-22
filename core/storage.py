@@ -794,7 +794,7 @@ class CityLifeStorage:
             ((trip.trip_id, member) for member in trip.participants),
         )
 
-    def book_travel_trip(self, trip: TravelTrip, *, allow_negative: bool = False) -> None:
+    def book_travel_trip(self, trip: TravelTrip, *, allow_negative: bool = False, autonomous: bool = False) -> None:
         """同一事务核验所有参与者并扣除往返车费。"""
         stamp = trip.departure_at
         departure = datetime.fromisoformat(stamp)
@@ -819,6 +819,8 @@ class CityLifeStorage:
                 ).fetchone()[0]
                 if not allow_negative and balance < fare:
                     raise ValueError(f"{member} 的钱包余额不足以支付往返车费")
+                from .funds import settle_trip
+                settle_trip(conn, member, trip, balance, fare, autonomous)
                 self._post_wallet_entry(
                     conn, member, -fare, "travel_fare", f"travel:{trip.trip_id}:{member}", stamp,
                 )

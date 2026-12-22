@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 import hashlib
+import json
+import re
+import unicodedata
 from typing import Any
 
 from .models import (
@@ -13,6 +16,15 @@ from .models import (
     now_in_tz,
 )
 from .storage import CityLifeStorage
+
+
+def _canonical_relation_summary(text: str) -> str:
+    normalized = unicodedata.normalize("NFKC", text)
+    compact = "".join(
+        char for char in normalized
+        if unicodedata.category(char)[0] not in "PSZ" and char not in "\t\n\v\f\r\ufeff"
+    )
+    return re.sub(r"偶遇(?:了)?(?:同城的)?", "偶遇", compact)
 
 
 class MemoryManager:
@@ -158,6 +170,8 @@ class MemoryManager:
                 f"事件类型 '{event_type}' 不在五类长期记忆白名单内，已拦截（仅记打卡与当日快照）",
             )
         cat = category if is_unexpected_event or category in MEMORY_CATEGORIES else "location"
+        if cat == "relation":
+            return self._record_relation(character_id, event_type, summary.strip(), poi_id, dedup_key.strip())
         normalized_summary = " ".join(summary.split()).casefold()
         fp = self.build_fingerprint(
             character_id, cat, event_type, poi_id,
@@ -177,6 +191,115 @@ class MemoryManager:
         if not inserted:
             return False, "相似记忆指纹已存在，自动去重跳过"
         return True, fp
+
+    def _record_relation(
+        self, character_id: str, event_type: str, summary: str, poi_id: str, dedup_key: str,
+    ) -> tuple[bool, str]:
+        now_iso = now_in_tz(self.tz_name).isoformat()
+        day = now_iso[:10]
+        canonical = _canonical_relation_summary(summary)
+        explicit_fp = (
+            self.build_fingerprint(character_id, "relation", event_type, poi_id, dedup_key)
+            if dedup_key else ""
+        )
+        with self.storage._connect(immediate=True) as conn:
+            # 首条记录贡献一次；辅助表只记折叠到原记录的额外投递。
+            conn.execute(
+                """
+                CREATE TABLE IF NOT EXISTS relation_memory_counts (
+                    character_id TEXT NOT NULL,
+                    delivery_key TEXT NOT NULL,
+                    memory_id INTEGER NOT NULL REFERENCES long_term_memories(id) ON DELETE CASCADE,
+                    occurrences INTEGER NOT NULL,
+                    PRIMARY KEY (character_id, delivery_key)
+                )
+                """
+            )
+            if explicit_fp and conn.execute(
+                """
+                SELECT 1 FROM long_term_memories WHERE character_id = ? AND fingerprint = ?
+                UNION ALL
+                SELECT 1 FROM relation_memory_counts WHERE character_id = ? AND delivery_key = ?
+                LIMIT 1
+                """,
+                (character_id, explicit_fp, character_id, explicit_fp),
+            ).fetchone() is not None:
+                return False, "相似记忆指纹已存在，自动去重跳过"
+
+            candidates = conn.execute(
+                """
+                SELECT id, fingerprint, summary FROM long_term_memories
+                WHERE character_id = ? AND category = 'relation' AND poi_id = ?
+                  AND event_type = ? AND substr(created_at, 1, 10) = ?
+                ORDER BY id DESC
+                """,
+                (character_id, poi_id, event_type, day),
+            )
+            anchor = next((row for row in candidates if _canonical_relation_summary(row["summary"]) == canonical), None)
+            candidates.close()
+            if anchor is not None:
+                conn.execute(
+                    """
+                    INSERT INTO relation_memory_counts (character_id, delivery_key, memory_id, occurrences)
+                    VALUES (?, ?, ?, 1)
+                    ON CONFLICT (character_id, delivery_key)
+                    DO UPDATE SET occurrences = occurrences + 1
+                    """,
+                    (character_id, explicit_fp or f"anonymous:{anchor['id']}", anchor["id"]),
+                )
+                return True, explicit_fp or anchor["fingerprint"]
+
+            # 与旧指纹及显式投递键分开，允许无键事件在不同日期各自成组。
+            identity = json.dumps([character_id, day, event_type, poi_id, canonical], ensure_ascii=False)
+            fingerprint = explicit_fp or "relation-day:" + hashlib.sha256(identity.encode("utf-8")).hexdigest()
+            conn.execute(
+                """
+                INSERT INTO long_term_memories
+                (character_id, category, event_type, poi_id, fingerprint, summary, created_at)
+                VALUES (?, 'relation', ?, ?, ?, ?, ?)
+                """,
+                (character_id, event_type, poi_id, fingerprint, summary, now_iso),
+            )
+        return True, fingerprint
+
+    @staticmethod
+    def _retrieve_relations(conn: Any, character_id: str, limit: int) -> list[dict[str, Any]]:
+        if limit == 0:
+            return []
+        # 在同一个读快照内检查辅助表并读取计数，兼容尚未写入新记录的旧库。
+        if not conn.in_transaction:
+            conn.execute("BEGIN")
+        counts = {}
+        if conn.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'relation_memory_counts'"
+        ).fetchone() is not None:
+            counts = {
+                row[0]: row[1]
+                for row in conn.execute(
+                    """
+                    SELECT memory_id, SUM(occurrences) FROM relation_memory_counts
+                    WHERE character_id = ? GROUP BY memory_id
+                    """,
+                    (character_id,),
+                )
+            }
+        groups: dict[tuple[str, str, str, str], dict[str, Any]] = {}
+        for row in conn.execute(
+            """
+            SELECT id, category, event_type, poi_id, summary, created_at
+            FROM long_term_memories
+            WHERE character_id = ? AND category = 'relation'
+            ORDER BY id DESC
+            """,
+            (character_id,),
+        ):
+            key = (row["created_at"][:10], row["event_type"], row["poi_id"], _canonical_relation_summary(row["summary"]))
+            occurrences = 1 + counts.get(row["id"], 0)
+            if key in groups:
+                groups[key]["occurrences"] += occurrences
+            elif limit < 0 or len(groups) < limit:
+                groups[key] = dict(row, occurrences=occurrences)
+        return list(groups.values())
 
     def retrieve_memories(
         self,
@@ -213,7 +336,8 @@ class MemoryManager:
                 ).fetchall()
             results["location"] = [dict(r) for r in loc_rows]
 
-            for cat in ("relation", "mood", "experience"):
+            results["relation"] = self._retrieve_relations(conn, character_id, limit_per_category)
+            for cat in ("mood", "experience"):
                 rows = conn.execute(
                     """
                     SELECT id, category, event_type, poi_id, summary, created_at

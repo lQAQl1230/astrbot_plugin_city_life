@@ -409,14 +409,33 @@ class PlanBlock:
     block_kind: str = "leisure"
     job_id: str = ""
     trip_id: str = ""
+    free_time: dict[str,str] | None = None
+    owner_hint: str = ""
+
+    def __post_init__(self):
+        # A repaired or replaced activity cannot inherit a previous free interval.
+        self._free_origin = (self.start_at, self.end_at, self.poi_id, self.base_activity())
+
+    def base_activity(self):
+        return self.activity.removesuffix(" · " + self.owner_hint) if self.owner_hint else self.activity
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        from .free_time import bounds
+        row = asdict(self)
+        if not self.owner_hint:
+            row.pop("owner_hint",None)
+        if self.free_time is None:
+            row.pop("free_time", None)
+        elif bounds(self) is None:
+            row["free_time"] = None
+        return row
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> PlanBlock:
         return cls(
             block_id=str(data["block_id"]),
+            owner_hint=str(data.get("owner_hint") or ""),
+            free_time=(data.get("free_time") or {}) if "free_time" in data else None,
             start_at=str(data["start_at"]),
             end_at=str(data["end_at"]),
             poi_id=str(data["poi_id"]),

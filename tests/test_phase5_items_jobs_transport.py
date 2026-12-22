@@ -60,6 +60,9 @@ class Phase5Tests(unittest.TestCase):
     def buy(self, cid, name):
         self.db.transact(cid, 2000, "test", "fund-" + cid)
         self.db.set_setting("daily_life:" + cid, {"choices": {"wish": {"name": name}}})
+        # A funded wish now also requires an explicit decision by the pet.
+        from core.funds import decision
+        decision(self.engine,cid,self.now,{"action":"none","savings":{"goods":name,"buy":"goods","travel":"景德镇"}})
         events = self.engine.run_daily_life_tick(cid, self.now)
         self.assertTrue(any(e["kind"] == "purchase" for e in events))
         self.engine.run_daily_life_tick(cid, self.now)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import random
 from bisect import bisect_left
@@ -199,28 +200,41 @@ def overlay_commitments(plan: DailyPlan, blocks: list[PlanBlock], tz_name: str) 
 
 
 def generate_daily_shops(city_map: CityMap, target_date: str) -> list[DailyShop]:
-    """按城市和日期稳定生成小店，供当天所有角色共享。"""
+    """按城市和日期稳定生成接地气的烟火小店，供当天所有角色共享。"""
+    from .shop_registry import generate_realistic_shop_name
+
     anchors = [p for p in city_map.pois if p.category in {"mall", "food_street", "campus"}]
     if not anchors:
         return []
     rng = random.Random(f"daily-shops:{city_map.city_name}:{target_date}")
     styles = [
-        ("cafe", ["慢屿手冲", "晴窗咖啡", "转角咖啡工坊", "半日咖啡"], "hand drip coffee bar, warm window light"),
-        ("tea", ["果汽茶铺", "春日鲜果茶", "小巷茶饮", "青柠茶间"], "fresh fruit tea shop, colorful drinks"),
-        ("bookstore", ["拾页旧书屋", "街巷书房", "纸间小屋", "午后旧书铺"], "cozy secondhand bookstore, wooden shelves"),
-        ("dessert", ["云朵甜品屋", "糖霜手作", "小满甜点", "烘焙日记"], "small handmade dessert shop, pastries"),
+        ("cafe", "hand drip coffee bar, warm window light"),
+        ("tea", "fresh fruit tea shop, colorful drinks"),
+        ("bookstore", "cozy secondhand bookstore, wooden shelves"),
+        ("dessert", "small handmade dessert shop, pastries"),
+        ("snack", "local street snack stall, warm steam, lively alley"),
     ]
     rng.shuffle(styles)
     shops = []
-    for index, (category, names, scene) in enumerate(styles[:rng.randint(3, 4)], 1):
+    used_names: set[str] = set()
+    for index, (category, scene) in enumerate(styles[:rng.randint(3, 4)], 1):
         anchor = rng.choice(anchors)
+        name = generate_realistic_shop_name(
+            city_map.city_name, category, f"daily-shop:{city_map.city_name}:{target_date}:{index}"
+        )
+        if name in used_names:
+            name = generate_realistic_shop_name(
+                city_map.city_name, category, f"daily-shop-alt:{city_map.city_name}:{target_date}:{index}"
+            )
+        used_names.add(name)
+        stable_slug = hashlib.sha256(f"{city_map.city_name}|{category}|{name}".encode("utf-8")).hexdigest()[:10]
         shops.append(DailyShop(
-            shop_id=f"daily_shop_{target_date.replace('-', '')}_{index}",
-            date=target_date, name=rng.choice(names), category=category,
+            shop_id=f"daily_shop_{stable_slug}",
+            date=target_date, name=name, category=category,
             anchor_poi_id=anchor.poi_id,
             norm_x=round(max(0, min(1000, anchor.norm_x + rng.uniform(-12, 12))), 2),
             norm_y=round(max(0, min(1000, anchor.norm_y + rng.uniform(-12, 12))), 2),
-            scene_anchor_en=scene, note=f"今日限定，位于{anchor.name}附近",
+            scene_anchor_en=scene, note=f"今日街角小店，位于{anchor.name}附近",
         ))
     return shops
 
@@ -638,9 +652,13 @@ async def generate_daily_plan(
             "metro 和 bus_stop 是室外或半开放交通接驳点，可安排等车、中转或路过。\n"
             f"相关长期记忆引子（可自然呼应，不强行）：{json.dumps(memories, ensure_ascii=False)}\n"
             + (f"上一轮驳回修改意见（务必采纳）：{feedback}\n" if feedback else "")
+            + "每段必填 free_time。没有可自由支配的时间就填 null。根据性格和当天节奏，若有余裕，可留一两段自主时间，不要硬凑。"
+            "仅在普通休闲活动内标一段 07:00 至 23:00 的当地时间，至少 5 分钟，建议 15 到 40 分钟。"
+            "工作、通勤、旅行、约见、吃饭、洗漱、睡眠、就医、训练和重要事件一律填 null。"
+            "不要挤掉已安排的活动。例如 20:00 到 21:00 先听歌 40 分钟再放空，只标最后 20 分钟。\n"
             + "请严格输出 JSON：\n"
             '{"blocks": [{"start_hhmm": "09:15", "end_hhmm": "10:15", "poi_id": "已有或新增地点标识", '
-            '"activity": "自然口语化的当下动作（50~70分钟一段）", "mood": "两字心情", "is_highlight": false}]}'
+            '"activity": "自然口语化的当下动作（50~70分钟一段）", "mood": "两字心情", "is_highlight": false, "free_time": {"start":"09:55","end":"10:15"}}]}'
             '\n日程也可用 poi_name 指定地点。需要新场景时可添加 new_pois 数组（最多两个），'
             '填写 name、category、norm_x、norm_y（120 至 880）、is_indoor，可选 poi_id、open_hours、scene_anchor_en、note。'
         )
@@ -676,6 +694,7 @@ async def generate_daily_plan(
                         activity=str(item.get("activity", f"在{poi.name}待着")),
                         mood=str(item.get("mood", "平静")),
                         is_highlight=bool(item.get("is_highlight", False)),
+                        free_time=item.get("free_time") or {},
                         scene_hint_en=poi.scene_anchor_en,
                     )
                 )
@@ -715,7 +734,17 @@ async def generate_daily_plan(
         review_feedback=feedback,
         generated_at=now_in_tz(tz_name).isoformat(),
     )
-    return validate_and_repair_plan(plan, profile, city_map, tz_name=tz_name)
+    plan, warnings = validate_and_repair_plan(plan, profile, city_map, tz_name=tz_name)
+    from .free_time import bounds, overlaps
+    for b in plan.blocks:
+        if b.free_time:
+            span = bounds(b, tz_name)
+            if (not span or span[0].hour < profile.wake_hour
+                    or (span[1].hour * 60 + span[1].minute) > profile.sleep_hour * 60
+                    or overlaps(plan, b, span, tz_name)):
+                b.free_time = {}
+                warnings.append(f"{b.block_id} 自主时间与原安排不符，已忽略标记")
+    return plan, warnings
 
 
 def schedule_joint_meetup(
@@ -838,6 +867,7 @@ async def review_and_maybe_rewrite_plan(
     visit_history: list[dict[str, Any]] | None = None,
     mood_context: dict[str, Any] | None = None,
     career_summary: str = "",
+    strict_review: bool = False,
 ) -> tuple[DailyPlan, bool, str]:
     """Let the AI character inspect its script draft; reject/rewrite at most max_reject_rounds."""
     allowed, reason = check_reject_allowed(plan, max_rounds=max_reject_rounds)
@@ -849,18 +879,23 @@ async def review_and_maybe_rewrite_plan(
         plan.locked = True
         return plan, False, "剧本核对通过并已锁定"
 
-    summary_lines = [
-        f"{b.start_at[11:16]}-{b.end_at[11:16]} @ {b.poi_name}：{b.activity}" for b in plan.blocks
-    ]
+    from .free_time import bounds
+    summary_lines = []
+    for b in plan.blocks:
+        span = bounds(b,tz_name)
+        label = f"（自主时间 {span[0]:%H:%M}–{span[1]:%H:%M}）" if span else ""
+        summary_lines.append(f"{b.start_at[11:16]}-{b.end_at[11:16]} @ {b.poi_name}：{b.activity}{label}")
     prompt = (
         f"你是【{profile.display_name}】（人设：{profile.persona_summary}）。\n"
         f"这是为你排好的 {plan.date} 剧本草稿（当前第 {plan.reject_round + 1} 轮审阅，最多可驳回 {max_reject_rounds} 次）：\n"
         + "\n".join(summary_lines)
-        + "\n如果不符合你的作息或看着离谱，可驳回并给出具体修改意见；觉得合理就通过。"
+        + "\n如果自主时间挤占正事、不符合你的作息或看着离谱，可驳回并给出具体修改意见；觉得合理就通过。"
         '严格输出 JSON：{"approve": true或false, "feedback": "修改意见或通过感想"}'
     )
     raw = await llm_fn(prompt)
     parsed = extract_json_block(raw)
+    if strict_review and (not isinstance(parsed, dict) or not isinstance(parsed.get("approve"), bool)):
+        raise ValueError("缺少审阅决定")
     approve = bool(parsed.get("approve", True))
     feedback = str(parsed.get("feedback", "")).strip()
 
@@ -1135,6 +1170,7 @@ def apply_life_constraints(
     weather_severity: str = "clear",
     owner_status_at: Callable | None = None,
     now: datetime | None = None,
+    protected: set[str] | None = None,
 ) -> DailyPlan:
     """所有排期入口共享预算和真实交通校验，无法远行就留在当前片区。"""
     from .transport import plan_trip, distance_km
@@ -1143,9 +1179,17 @@ def apply_life_constraints(
     balance = wallet_balance
     fixed_starts = sorted(
         parse_iso_dt(block.start_at) for block in plan.blocks
-        if block.block_kind in COMMITMENT_BLOCK_KINDS and block.status != "cancelled"
+        if (block.block_kind in COMMITMENT_BLOCK_KINDS or (protected and block.block_id in protected))
+        and block.status != "cancelled"
     )
-    for block in sorted(plan.blocks, key=lambda b: b.start_at):
+    for block in sorted(plan.blocks, key=lambda b: parse_iso_dt(b.start_at)):
+        if protected and block.block_id in protected:
+            if block.status != "cancelled":
+                previous = city_map.get_poi(block.poi_id)
+                previous_end = parse_iso_dt(block.end_at)
+                if now and parse_iso_dt(block.start_at)>now:
+                    balance -= block.travel_cost + block.activity_cost
+            continue
         if block.block_kind in COMMITMENT_BLOCK_KINDS:
             block.activity_cost = block.travel_cost = 0.0
             if block.status != "cancelled":
@@ -1212,6 +1256,9 @@ def apply_life_constraints(
             status = owner_status_at(start)
             hint = status["interaction_hint"]
             if hint and hint not in block.activity:
+                if block.free_time:
+                    block.activity = block.base_activity()
+                    block.owner_hint = hint
                 block.activity += " · " + hint
         previous, previous_end = target, parse_iso_dt(block.end_at)
     return plan

@@ -2,6 +2,13 @@
 
 from __future__ import annotations
 
+try:
+    from astrbot.api import logger as _plugin_logger
+except ImportError:
+    class _NullLogger:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+    _plugin_logger = _NullLogger()
 import platform
 import subprocess
 from collections.abc import Awaitable, Callable
@@ -9,16 +16,7 @@ from typing import Any
 
 from .storage import CityLifeStorage
 
-try:
-    from astrbot.api import logger
-except ImportError:
-    class _NullLogger:
-        def debug(self, *args, **kwargs): pass
-        def info(self, *args, **kwargs): pass
-        def warning(self, *args, **kwargs): pass
-        def error(self, *args, **kwargs): pass
-        def exception(self, *args, **kwargs): pass
-    logger = _NullLogger()
+logger = _plugin_logger
 
 AlertCallback = Callable[[str, str], Awaitable[None]]
 

@@ -28,8 +28,8 @@ from .core import local_peers, social
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "AI伙伴真实城市动态生活插件（合租小屋·高德4图层地图·主人观测·自有交通·情绪心智联动）",
-    "2.2.0",
+    "AI伙伴真实城市动态生活插件（v4.0.0 虚拟电脑 + 明日灵感 + 视频体验与情绪记忆 + 真实世界联动 + 功能化小屋家具 + 丰富衣柜与ComfyUI服饰同步 + 跑团判定）",
+    "4.0.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -53,6 +53,8 @@ class CityLifePlugin(Star):
             self._main_loop = asyncio.get_running_loop()
         except RuntimeError:
             self._main_loop = None
+        from .core.model_routes import Routes
+        self.routes = Routes(self.context,self._cfg,self._main_loop)
         self._setup_runtime()
 
     def _cfg(self, key: str, default: Any) -> Any:
@@ -88,6 +90,12 @@ class CityLifePlugin(Star):
                 enable_desktop_toast=bool(self._cfg("enable_desktop_toast", True)),
                 emotion_engine_url=str(self._cfg("emotion_engine_url", "http://127.0.0.1:8766")),
             )
+            self.engine.cloud_models=self.routes
+            self.engine.leisure_ai_ids = {x.strip() for x in str(self._cfg("leisure_ai_ids", "") or "").split(",") if x.strip()}
+            self.engine.video_ask=self.routes.reviewer()
+            self.engine.video_owner=str(self._cfg("video_review_character_id","") or "").strip()
+            self.engine.video_pid=self.routes.identity("video_review") if self.engine.video_ask else ""
+            self.engine.starpost_directory = str(self._cfg("starpost_directory", "") or "").strip()
             self.engine.daily_enabled = bool(self._cfg("enable_daily_life", True))
             self.engine.health_enabled = bool(self._cfg("enable_health", False))
             self.engine.social_enabled = bool(self._cfg("enable_social", False))
@@ -185,9 +193,37 @@ class CityLifePlugin(Star):
                     )
             self.gateway = EngineGateway(engine=self.engine)
 
+        self._watch_worker = None
         self._bg_task = asyncio.create_task(self._scheduler_loop())
+        def enabled():
+            return all(self._cfg(k, default) is True for k,default in (
+                ("watch_model_enabled",False),("local_trio",False),("enable_social",False),
+                ("enable_daily_life",True),("enable_ai_autonomy",True)))
+        if enabled():
+            try:
+                from .core.watch_models import Board,worker
+                cid=str(self._cfg("character_id","hajimi")).strip()
+                path=local_peers._board_file(local_peers.board_path(self._cfg("social_board_path","")))
+                board=Board(path.with_suffix(".watch.sqlite3"))
+                if self.engine is not None:
+                    self.engine.watch_board=board
+                async def speak(prompt):
+                    return await self.routes.ask('watch_chat',prompt,tokens=240)
+                self._watch_worker=asyncio.create_task(worker(board,cid,speak,enabled))
+            except Exception:
+                logger.warning("本机模型接话未就绪，沿用本地对话")
 
     async def terminate(self) -> None:
+        push=getattr(self,"_film_push",None)
+        if push:
+            push.cancel()
+            await asyncio.gather(push, return_exceptions=True)
+        watch=getattr(self,"_watch_worker",None)
+        if watch:
+            watch.cancel()
+            await asyncio.gather(watch,return_exceptions=True)
+        if self.engine is not None:
+            self.engine.reader.shutdown()
         if self._bg_task and not self._bg_task.done():
             self._bg_task.cancel()
             try:
@@ -213,20 +249,10 @@ class CityLifePlugin(Star):
             logger.warning("Failed sending QQ alert: %s", exc)
 
     def _pick_provider_id(self) -> str | None:
-        prov = self.context.get_using_provider()
-        if prov is not None:
-            return prov.meta().id
-        all_provs = self.context.get_all_providers()
-        if all_provs:
-            return all_provs[0].meta().id
-        return None
+        return self.routes.identity("city_script") or None
 
     async def _call_text_llm(self, prompt: str) -> str:
-        pid = self._pick_provider_id()
-        if not pid:
-            raise RuntimeError("AstrBot 尚未配置可用的文本大模型 Provider")
-        resp = await self.context.llm_generate(chat_provider_id=pid, prompt=prompt)
-        return (resp.completion_text or "").strip()
+        return await self.routes.ask("city_script",prompt,tokens=8192)
 
     async def _panel_llm_fn(self, prompt: str) -> str:
         """Run the panel request on AstrBot's event loop."""
@@ -238,13 +264,7 @@ class CityLifePlugin(Star):
         return await asyncio.to_thread(future.result, 45)
 
     async def _call_vision_llm(self, prompt: str, image_paths: list[str]) -> str:
-        pid = self._pick_provider_id()
-        if not pid:
-            raise RuntimeError("AstrBot 尚未配置可用的支持看图的大模型 Provider")
-        resp = await self.context.llm_generate(
-            chat_provider_id=pid, prompt=prompt, image_urls=image_paths
-        )
-        return (resp.completion_text or "").strip()
+        return await self.routes.map(prompt,image_paths)
 
     async def _scheduler_loop(self) -> None:
         """Background ticker for weather calibration, 15-min meetup recheck, and tea-house posts."""
@@ -408,6 +428,7 @@ class CityLifePlugin(Star):
         for char_id in chars:
             try:
                 if engine.storage.get_setting(f"unexpected_event_day:{char_id}") == today:
+                    await asyncio.to_thread(engine.extra_encounter, char_id, now_dt)
                     continue
                 key = f"unexpected_target_hour:{char_id}:{today}"
                 hour = engine.storage.get_setting(key)
@@ -599,19 +620,21 @@ class CityLifePlugin(Star):
                     logger.error("CityLife 关怀结算失败 (%s): %s", cid, exc)
             state = await self.gateway.get_state(cid)
             note = str(state.get("context_note") or "").strip()
+            try:
+                if event.is_private_chat() and event.is_admin():
+                    from .core.video_feedback import chat_hint
+                    hint = await asyncio.to_thread(chat_hint, self.gateway, cid,
+                        event.get_message_str(), now_in_tz(self.tz_name).timestamp())
+                    if hint and hint not in note:
+                        note = (note + "\n" + hint).strip()
+            except Exception:
+                logger.debug("数字生活回忆不可用，跳过本轮")
             if note:
-                try:
-                    from astrbot.core.agent.message import TextPart
-                    part = TextPart(text=note)
-                    if hasattr(part, "make_as_temp"):
-                        part = part.make_as_temp()
-                except ImportError:
-                    part = {"type": "text", "text": note, "_no_save": True}
-                parts = getattr(req, "extra_user_content_parts", None)
-                if isinstance(parts, list):
-                    parts.append(part)
-                else:
-                    req.extra_user_content_parts = [part]
+                from astrbot.core.agent.message import TextPart
+                part = TextPart(text=note)
+                mark = getattr(part, "mark_as_temp", None) or getattr(part, "make_as_temp", None)
+                if mark and hasattr(req, "extra_user_content_parts"):
+                    req.extra_user_content_parts.append(mark())
         except Exception as exc:
             logger.debug("CityLife context injection skipped: %s", exc)
 
@@ -865,6 +888,72 @@ class CityLifePlugin(Star):
     @filter.permission_type(PermissionType.ADMIN)
     def citylife(self) -> None:
         """City Life 管理指令组。"""
+
+    async def _share_one_film(self, cid, target, start):
+        from .core import film_channels as channels
+        import time
+        for _ in range(120):
+            await asyncio.sleep(30)
+            if str(self._cfg("character_id",""))!=cid or time.time()-start>3600:
+                return
+            try:
+                online,journal,rows,_=await asyncio.to_thread(channels.snapshot,self.gateway,cid)
+            except Exception:
+                return
+            if not online or not journal:
+                return
+            text=channels.recommendation(rows,start)
+            if text:
+                try:
+                    await self.context.send_message(target,MessageChain().message(text))
+                except Exception:
+                    logger.warning("城市观影分享未送达，已停止")
+                return
+
+    @citylife.command("bili")
+    async def cmd_bili(self, event: AstrMessageEvent, mode: str = "帮助"):
+        """管理员私聊内使用本角色的观影入口。"""
+        if not event.is_private_chat() or not event.is_admin():
+            return
+        from .core import film_channels as channels
+        import time
+        cid=str(self._cfg("character_id",""))
+        target=event.unified_msg_origin
+        if not cid or not target:
+            return
+        worker=getattr(self,"_film_push",None)
+        if mode=="停止分享":
+            if worker:
+                worker.cancel()
+            yield event.plain_result("本实例已停止观影分享。")
+            return
+        if mode not in ("登录","关注","热评","分享一次"):
+            yield event.plain_result("/citylife bili 登录 查本角色已有登录状态，关注 查最新五条，热评 查最近实播。分享一次 仅向本私聊推送未来一小时内新收录的高分或收藏独看视频，最多一次。停止分享 可撤回授权。")
+            return
+        now=time.time()
+        if now-getattr(self,"_film_query_at",0)<8:
+            yield event.plain_result("请稍后再试。")
+            return
+        self._film_query_at=now
+        try:
+            online,journal,rows,rec=await asyncio.to_thread(channels.snapshot,self.gateway,cid)
+            if not online:
+                text="请先开启数字生活和联网。"
+            elif mode=="分享一次":
+                if not journal:
+                    text="请先开启观影手记。"
+                elif worker and not worker.done():
+                    text="已有分享任务，请先停止。"
+                else:
+                    self._film_push=asyncio.create_task(self._share_one_film(cid,target,now))
+                    text="已开启一小时内单次分享，仅向本私聊发送新收录的高分或收藏独看视频链接。"
+            else:
+                last=rec.get("key") if rec.get("last") and not rec.get("error") and 0<=now-rec.get("at",0)<86400 else ""
+                text=await asyncio.to_thread(channels.private_read,cid,mode,last)
+        except Exception:
+            text="当前来源不可用，请稍后重试。"
+        yield event.plain_result(text)
+
 
     @citylife.command("status")
     async def cmd_status(self, event: AstrMessageEvent):
