@@ -411,6 +411,7 @@ class PlanBlock:
     trip_id: str = ""
     free_time: dict[str,str] | None = None
     owner_hint: str = ""
+    remote_work: bool = False
 
     def __post_init__(self):
         # A repaired or replaced activity cannot inherit a previous free interval.
@@ -422,6 +423,8 @@ class PlanBlock:
     def to_dict(self) -> dict[str, Any]:
         from .free_time import bounds
         row = asdict(self)
+        if not self.remote_work:
+            row.pop("remote_work",None)
         if not self.owner_hint:
             row.pop("owner_hint",None)
         if self.free_time is None:
@@ -434,6 +437,7 @@ class PlanBlock:
     def from_dict(cls, data: dict[str, Any]) -> PlanBlock:
         return cls(
             block_id=str(data["block_id"]),
+            remote_work=data.get("remote_work") is True,
             owner_hint=str(data.get("owner_hint") or ""),
             free_time=(data.get("free_time") or {}) if "free_time" in data else None,
             start_at=str(data["start_at"]),

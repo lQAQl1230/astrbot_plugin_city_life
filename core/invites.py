@@ -123,7 +123,7 @@ def join(engine,cid,state,other,peer,block,now,stamp,card):
     return True
 
 
-def update(engine,db,cid,state,action,arg,now,stamp,block,fresh):
+def update(engine,db,cid,state,action,arg,now,stamp,block,fresh,group=None):
     card=active(state,stamp)
     if action!="read" and not card:
         state.pop("invite",None)
@@ -150,9 +150,9 @@ def update(engine,db,cid,state,action,arg,now,stamp,block,fresh):
         return
     if action=="cinema_leave":
         return
-    if fresh and not card and state.get("cinema"):
+    if fresh and not card and state.get("cinema") and (not group or group["kind"]=="group_movie"):
         from .cinema import proposal
-        offered=proposal(engine,db,cid,state,now,block)
+        offered=proposal(engine,db,cid,state,now,block,group["members"]) if group else proposal(engine,db,cid,state,now,block)
         if offered:
             state["invite"]=offered
             return
@@ -160,6 +160,8 @@ def update(engine,db,cid,state,action,arg,now,stamp,block,fresh):
             action=="invite_send" and card["status"] not in ("pending","accepted","screening")))):
         from .party import respond
         return respond(engine,db,cid,state,card,action,arg,stamp)
+    if group and group["kind"]=="group_movie":
+        return
     if fresh and not card and online(engine,cid,stamp) and mode(state)=="auto" and state.get("pc",{}).get("enabled",True):
         games=[g for g in pc_games.LIBRARY if willing(engine,cid,state,g)]
         day=now.date().isoformat()
@@ -171,9 +173,11 @@ def update(engine,db,cid,state,action,arg,now,stamp,block,fresh):
             from .digital import window
             for profile in engine.storage.list_profiles():
                 target=profile.character_id
-                if cid==target or not online(engine,target,stamp):
+                if (group and target not in group["members"]) or cid==target or not online(engine,target,stamp):
                     continue
                 candidate=load(db,target)
+                if group and (candidate.get("video_queue") or candidate.get("pc",{}).get("queue")):
+                    continue
                 if (mode(candidate)!="auto" or active(candidate,stamp) or occupied(candidate,stamp)
                         or not candidate.get("pc",{}).get("enabled",True)):
                     continue

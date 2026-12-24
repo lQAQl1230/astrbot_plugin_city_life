@@ -612,6 +612,7 @@ async def generate_daily_plan(
     visit_history: list[dict[str, Any]] | None = None,
     mood_context: dict[str, Any] | None = None,
     career_summary: str = "",
+    festival_hint: str = "",
     allow_dynamic_pois: bool = False,
 ) -> tuple[DailyPlan, list[str]]:
     """Generate a single-character schedule anchored on POI map, weather, and retrieved memories."""
@@ -646,6 +647,7 @@ async def generate_daily_plan(
             f"角色作息：{profile.wake_hour}:00 起床 ~ {profile.sleep_hour}:00 休息，性格：{profile.persona_summary}\n"
             f"当天天气：{weather.summary_text()}（恶劣/下雨天少排室外）\n"
             + mood_line
+            + (festival_hint + "\n" if festival_hint else "")
             + (f"职业与梦想近况：{career_summary}\n" if career_summary else "")
             + f"可用地点 JSON：{json.dumps(poi_summary, ensure_ascii=False)}\n"
             "天气和营业时间允许时，优先自然融入标记为「用户创建或编辑」的地点。\n"
@@ -867,6 +869,7 @@ async def review_and_maybe_rewrite_plan(
     visit_history: list[dict[str, Any]] | None = None,
     mood_context: dict[str, Any] | None = None,
     career_summary: str = "",
+    festival_hint: str = "",
     strict_review: bool = False,
 ) -> tuple[DailyPlan, bool, str]:
     """Let the AI character inspect its script draft; reject/rewrite at most max_reject_rounds."""
@@ -888,6 +891,7 @@ async def review_and_maybe_rewrite_plan(
     prompt = (
         f"你是【{profile.display_name}】（人设：{profile.persona_summary}）。\n"
         f"这是为你排好的 {plan.date} 剧本草稿（当前第 {plan.reject_round + 1} 轮审阅，最多可驳回 {max_reject_rounds} 次）：\n"
+        + (festival_hint + "\n" if festival_hint else "")
         + "\n".join(summary_lines)
         + "\n如果自主时间挤占正事、不符合你的作息或看着离谱，可驳回并给出具体修改意见；觉得合理就通过。"
         '严格输出 JSON：{"approve": true或false, "feedback": "修改意见或通过感想"}'
@@ -917,7 +921,7 @@ async def review_and_maybe_rewrite_plan(
         tz_name=tz_name,
         visit_history=visit_history,
         mood_context=mood_context,
-        career_summary=career_summary,
+        career_summary=career_summary, festival_hint=festival_hint,
     )
     if next_round >= max_reject_rounds:
         new_plan.locked = True

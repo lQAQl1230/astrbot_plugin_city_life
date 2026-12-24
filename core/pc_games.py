@@ -5,6 +5,7 @@ import random
 import re
 from urllib.parse import urlencode
 
+from .pc_clock import checkpoint
 from . import day_ideas, video_feedback, pc_portable
 
 def outcome(seed, skill):
@@ -104,7 +105,7 @@ def select(pc, text, seed):
     def affinity(k):
         save=pc.get("saves",{}).get(k,{})
         taste=sum(word in text for word in LIBRARY[k][3])
-        return (1+min(taste,3)*3+int(pc.get("favorite")==k)*9
+        return (1+2*int(k=="garden" and bool(pc.get("garden")))+min(taste,3)*3+int(pc.get("favorite")==k)*9
                 +int(bool(save.get("progress")))*6+min(save.get("wins",0),3)
                 +max(-.75,min(3,save.get("taste",0))))
     return rng.choices(list(LIBRARY),weights=[affinity(k) for k in LIBRARY])[0]
@@ -138,7 +139,7 @@ def begin(engine,cid,state,task,now,*,chosen=False):
     if not queued:
         if refuses(text):
             return
-        if not (interested or resume or pc.get("favorite","auto")!="auto"):
+        if not (interested or (pc.get("garden",{}).get("day",day)<day and not (pc.get("day")==day and pc.get("starts"))) or resume or pc.get("favorite","auto")!="auto"):
             sample = trial(engine,cid,state,day)
             if not sample:
                 return
@@ -170,14 +171,10 @@ def advance(state,task,stamp):
     pc=state["pc"]
     k=task["game"]
     save=pc["saves"][k]
-    elapsed=stamp-task["checkpoint"]
-    if elapsed<=0:
+    elapsed=checkpoint(state,task,stamp,cap=210)
+    if not elapsed:
         return
-    if elapsed>420:
-        state["task"]=None
-        return
-    task["checkpoint"]=stamp
-    save["progress"]+=min(210,elapsed)
+    save["progress"]+=elapsed
     if save["progress"]<DURATION:
         return
     won,score=outcome(save.pop("seed"),save["rounds"])

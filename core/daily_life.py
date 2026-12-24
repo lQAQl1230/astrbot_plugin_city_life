@@ -374,13 +374,22 @@ def hint(engine, cid: str, now: datetime) -> str:
     """聊天和计划仅引用已发生的生活事实。"""
     if not getattr(engine, "daily_enabled", True):
         return ""
-    data = snapshot(engine, cid, now)
+    return format_hint(snapshot(engine, cid, now))
+
+
+def format_hint(data: dict) -> str:
+    if not data:
+        return ""
     parts = [f"饱腹度{data['fullness']:g}/100，今天已吃{data['meals_today']}餐"]
     if data["health_enabled"] and data["health"]["sick"]:
         parts.append(f"身体不适：{data['health']['label']}，宜休息")
     facts = [str(e["text"]) for e in data["events"][-3:] if e.get("text")]
     travel = data["budget"]["rows"][0]
-    if travel["name"] and travel["saved"] > 0:
+    priority = data["budget"].get("priority")
+    if priority and priority["next_label"]:
+        parts.append(f"跨日心愿（仅供空闲安排，不代表已完成或约定）：{priority['name']}，"
+                     f"{priority['reason']}，{priority['review']}再考虑：{priority['next_label']}。不改工作和已有约定")
+    if travel["name"] and travel["saved"] > 0 and not (priority and priority["key"] == "travel"):
         parts.append(f"旅行心愿（尚未订票）：{travel['name']}，往返已留{travel['saved']:g}/{travel['price']:g}元")
     if facts:
         parts.append("最近生活事实：" + "；".join(facts))

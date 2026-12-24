@@ -37,6 +37,7 @@ class CityLifeHTTPServer:
         self, engine: CityLifeEngine, host: str = "127.0.0.1", port: int = 8765,
         *, career_llm_fn=None, fetcher=None, vision_fn=None,
     ) -> None:
+        self.bili_stop=threading.Event()
         self.jobs = PlanJobs()
         self.engine = engine
         self.server_id = uuid4().hex
@@ -85,8 +86,9 @@ class CityLifeHTTPServer:
         loop = self._loop
         career_llm_fn = self.career_llm_fn
 
-        def _economy_payload(cid: str) -> dict[str, Any]:
-            raw = engine.storage.get_economy(cid)
+        def _economy_payload(cid: str, limit=None, before=None) -> dict[str, Any]:
+            raw = (engine.storage.get_economy(cid) if limit is None else
+                   engine.storage.wallet_snapshot(cid, limit=limit, before=before))
             wallet = raw["wallet"]
             economy = {
                 "balance": float(wallet["balance"]),
@@ -96,6 +98,7 @@ class CityLifeHTTPServer:
                         "amount": float(entry["amount"]),
                         "note": entry.get("note") or entry.get("kind") or "收支",
                         "at": entry.get("created_at", ""),
+                        "income_source": entry.get("income_source", ""),
                     }
                     for entry in raw["ledger_entries"]
                 ],
@@ -111,7 +114,10 @@ class CityLifeHTTPServer:
                     for g in raw["gifts"]
                 ],
             }
-            career_state = engine.get_career_panel_state(cid)
+            if limit is not None:
+                economy.update(next_before=raw["next_before"], latest_id=raw["latest_id"])
+                return {"ok": True, "economy": economy}
+            career_state = engine.get_career_panel_state(cid, wallet=wallet)
             return {
                 "ok": True,
                 **raw,
@@ -278,7 +284,8 @@ class CityLifeHTTPServer:
                     return
                 parsed = urlparse(self.path)
                 try:
-                    qs = parse_qs(parsed.query, encoding="utf-8", errors="strict")
+                    qs = parse_qs(parsed.query, encoding="utf-8", errors="strict",
+                                  keep_blank_values=parsed.path == "/economy")
                     if parsed.path in {"/", "/panel"} or parsed.path.startswith("/panel/"):
                         self._panel(parsed.path)
                     elif parsed.path == "/plan/status":
@@ -290,10 +297,12 @@ class CityLifeHTTPServer:
                     elif parsed.path == "/settings":
                         self._send_json(200, {"ok": True, "settings": engine.get_panel_settings()})
                     elif parsed.path == "/owner_schedule":
+                        from .city_calendar import festival_panel
                         self._send_json(200, {
                             "ok": True,
                             "today_date": now_in_tz(engine.tz_name).strftime("%Y-%m-%d"),
                             "owner_schedule": engine.get_owner_schedule().to_dict(),
+                            "festivals": festival_panel(engine.storage),
                         })
                     elif parsed.path == "/career":
                         cid = (qs.get("character_id") or ["hajimi"])[0]
@@ -303,8 +312,14 @@ class CityLifeHTTPServer:
                         destination = engine.resolve_destination(query)
                         self._send_json(200, {"ok": True, "destination": destination})
                     elif parsed.path == "/economy":
-                        cid = (qs.get("character_id") or ["hajimi"])[0]
-                        self._send_json(200, _economy_payload(cid))
+                        cid = (qs.get("character_id") or ["hajimi"])[0] or "hajimi"
+                        if any(len(qs.get(k, [])) > 1 for k in ("limit","before","character_id")):
+                            raise ValueError("钱包参数不可重复")
+                        limit = int(qs["limit"][0]) if "limit" in qs else None
+                        before = int(qs["before"][0]) if "before" in qs else None
+                        if (limit is not None and not 1 <= limit <= 100) or (before is not None and limit is None):
+                            raise ValueError("分页需指定 1 到 100 条")
+                        self._send_json(200, _economy_payload(cid,limit,before))
                     elif parsed.path == "/transports":
                         self._send_json(200, _transports_payload((qs.get("character_id") or ["hajimi"])[0]))
                     elif parsed.path == "/healthz":
@@ -341,6 +356,15 @@ class CityLifeHTTPServer:
                     self.send_error(405)
 
             def do_POST(self) -> None:  # noqa: N802
+                if self.path=="/api/v2/post-friends":
+                    from .post_friends import handle
+                    return handle(self,server)
+                if self.path=="/api/v2/bili-mode":
+                    from .bili_mode import handle
+                    return handle(self,server)
+                if self.path=="/api/v2/real-qq":
+                    from .qq_inbox import handle
+                    return handle(self,server)
                 if dispatch(self, server):
                     return
                 parsed = urlparse(self.path)
@@ -516,6 +540,12 @@ class CityLifeHTTPServer:
                     elif parsed.path == "/settings":
                         settings = engine.update_panel_settings(data.get("patch", data))
                         self._send_json(200, {"ok": True, "settings": settings})
+                    elif parsed.path == "/festivals":
+                        from .city_calendar import festival_settings, festival_panel
+                        if not isinstance(data,dict) or not {"events","enabled","builtins"} <= data.keys():
+                            raise ValueError("缺少节日设置")
+                        engine.storage.set_setting("festival_calendar", festival_settings(data))
+                        self._send_json(200, {"ok": True, "festivals": festival_panel(engine.storage)})
                     elif parsed.path == "/owner_schedule":
                         schedule = engine.save_owner_schedule(_normalise_schedule_payload(data))
                         self._send_json(200, {
@@ -527,17 +557,17 @@ class CityLifeHTTPServer:
                         cid = str(data.get("character_id", "hajimi"))
                         if data.get("action") == "buy_gift":
                             gift = engine.buy_gift(cid, str(data["poi_id"]), str(data["name"]), str(data.get("note", "")), str(data.get("operation_key", "")))
-                            self._send_json(200, {**_economy_payload(cid), "gift": gift})
+                            self._send_json(200, {**_economy_payload(cid,12 if data.get("compact") is True else None), "gift": gift})
                         else:
                             patch = dict(data)
                             if "daily_allowance" in patch and "allowance_daily" not in patch:
                                 patch["allowance_daily"] = patch["daily_allowance"]
-                            engine.update_economy(cid, patch)
-                            self._send_json(200, _economy_payload(cid))
+                            engine.update_economy(cid, patch, return_history=False)
+                            self._send_json(200, _economy_payload(cid,12 if data.get("compact") is True else None))
                     elif parsed.path == "/gifts/deliver":
                         cid = str(data.get("character_id", "hajimi"))
                         gift = engine.deliver_gift(cid, str(data["gift_id"]))
-                        self._send_json(200, {**_economy_payload(cid), "gift": gift})
+                        self._send_json(200, {**_economy_payload(cid,12 if data.get("compact") is True else None), "gift": gift})
                     elif parsed.path == "/transports":
                         if "transports" in data and "modes" not in data:
                             existing = {m.mode_id: m.to_dict() for m in engine.get_transport_modes()}
@@ -611,6 +641,7 @@ class CityLifeHTTPServer:
                                 return {"date": date, "saved": list(result["plans"]),
                                         "preserved_until": result.get("preserved_until",{}),
                                         "issues": result["issues"], "requested": ids,
+                                        "stamps": {cid:p.get("generated_at","") for cid,p in result["plans"].items()},
                                         "images": result["rendered_images"],
                                         "image_failed": bool(result.get("image_error"))}
                             self._send_json(202, server.jobs.start(loop, summary))
@@ -726,6 +757,7 @@ class CityLifeHTTPServer:
         self._thread.start()
 
     def stop(self) -> None:
+        self.bili_stop.set()
         if self._httpd is not None:
             self._httpd.shutdown()
             self._httpd.server_close()

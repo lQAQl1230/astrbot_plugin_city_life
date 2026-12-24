@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import os
 import sqlite3
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import asdict, replace
 from datetime import datetime
 from math import isfinite
@@ -29,11 +29,14 @@ CREATE TABLE IF NOT EXISTS wallets (
  character_id TEXT PRIMARY KEY, balance REAL NOT NULL DEFAULT 100,
  allowance_daily REAL NOT NULL DEFAULT {DEFAULT_DAILY_ALLOWANCE}, updated_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS daily_shops (date TEXT PRIMARY KEY, shops TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS ledger_entries (
  id INTEGER PRIMARY KEY AUTOINCREMENT, character_id TEXT NOT NULL,
  amount REAL NOT NULL, kind TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
  operation_key TEXT UNIQUE, created_at TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS ix_ledger_cid_id ON ledger_entries(character_id, id);
+CREATE INDEX IF NOT EXISTS ix_ledger_cid_day ON ledger_entries(character_id, julianday(created_at));
 CREATE TABLE IF NOT EXISTS gift_inventory (
  gift_id TEXT PRIMARY KEY, character_id TEXT NOT NULL, name TEXT NOT NULL,
  price REAL NOT NULL, bought_poi_id TEXT NOT NULL, bought_at TEXT NOT NULL,
@@ -349,11 +352,11 @@ class CityLifeStorage:
         return [CharacterProfile.from_dict(json.loads(r["payload_json"])) for r in rows]
 
     # --- Daily plans ---
-    def save_plan(self, plan: DailyPlan) -> None:
+    def save_plan(self, plan: DailyPlan, *, transaction=None) -> None:
         if not plan.generated_at:
             plan.generated_at = self._now()
         payload = json.dumps(plan.to_dict(), ensure_ascii=False)
-        with self._connect(immediate=True) as conn:
+        with (nullcontext(transaction) if transaction is not None else self._connect(immediate=True)) as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO daily_plans (character_id, date, payload_json, updated_at) VALUES (?, ?, ?, ?)",
                 (plan.character_id, plan.date, payload, self._now()),
@@ -489,17 +492,43 @@ class CityLifeStorage:
             row = conn.execute("SELECT value FROM meta WHERE key=?", (key,)).fetchone()
         return json.loads(row[0]) if row else default
 
-    def set_setting(self, key: str, value) -> None:
-        with self._connect(immediate=True) as conn:
+    def set_setting(self, key: str, value, *, transaction=None) -> None:
+        with (nullcontext(transaction) if transaction is not None else self._connect(immediate=True)) as conn:
             conn.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (key, json.dumps(value, ensure_ascii=False)))
 
+    @staticmethod
+    def income_source(entry):
+        """Read-only classification. Keep unrecognized or non-income flows unlabelled."""
+        if entry["amount"] <= 0:
+            return ""
+        if entry["kind"] == "allowance":
+            key = entry.get("operation_key") or ""
+            for prefix, label in (("daily", "每日零花钱"), ("allowance", "主人赠予")):
+                if key.startswith(f"{prefix}:{entry['character_id']}:"):
+                    return label
+            return ""
+        return {"weekly_wage": "工作薪资", "gig_wage": "兼职与副业",
+                "unexpected_event": "意外收入"}.get(entry["kind"], "")
+
+    @staticmethod
+    def peek_wallet(conn, character_id: str) -> dict:
+        """A wallet without transactions has no persisted update timestamp."""
+        row = conn.execute("SELECT * FROM wallets WHERE character_id=?", (character_id,)).fetchone()
+        return dict(row) if row else dict(character_id=character_id, balance=100.0,
+                                          allowance_daily=DEFAULT_DAILY_ALLOWANCE, updated_at="")
+
+    def get_wallet(self, character_id: str) -> dict:
+        from .wallet_read import opened
+        with opened(self, character_id) as (_, wallet):
+            return wallet
+
+    def wallet_snapshot(self, character_id: str, *, limit=0, before=None):
+        from .wallet_read import snapshot
+        return snapshot(self, character_id, limit=limit, before=before)
+
     def get_economy(self, character_id: str) -> dict:
-        with self._connect(immediate=True) as conn:
-            self._ensure_wallet(conn, character_id, self._now())
-            wallet = dict(conn.execute("SELECT * FROM wallets WHERE character_id=?", (character_id,)).fetchone())
-            ledger = [dict(r) for r in conn.execute("SELECT * FROM ledger_entries WHERE character_id=? ORDER BY id DESC", (character_id,))]
-            gifts = [dict(r) for r in conn.execute("SELECT * FROM gift_inventory WHERE character_id=? ORDER BY bought_at", (character_id,))]
-        return {"wallet": wallet, "ledger_entries": ledger, "gifts": gifts}
+        data = self.wallet_snapshot(character_id, limit=None)
+        return {key:data[key] for key in ("wallet", "ledger_entries", "gifts")}
 
     @staticmethod
     def _ensure_wallet(conn: sqlite3.Connection, character_id: str, stamp: str) -> None:
@@ -511,13 +540,13 @@ class CityLifeStorage:
     def transact(
         self, character_id: str, amount: float, kind: str, operation_key: str,
         note: str = "", at: str = "", gift: dict | None = None,
-        allow_negative: bool = False,
+        allow_negative: bool = False, *, transaction=None,
     ) -> bool:
         """余额、流水和礼物在同一事务内提交，重试不重复扣款。"""
         if not isfinite(amount):
             raise ValueError("金额无效")
         stamp = at or self._now()
-        with self._connect(immediate=True) as conn:
+        with (nullcontext(transaction) if transaction is not None else self._connect(immediate=True)) as conn:
             self._ensure_wallet(conn, character_id, stamp)
             if conn.execute("SELECT 1 FROM ledger_entries WHERE operation_key=?", (operation_key,)).fetchone():
                 return True
@@ -582,7 +611,7 @@ class CityLifeStorage:
         from math import isfinite
         if not isfinite(amount) or amount < 0:
             raise ValueError("每日额度无效")
-        self.get_economy(character_id)
+        self.get_wallet(character_id)
         with self._connect(immediate=True) as conn:
             conn.execute("UPDATE wallets SET allowance_daily=?,updated_at=? WHERE character_id=?", (amount, self._now(), character_id))
 
@@ -716,6 +745,8 @@ class CityLifeStorage:
     ) -> bool:
         """提交梦想投入与突破结果，允许投入造成钱包赤字。"""
         stamp = now_dt.isoformat()
+        if type(stake) not in (int, float) or type(roll) not in (int, float):
+            raise ValueError("投入金额与随机数须为数字")
         key = json.dumps(["dream_stake", character_id, operation_key], ensure_ascii=False)
         with self._connect(immediate=True) as conn:
             entry = conn.execute(
@@ -735,6 +766,8 @@ class CityLifeStorage:
                 "突破成功" if success else "突破失败",
             )
             self._save_game_data(conn, "career_states", character_id, updated)
+            from . import growth
+            growth.record_breakthrough(conn, character_id, state, updated, -delta, success, stamp)
         return success
 
     def settle_career_week(

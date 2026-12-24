@@ -12,7 +12,7 @@ def eligible(engine, cid, state, now):
     return (invites.mode(state) != "off" and invites.online(engine,cid,now.timestamp())
             and not busy(engine,cid) and not state.get("video_queue")
             and not state.get("manual_page") and not state.get("pc",{}).get("queue")
-            and (state.get("day") != day or state.get("attempts",0) < film_book.limit(state)))
+            and (state.get("day") != day or film_book.used(state) < film_book.limit(state)))
 
 
 def start(engine, db, cid, state, now, block):
@@ -22,7 +22,7 @@ def start(engine, db, cid, state, now, block):
     if not card or not card.get("screen") or card["status"]!="accepted":
         return
     reader=engine.reader
-    if reader.job or reader.closed or stamp+105 >= card["at"]+invites.DAY:
+    if reader.job or reader.closed:
         return
     host=getattr(engine,"_digital_host",engine)
     group=card.get("members")
@@ -46,11 +46,15 @@ def start(engine, db, cid, state, now, block):
         if invites.occupied(peer,stamp):
             return
         slot,_=window(host,k,now)
-        if not invites.overlap(block,slot,stamp,106):
+        if not slot:
             return
         states[k]=transition(peer,stamp,slot,"tick")
         slots[k]=slot
     if not all(s.get("task") and eligible(host,k,s,now) for k,s in states.items()):
+        return
+    seconds=min(film_book.seconds(s) for s in states.values())
+    if (stamp+seconds+15 >= card["at"]+invites.DAY
+            or not all(invites.overlap(block,slot,stamp,seconds+16) for slot in slots.values())):
         return
     token=uuid4().hex
     day=now.date().isoformat()
@@ -62,7 +66,7 @@ def start(engine, db, cid, state, now, block):
         s["web_used"]=s.get("web_used",min(2,count)) if s.get("day")==day else 0
         s.update(day=day,attempts=count+1,invite=card)
         s.pop("deferred",None)
-        s["task"].update(activity="video",video=card["key"],screen=card["id"],
+        s["task"].update(activity="video",video_seconds=seconds,video=card["key"],screen=card["id"],
             token=token,seats=ids,leader=cid,revision=slots[k]["revision"],session=engine.digital_session)
         if k!=cid:
             invites.save(db,k,s)
@@ -97,7 +101,7 @@ def valid(engine,cid,task,now):
             return False
         slot,_=window(host,k,now)
         if (not slot or slot["key"]!=seat["block_key"] or slot["revision"]!=seat["revision"]
-                or not seat["started_at"]<=stamp<min(seat["ends_at"],seat["started_at"]+105)):
+                or not seat["started_at"]<=stamp<min(seat["ends_at"],seat["started_at"]+film_book.duration(seat)+15)):
             return False
     return True
 
@@ -124,7 +128,7 @@ def settle(engine,db,cid,state,old,now,answer=None,erase=False):
     ranges=[]
     if answer and old["leader"]==cid and not answer.get("error") and valid(engine,cid,old,now):
         ranges=merge(answer.get("ranges") or [])
-        if sum(b-a for a,b in ranges)>min(90.01,stamp-old["started_at"]+1):
+        if sum(b-a for a,b in ranges)>min(film_book.duration(old)+.01,stamp-old["started_at"]+1):
             ranges=[]
     if erase or not invites.active(state,stamp):
         for s in states.values():s.pop("invite",None)

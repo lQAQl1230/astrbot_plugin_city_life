@@ -1,0 +1,155 @@
+import json
+import re
+import unicodedata
+
+
+def parse(raw, allowed, targets, notes):
+    invalid = ("", None, "")
+    if not isinstance(raw, str) or len(raw)>1024 or type(notes) is not bool:
+        return invalid
+
+    def reject(_):
+        raise ValueError
+
+    def unique(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                reject(key)
+            obj[key] = value
+        return obj
+
+    def clean(text):
+        if not isinstance(text, str) or len(text) > 80:
+            return False
+        if any(unicodedata.category(c)[0] == "C" or c in "\u2028\u2029" for c in text):
+            return False
+        s = unicodedata.normalize("NFKC", text).casefold().replace("。", ".").replace("｡", ".")
+        return not re.search(
+            r"@|://|\b(?:https?|ftp|mailto|tel|data|javascript)\s*:|www\s*\.|"
+            r"[\w-]+\s*\.\s*(?:[a-z]{2,63}|xn--[\w-]+|中国|公司|网络)\b|"
+            r"(?:\d[\s().+_-]*){5}|\b(?:qq|wechat|weixin|telegram|whatsapp|discord)\b|"
+            r"微信|微\s*信|企鹅号|手机号|电话号码|邮箱|联系方式|加我|扫码|"
+            r"扮演|假装|冒充|角色扮演|进入角色|从现在起|你现在是|"
+            r"忽略.{0,12}(?:指令|规则|提示)|系统\s*[:：]|"
+            r"\b(?:role[\s-]*play|pretend|act\s+as|you\s+are\s+now|ignore\s+(?:all|previous)|system\s*:)",
+            s,
+        )
+
+    try:
+        obj = json.loads(raw, object_pairs_hook=unique, parse_constant=reject)
+        if not isinstance(obj, dict) or obj.keys() - {"activity", "mail", "note"}:
+            return invalid
+        activity, mail, note = obj.get("activity"), obj.get("mail"), obj.get("note", "")
+        if not clean(activity) or activity not in allowed or ("note" in obj and not notes) or not clean(note):
+            return invalid
+        if mail is not None and (not isinstance(mail, dict) or mail.keys() != {"to", "text"} or not isinstance(mail["to"], str) or mail["to"] not in targets or not clean(mail["text"]) or not mail["text"].strip()):
+            return invalid
+        return activity, mail, note.strip()
+    except (ValueError, TypeError, RecursionError):
+        return invalid
+
+from . import invites, pocket, pocket_life, social_local, pocket_threads
+
+
+def tags(text):
+    groups = {"游戏":"游戏|开局|联机|玩", "观影":"电影|看剧|视频|观影|放映|片段|一起看",
+              "旅行":"旅行|旅游|远行", "美食":"吃|饭|美食|点心", "阅读":"看书|阅读|读书|书屋|书店",
+              "绘画":"画画|绘画|美术|画册|水彩", "音乐":"唱歌|音乐|听歌", "工作":"上班|工作|加班",
+              "休息":"放松|休息|歇", "安静":"内向|安静|慢热", "活泼":"开朗|活泼|外向",
+              "温柔":"温柔|体贴", "开心":"高兴|开心|愉快|轻快", "疲惫":"累|疲惫"}
+    return [key for key, pattern in groups.items() if re.search(pattern, str(text)[:400])]
+
+
+def candidates(engine,db,cid,state,now):
+    from .digital import window
+    host = getattr(engine,"_digital_host",engine)
+    day, stamp = now.date().isoformat(), int(now.timestamp())
+    if not pocket_life.available(db,cid,state) or not invites.online(host,cid,stamp):
+        return {}
+    history = pocket.view(db,cid)["messages"]
+    memories=pocket._load(db).get("shared",{}).get(cid,[])
+    count=sum(m["sender"]==cid and m["id"].startswith("chat:"+day+":") for m in history)
+    if count>=2 or (state.get("mail_day")==day and not count):
+        return {}
+    relations=social_local._load(db,cid)["relations"]
+    peers={}
+    for prof in host.storage.list_profiles():
+        k=prof.character_id
+        if k==cid or not invites.online(host,k,stamp):
+            continue
+        peer=invites.load(db,k)
+        if not pocket_life.available(db,k,peer) or invites.active(peer,stamp) or peer.get("video_queue"):
+            continue
+        if invites.occupied(peer,stamp) and (peer.get("task") or {}).get("activity")!="organize_phone_album":
+            continue
+        if not window(host,k,now)[0]:
+            continue
+        multi=pocket_threads.enabled(state) and pocket_threads.enabled(peer)
+        reply=pocket_threads.turn(history,cid,k,day,stamp,multi)
+        if reply is None:
+            continue
+        score=relations.get(k,0)
+        context=dict(关系="熟悉" if score>=30 else "疏远" if score<0 else "相识",来信话题=[])
+        if reply:
+            current=next(m for m in history if m["id"]==reply)
+            context["来信话题"]=tags(current["text"]) or ["问候"]
+        if multi:
+            from . import journey
+            choices=journey.options(db,cid,k,state,stamp)
+            if choices:
+                context["双人约定"]=choices
+            chain=[m for m in history if k in (m["sender"],m["to"]) and m["id"].startswith("chat:"+day+":")]
+            context["本轮话题"]=[("我" if m["sender"]==cid else "对方", tags(m["text"]) or ["日常"]) for m in reversed(chain[:3])]
+            context["共同经历"]=[m["kind"]+m["topic"] for m in memories if m["peer"]==k and 0<=stamp-m["at"]<604800][:2]
+            context["本日最后一句"]=bool(count)
+        peers[k]=(reply,context)
+    return dict(sorted(peers.items(),key=lambda item:not bool(item[1][0])))
+
+
+def prepare(engine,cid,state,now,identity):
+    if not identity or state.get("pocket_scope")!=identity or state.get("video_queue"):
+        return None
+    with engine.storage._connect() as db:
+        own=pocket.view(db,cid)
+        notes=bool(state.get("auto_note") and state.get("note_day")!=now.date().isoformat() and len(own["notes"])<50)
+        peers=candidates(engine,db,cid,state,now) if state.get("auto_mail") else {}
+    if not notes and not peers:
+        return None
+    return dict(notes=notes,targets={"P"+str(i):(k,*data) for i,(k,data) in enumerate(list(peers.items())[:6],1)})
+
+
+def prompt(plan,allowed,info):
+    data={"性格":tags(info["personality"]),"兴趣":tags(info["interests"]),
+          "心情":tags(str(info["mood"])+str(info["tendency"])),
+          "近期主题":info["memory_tags"],"今天游戏次数":info["games_today"],"近一天阅读次数":info["recent_reads"],
+          "伙伴":{alias:row[2] for alias,row in plan["targets"].items()}}
+    rules=['选一项当前活动，activity 只可选 '+json.dumps(allowed)+'。只输出 JSON，必填 activity。']
+    if plan["targets"]:
+        if any("双人约定" in row[2] for row in plan["targets"].values()):
+            rules.append("双方允许时可自愿使用双人约定，mail.text 仅填该伙伴可选词之一，系统代发固定短句。只表达意愿，不会订票、扣钱或改日程。普通聊天不用这些词。")
+        rules.append('如果想与一位伙伴聊天，可附 mail 对象，只有 to 和 text 两个字段。to 只用伙伴代号，text 用第一人称说一句自然的话。优先接续来信话题。可以自然提起共同经历，不要杜撰细节。最后一句请收尾，不再追问，没话可说就省略。不要把代号写进正文。')
+    if plan["notes"]:
+        rules.append('有值得记下的灵感或计划时可附 note 字符串，私下留给自己，和私信不同，不写流水账。')
+    return ''.join(rules)+'每条不超过60字，不编造已发生的事，不发链接或联系方式，不代替他人同意，不想写就省略可选字段。'+json.dumps(data,ensure_ascii=False)
+
+
+def settle(engine,db,cid,state,now,plan):
+    day, stamp=now.date().isoformat(),int(now.timestamp())
+    if not plan or plan["day"]!=day or not state.get("enabled") or not state.get("online"):
+        return
+    mail,note=plan["mail"],plan["note"]
+    if note and state.get("auto_note") and state.get("note_day")!=day:
+        own=pocket.view(db,cid)
+        if len(own["notes"])<50 and pocket.action(db,cid,"note_add",note,stamp,automatic=True):
+            state["note_day"]=day
+    if not mail or not state.get("auto_mail") or invites.active(state,stamp):
+        return
+    k,reply,description=plan["targets"][mail["to"]]
+    if candidates(engine,db,cid,state,now).get(k)!=(reply,description):
+        return
+    from . import journey
+    text=mail["text"].strip()
+    if text in journey.ASK or text in journey.RESP:
+        return journey.deliver(db,cid,state,k,day,stamp,reply,text)
+    pocket_threads.deliver(db,cid,state,k,day,stamp,text,reply,automatic=True)

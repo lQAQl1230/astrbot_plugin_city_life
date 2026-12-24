@@ -69,7 +69,8 @@ from .planner import (
     schedule_work_shift,
 )
 from .comfy_bridge import ComfyLifeBridge, manifest_image_map
-from .city_calendar import calendar_for
+from .city_calendar import calendar_for, festival_settings, festival_context
+from . import events, growth
 from .storage import CityLifeStorage
 from .tea_house import TeaHouseCoordinator
 from .transport import DEFAULT_MODES, TransportMode, effective_modes_for_assets
@@ -133,6 +134,9 @@ class CityLifeEngine:
         self._emotion_blocks_pending: set[str] = set()
         self._reject_locks: dict[tuple[str, str], asyncio.Lock] = {}
 
+        from .song_engine import SongEngineConfig
+        self.song_engine_config = SongEngineConfig()
+
         self.storage = CityLifeStorage(self.data_dir / "city_life.sqlite", tz_name=tz_name)
         self.memory = MemoryManager(self.storage, tz_name=tz_name)
         self.storage.growth_engine = self
@@ -148,6 +152,17 @@ class CityLifeEngine:
         self.comfy = ComfyLifeBridge(self.data_dir)
         self.comfy.scene_lookup = self.scenes.lookup
         self.comfy.outfit_lookup = self.get_comfy_outfit_for_block
+
+    def configure_song_engine(self, acestep_url="", acestep_model="acestep-v15-turbo",
+                              applio_python="", applio_dir="", voice_models=None):
+        from .song_engine import SongEngineConfig, validate_loopback_url
+        safe_url = validate_loopback_url(acestep_url) if acestep_url else ""
+        self.song_engine_config = SongEngineConfig(
+            acestep_url=safe_url,
+            acestep_model=acestep_model or "acestep-v15-turbo",
+            applio_python=applio_python or "", applio_dir=applio_dir or "",
+            voice_models=voice_models if isinstance(voice_models, dict) else {},
+        )
 
     def _fetch_emotion_mood_hint(self, character_id: str) -> dict[str, Any]:
         """只读拉取情绪中枢心情倾向；离线或停用时安静返回空字典，不影响行程。"""
@@ -170,7 +185,7 @@ class CityLifeEngine:
     def _push_emotion_life_event(
         self, character_id: str, event_type: str, reason: str,
         deltas: list[dict[str, str]], memory_note: str = "",
-        soothing: bool = False, excerpt: str = "",
+        soothing: bool = False, excerpt: str = "", life_tag: str = "",
     ) -> bool:
         """尽力向情绪中枢发送生活事件，服务离线时不影响城市生活。"""
         base = self.emotion_engine_url
@@ -185,6 +200,8 @@ class CityLifeEngine:
             "soothing": bool(soothing),
             "excerpt": str(excerpt)[:160],
         }
+        if life_tag:
+            payload["life_tag"] = str(life_tag)[:32]
         try:
             url = f"{base.rstrip('/')}/actions/life_event?{urlencode({'character_id': character_id})}"
             request = Request(
@@ -195,6 +212,38 @@ class CityLifeEngine:
             )
             with urlopen(request, timeout=1.5) as response:
                 return 200 <= response.status < 300
+        except Exception:
+            return False
+
+    def emit_life_emotion(
+        self, character_id: str, event_type: str, reason: str,
+        deltas: list[dict[str, str]], memory_note: str = "",
+        soothing: bool = False, life_tag: str = "",
+    ) -> bool:
+        """Non-blocking post-commit emotion event routed to target character's emotion engine."""
+        try:
+            view = getattr(self, "_local_peer_views", {}).get(character_id, self)
+            base = getattr(view, "emotion_engine_url", "")
+            if not base or not base.startswith(("http://", "https://")):
+                return False
+            sem = getattr(self, "_emotion_push_sem", None)
+            if sem is None:
+                sem = threading.Semaphore(4)
+                self._emotion_push_sem = sem
+            if not sem.acquire(blocking=False):
+                return False
+
+            def _send():
+                try:
+                    view._push_emotion_life_event(
+                        character_id, event_type, reason, deltas,
+                        memory_note=memory_note, soothing=soothing, life_tag=life_tag,
+                    )
+                finally:
+                    sem.release()
+
+            threading.Thread(target=_send, name="city-emo-push", daemon=True).start()
+            return True
         except Exception:
             return False
 
@@ -241,14 +290,17 @@ class CityLifeEngine:
         return [TransportMode(**m) for m in data] if data is not None else [TransportMode(**m.to_dict()) for m in DEFAULT_MODES]
 
     def character_modes(self, cid, *, unlocked_only=False):
+        names = self._owned_asset_names(cid)
+        return effective_modes_for_assets([] if unlocked_only else self.get_transport_modes(), names)
+
+    def _owned_asset_names(self, cid):
         from .daily_life import _read
         with self.storage._connect() as conn:
             choices = _read(conn, cid).get("choices")
         assets = choices.get("assets") if isinstance(choices, dict) else None
         if not isinstance(assets, list):
             assets = []
-        names = [a["name"] for a in assets if isinstance(a, dict) and isinstance(a.get("name"), str)]
-        return effective_modes_for_assets([] if unlocked_only else self.get_transport_modes(), names)
+        return [a["name"] for a in assets if isinstance(a, dict) and isinstance(a.get("name"), str)]
 
     def save_transport_modes(self, data: dict[str, Any]) -> list[dict[str, Any]]:
         current = {m.mode_id: m for m in self.get_transport_modes()}
@@ -266,7 +318,7 @@ class CityLifeEngine:
         self.storage.set_setting("transport_modes", [m.to_dict() for m in current.values()])
         return [m.to_dict() for m in current.values()]
 
-    def update_economy(self, character_id: str, data: dict[str, Any]) -> dict[str, Any]:
+    def update_economy(self, character_id: str, data: dict[str, Any], *, return_history=True) -> dict[str, Any]:
         if "allowance_daily" in data:
             self.storage.set_allowance(character_id, float(data["allowance_daily"]))
         if "amount" in data:
@@ -274,7 +326,7 @@ class CityLifeEngine:
             if amount <= 0:
                 raise ValueError("零花钱须大于零")
             self.storage.transact(character_id, amount, "allowance", "allowance:" + character_id + ":" + str(data.get("operation_key") or uuid.uuid4()), "老板发的零花钱")
-        return self.storage.get_economy(character_id)
+        return self.storage.get_economy(character_id) if return_history else {}
 
     def buy_gift(self, character_id: str, poi_id: str, name: str, note: str = "", operation_key: str = "") -> dict[str, Any]:
         poi = self.city_map_for_date(now_in_tz(self.tz_name).strftime("%Y-%m-%d")).get_poi(poi_id)
@@ -285,7 +337,7 @@ class CityLifeEngine:
                                    gift={"gift_id": gift_id, "name": name, "poi_id": poi_id})
         if not ok:
             raise ValueError("余额不足，先挑个负担得起的小礼物吧")
-        return next(g for g in self.storage.get_economy(character_id)["gifts"] if g["gift_id"] == gift_id)
+        return next(g for g in self.storage.wallet_snapshot(character_id)["gifts"] if g["gift_id"] == gift_id)
 
     def deliver_gift(self, character_id: str, gift_id: str) -> dict[str, Any]:
         return self.storage.deliver_gift(character_id, gift_id)
@@ -294,14 +346,26 @@ class CityLifeEngine:
         return (parse_iso_dt(now.isoformat(), self.tz_name).astimezone(get_tz(self.tz_name))
                 if now else now_in_tz(self.tz_name))
 
+    def _career_snapshot(self, conn, character_id):
+        data = self.storage._load_game_data(conn, "career_states", character_id)
+        career = CareerState(**data) if data is not None else CareerState.for_character(character_id)
+        return self._default_job(character_id, career)
+
+    @staticmethod
+    def _default_job(character_id, career):
+        job = default_job_for_character(character_id)
+        if (job != "office" and career.job_id == "office" and not career.job_selected
+                and not career.custom_jobs and not (career.last_interview or {}).get("passed")
+                and career.last_weekly_decision != "switch"):
+            return replace(career, job_id=job)
+        return career
+
     def _career(self, character_id: str) -> CareerState:
         with self._mutation_thread_lock:
             career = self.storage.load_career_state(character_id) or CareerState.for_character(character_id)
-            job = default_job_for_character(character_id)
-            if (job != "office" and career.job_id == "office" and not career.job_selected
-                    and not career.custom_jobs and not (career.last_interview or {}).get("passed")
-                    and career.last_weekly_decision != "switch"):
-                career = replace(career, job_id=job)
+            updated = self._default_job(character_id, career)
+            if updated is not career:
+                career = updated
                 self.storage.save_career_state(character_id, career)
             return career
 
@@ -340,23 +404,82 @@ class CityLifeEngine:
             )) if cutoff else 0,
         }
 
-    def get_career_panel_state(self, character_id: str, now: datetime | None = None) -> dict:
+    def _sync_pair_plans(self, members, curr):
+        """Re-read events and cards under one write lock. A failed sync is retryable."""
+        from . import journey
+
+        def relevant(card):
+            return (card.get("status") == "accepted"
+                    and (card.get("fulfillment") or {}).get("outcome") not in ("done", "partial")
+                    and (card["sender"] in members or card["to"] in members))
+
+        def inspect(conn, persist):
+            cards = journey.records(conn)
+            changed = False
+            for card in filter(relevant, cards):
+                before = card.get("fulfillment")
+                trips, meetups = [], []
+                if card.get("city"):
+                    ref = (before or {}).get("ref_id")
+                    if ref:
+                        rows = conn.execute("SELECT data_json FROM travel_trips WHERE trip_id=?", (ref,))
+                    else:
+                        rows = conn.execute(
+                            "SELECT data_json FROM travel_trips WHERE trip_id IN "
+                            "(SELECT trip_id FROM travel_trip_members WHERE character_id IN (?,?))",
+                            (card["sender"], card["to"]))
+                    for row in rows:
+                        trip = self.storage._decode_trip(row[0])
+                        if trip.status in ("traveling", "visiting", "returning"):
+                            trip = trip.advance(curr)
+                        trips.append(self._trip_details(trip, curr))
+                else:
+                    meetups = list(journey.meetup_events(conn, card, curr))
+                proof = journey._evidence(card, trips, meetups, curr.timestamp())
+                if proof and proof != before:
+                    if not persist:
+                        return True
+                    journey.sync(conn, card, trips, meetups, curr.timestamp())
+                    changed = True
+            if changed:
+                journey.save_records(conn, cards)
+            return changed
+
+        try:
+            with self.storage._connect() as conn:
+                if not inspect(conn, False):
+                    return
+            with self.storage._connect(immediate=True) as conn:
+                inspect(conn, True)
+        except Exception:
+            # Booking already committed. Never report a failed purchase or retry the fare.
+            logger.warning("双人约定同步失败，稍后重试", exc_info=True)
+
+    def get_career_panel_state(self, character_id: str, now: datetime | None = None, *, wallet=None) -> dict:
         """汇总钱包、贷款、职业梦想以及当前旅行阶段。"""
         curr = self._career_now(now)
         with self._mutation_thread_lock:
-            wallet = self.storage.get_economy(character_id)["wallet"]
             loan = self.storage.load_bank_loan(character_id) or BankLoan()
-            career = self._career(character_id)
             trips = [
-                trip.advance(curr)
+                trip.advance(curr) if trip.status in ("traveling", "visiting", "returning") else trip
                 for trip in reversed(self.storage.list_travel_trips(character_id))
                 if parse_iso_dt(trip.departure_at, self.tz_name) <= curr
             ]
+        self._sync_pair_plans((character_id,), curr)
         with self.storage._connect() as conn:
             last = conn.execute(
                 "SELECT value FROM meta WHERE key=?", (f"auto_life_last:{character_id}",),
             ).fetchone()
-        active = next((trip for trip in trips if trip.status != "completed"), None)
+            from . import journey
+            history = conn.execute("SELECT value FROM meta WHERE key=?", ("journey:1:"+character_id,)).fetchone()
+            pairs = journey.view(conn, character_id, curr, (), engine=self)
+            if wallet is None:
+                wallet = self.storage.peek_wallet(conn, character_id)
+            career = self._career_snapshot(conn, character_id)
+            growth_view = growth.view(conn, character_id, curr.date())
+            event_view = events.view(conn, character_id, curr.date())
+            receipt = conn.execute("SELECT value FROM meta WHERE key=?", ("practice_last:"+character_id,)).fetchone()
+        active = next((trip for trip in trips if trip.status in ("traveling", "visiting", "returning")), None)
         dream = career.dream_info()
         job = {"job_id": career.job_id, **asdict(career.resolve_job(career.job_id))}
         destinations = {}
@@ -370,6 +493,10 @@ class CityLifeEngine:
         return {
             "wallet": wallet,
             "last_autonomous_action": json.loads(last["value"]) if last else None,
+            "journeys": json.loads(history[0]) if history else [],
+            "pair_plans": pairs,
+            "growth": growth_view,
+            "events": event_view,
             "loan": {
                 **loan.summary(wallet["balance"], curr),
                 "daily_rate": loan.daily_rate, "credit_limit": loan.credit_limit,
@@ -377,7 +504,7 @@ class CityLifeEngine:
             "career": {
                 **asdict(career), "job": job, "job_name": job["name"],
                 "dream_name": dream.name, "dream_weekly_rate": dream.weekly_rate,
-                "last_practice": self.storage.get_setting("practice_last:"+character_id),
+                "last_practice": json.loads(receipt[0]) if receipt else None,
                 "breakthrough_probability": career.breakthrough_probability(),
                 "jobs": {**{key: asdict(item) for key, item in JOB_CATALOG.items()}, **career.custom_jobs},
                 "dream_tracks": {key: asdict(item) for key, item in DREAM_TRACKS.items()},
@@ -397,7 +524,7 @@ class CityLifeEngine:
 
     def execute_life_action(
         self, cid: str, action: str, data: dict[str, Any], *,
-        autonomous: bool = False, now: datetime | None = None,
+        autonomous: bool = False, now: datetime | None = None, quote=None,
     ) -> dict[str, Any]:
         """按需应用 AI 限额，再调用现有生活操作。"""
         curr = self._career_now(now)
@@ -426,7 +553,7 @@ class CityLifeEngine:
             if autonomous:
                 if not self.get_panel_settings()["enable_ai_autonomy"]:
                     raise ValueError("AI 自主行动已关闭")
-                balance = self.storage.get_economy(cid)["wallet"]["balance"]
+                balance = self.storage.get_wallet(cid)["balance"]
                 loan = (self.storage.load_bank_loan(cid) or BankLoan()).summary(balance, curr)
                 if any(trip.advance(curr).status in {"traveling", "returning"}
                        for trip in self.storage.list_travel_trips(cid)):
@@ -470,7 +597,7 @@ class CityLifeEngine:
                 self.set_custom_dream(cid, custom["name"], rate)
             elif action == "practice_dream":
                 hours = data.get("hours", 2)
-                self.practice_dream(cid, bounded(hours, 0.5, 6) if autonomous else float(hours))
+                self.practice_dream(cid, bounded(hours, 0.5, 6) if autonomous else float(hours), now=curr)
             elif action == "attempt_dream":
                 stake = float(data.get("stake", 100))
                 if autonomous:
@@ -497,6 +624,8 @@ class CityLifeEngine:
                     route = destination["routes"].get(mode)
                     if destination.get("is_domestic") is not True or mode not in {"train", "flight"} or not route:
                         raise ValueError("自主远行只支持境内可用的火车或飞机路线")
+                    if quote is not None:
+                        quote.update(mode=mode, fare=round(2*route["cost"],2))
                     if allow_debt or loan["debt"]:
                         raise ValueError("自主远行须先还清贷款并用现金购票")
                     days = bounded(days, 1, 7)
@@ -504,7 +633,7 @@ class CityLifeEngine:
                         from .funds import check_window
                         check_window(self,cid,curr,int(days),route)
                     for member in dict.fromkeys([cid, *(companions or [])]):
-                        funds = self.storage.get_economy(member)["wallet"]["balance"]
+                        funds = self.storage.get_wallet(member)["balance"]
                         member_loan = self.storage.load_bank_loan(member) or BankLoan()
                         if funds - 150 < 2 * route["cost"] or member_loan.debt:
                             raise ValueError("同行者购票后须保留 150 元且无银行贷款")
@@ -552,6 +681,8 @@ class CityLifeEngine:
         day_key, last_key = f"auto_life_day:{cid}", f"auto_life_last:{cid}"
         result: dict[str, Any] = {"ok": True, "acted": False, "date": today, "action": "none"}
         claimed = False
+        from . import journey
+        snapshot, quote, selection = {}, {}, None
         try:
             if not self.get_panel_settings()["enable_ai_autonomy"]:
                 return {"ok": True, "acted": False, "reason": "disabled"}
@@ -598,8 +729,20 @@ class CityLifeEngine:
                     "jobs": {key: job.get("weekly", True) for key, job in career["jobs"].items()},
                     "destinations": list(panel["travel"]["destinations"]),
                 }
+                feedback = panel.get("growth", {})
+                if feedback.get("current_blocker") or feedback.get("next_try"):
+                    status["growth_readonly"] = {k: feedback[k] for k in ("current_blocker", "next_try")}
+                active_event = panel.get("events", {}).get("active")
+                if active_event:
+                    status["continuous_event"] = {key: active_event[key] for key in
+                        ("title", "blocker", "next_try", "status")}
                 if saving:
                     status["savings"] = funds.decision(self,cid,curr)
+                    try:
+                        snapshot = journey.opportunity(self,cid,curr,status["savings"],loan["debt"])
+                        status["travel_window"] = snapshot
+                    except Exception:
+                        logger.debug("城市旅行预估暂不可用",exc_info=True)
                     status["local_time"] = curr.strftime("%a %Y-%m-%d %H:%M")
                     status["weekday"] = curr.isoweekday()
                     status["busy_now"] = bool(active_block and (active_block.job_id or active_block.meetup_id))
@@ -608,11 +751,18 @@ class CityLifeEngine:
                     ("灵感类别只供参考，可以忽略，不能据此直接消费、借钱或更改日程。" if
                      status.get("savings", {}).get("optional_inspiration") else "") +
                     ("结合自己的性格、近期旅行和工作安排分配预算。savings.candidates 仅是候选名称及价格。"
+                     "savings.week 是过去七天现金流，gifts 是主人赠予，borrowed 是借款，不能当成固定收入。"
+                     "net_without_gifts_or_loans 为扣除这两项的净流量。若持续吃紧，考虑推迟非必需品或量力兼职，不强制节食。"
+                     "可在 savings 内用 plan=start 设一项跨日心愿，focus 指定类别并填该类别候选名。"
+                     "已有 priority 时，未到 review 日先保留计划，到期按实际情况用 plan=continue、pause、abandon 或 start 换愿望。"
+                     "review_days 填1至7天，next_step 选 save、compare、schedule、consider 或 rest。"
+                     "暂停或放弃只取消优先分配，不自动花钱。尚未到期或已暂停的旅行目标不要直接订票。"
                      "可附加 savings 对象，travel、goods、outfit 各填对应候选名称，focus 填优先类别英文键，"
                      "buy 填 goods、outfit 或 wait。focus 默认只改变新收入分配，明确想重新分配旧存款才同时填 rebalance=true。"
                      "只在 action=none 时购买一件已攒够的心愿，想等待就不买。"
                      "旅行金额为往返火车票，够钱且日程合适时可主动选 start_travel，destination_name 填城市名，"
                      "mode=train。工作日有班，周五下班后或周六优先考虑一天短途，避开已约好的日程。不要把心愿说成已成行，也可以继续存钱。" if saving else "") +
+                    "travel_window 仅为一天短途的预算和未来七天可选空档，不代表预约或已出发。start_travel 会立即出发，想等到未来请选 none。"
                     "根据角色近况只输出一个 JSON 对象，使用 action 选择一项："
                     "none、borrow_bank、repay_bank、part_time_gig、apply_job、"
                     "practice_dream、attempt_dream、start_travel。"
@@ -625,6 +775,7 @@ class CityLifeEngine:
                 decision = await asyncio.wait_for(
                     self._career_llm_json(llm_fn, prompt), timeout=60,
                 )
+            selection = decision
             if decision is None:
                 decision = {"action": "none"}
                 if loan["debt"] and balance >= 150.01:
@@ -642,13 +793,22 @@ class CityLifeEngine:
                 raise ValueError("未知自主行动")
             result["action"] = action
             if saving and isinstance(decision.get("savings"), dict) and self.get_panel_settings()["enable_ai_autonomy"]:
-                funds.decision(self,cid,curr,decision)
+                status["savings"] = funds.decision(self,cid,curr,decision)
+            if saving and action == "start_travel" and llm_fn is not None:
+                priority = status["savings"].get("priority", {})
+                if priority.get("key") == "travel" and priority.get("name") == decision.get("destination_name"):
+                    if priority["status"] in ("paused","abandoned") or (
+                            priority["status"] == "active" and not priority["due"] and
+                            priority["updated"] != today):
+                        result.update(action="none", reason="wish_deferred")
+                        action = "none"
             if action != "none":
                 # 每日购票只使用当前角色的钱包。
                 if action == "start_travel":
                     decision = {**decision, "companions": None, "allow_debt": False}
                 detail = await asyncio.to_thread(
                     self.execute_life_action, cid, action, decision, autonomous=True, now=curr,
+                    **({"quote":quote} if action=="start_travel" else {}),
                 )
                 result.update(acted=True, detail=detail)
         except Exception as exc:
@@ -658,11 +818,15 @@ class CityLifeEngine:
         if claimed:
             try:
                 with self.storage._connect(immediate=True) as conn:
-                    conn.execute(
+                    saved = conn.execute(
                         "UPDATE meta SET value=? WHERE key=? AND "
                         "(SELECT value FROM meta WHERE key=?)=?",
                         (json.dumps(result, ensure_ascii=False), last_key, day_key, today),
                     )
+                    if saved.rowcount and (snapshot or quote or result["action"]=="start_travel"):
+                        record = journey.outcome(result,selection or {},snapshot,quote)
+                        if record:
+                            journey.log(conn,cid,record)
             except Exception as exc:
                 logger.error("CityLife 保存自主行动结果失败 (%s): %s", cid, exc)
                 result.update(ok=False, reason="record_failed")
@@ -755,7 +919,7 @@ class CityLifeEngine:
             )
             emit_career_emotion(self, character_id, job_title=job.name, event_kind="gig")
             return {"job_id": job_id, "wage": round(job.hours * job.hourly_rate, 2),
-                    "wallet": self.storage.get_economy(character_id)["wallet"]}
+                    "wallet": self.storage.get_wallet(character_id)}
 
     def settle_week_now(
         self, character_id: str, now: datetime | None = None, manual: bool = True,
@@ -780,9 +944,12 @@ class CityLifeEngine:
 
     def switch_dream_track(self, character_id: str, track_id: str) -> dict:
         """切换梦想赛道并从新赛道的初始等级开始。"""
-        with self._mutation_thread_lock:
-            state = self._career(character_id).switch_dream(track_id)
-            self.storage.save_career_state(character_id, state)
+        with self._mutation_thread_lock, self.storage._connect(immediate=True) as conn:
+            before = self._career_snapshot(conn, character_id)
+            state = before.switch_dream(track_id)
+            if (state.dream_track, state.custom_dream_name) != (before.dream_track, before.custom_dream_name):
+                growth.switch_track(conn, character_id)
+            self.storage._save_game_data(conn, "career_states", character_id, state)
             return asdict(state)
 
     def set_custom_dream(self, character_id: str, name: str, weekly_rate: float) -> dict:
@@ -790,13 +957,16 @@ class CityLifeEngine:
         if not isinstance(name, str) or not name.strip():
             raise ValueError("请填写梦想名称")
         name = name.strip()
-        with self._mutation_thread_lock:
-            state = self._career(character_id)
+        with self._mutation_thread_lock, self.storage._connect(immediate=True) as conn:
+            before = self._career_snapshot(conn, character_id)
+            state = before
             if state.dream_track == "custom" and state.custom_dream_name != name:
                 state = replace(state, dream_tier=0, effort=0.0)
             state = replace(state, custom_dream_name=name, custom_dream_rate=weekly_rate)
             state = state.switch_dream("custom")
-            self.storage.save_career_state(character_id, state)
+            if (state.dream_track, state.custom_dream_name) != (before.dream_track, before.custom_dream_name):
+                growth.switch_track(conn, character_id)
+            self.storage._save_game_data(conn, "career_states", character_id, state)
             return asdict(state)
 
     async def imagine_career_suggestion(
@@ -835,11 +1005,15 @@ class CityLifeEngine:
             result["scene_hint_en"] = parsed["scene_hint_en"]
         return result
 
-    def practice_dream(self, character_id: str, hours: float = 2.0) -> dict:
+    def practice_dream(self, character_id: str, hours: float = 2.0, *, now: datetime | None = None) -> dict:
         """累计梦想练习时间。"""
-        with self._mutation_thread_lock:
-            before = self._career(character_id)
+        if type(hours) not in (int, float):
+            raise ValueError("练习时数须为数字")
+        with self._mutation_thread_lock, self.storage._connect(immediate=True) as conn:
+            before = self._career_snapshot(conn, character_id)
             state = before.practice(hours)
+            if not math.isfinite(state.effort) or state.effort <= before.effort:
+                raise ValueError("累计练习时数无效")
             gain = (state.breakthrough_probability()-before.breakthrough_probability())*100
             message = f"「{state.dream_info().name}」练习 {hours:g} 小时，累计 {state.effort:g} 小时"
             if not state.breakthrough_probability():
@@ -848,11 +1022,11 @@ class CityLifeEngine:
                 message += f"，突破概率提升 {gain:.2f} 个百分点"
             else:
                 message += "，练习加成已满"
-            receipt = dict(at=self._career_now(None).isoformat(), text=message)
-            with self.storage._connect(immediate=True) as conn:
-                self.storage._save_game_data(conn,"career_states",character_id,state)
-                conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
-                             ("practice_last:"+character_id,json.dumps(receipt,ensure_ascii=False)))
+            receipt = dict(at=self._career_now(now).isoformat(), text=message)
+            growth.record_dream_practice(conn, character_id, state, hours, receipt["at"])
+            self.storage._save_game_data(conn,"career_states",character_id,state)
+            conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
+                         ("practice_last:"+character_id,json.dumps(receipt,ensure_ascii=False)))
             return asdict(state)
 
     def attempt_dream_breakthrough(
@@ -867,7 +1041,7 @@ class CityLifeEngine:
                 uuid.uuid4().hex, curr,
             )
             return {"success": success, "career": asdict(self._career(character_id)),
-                    "wallet": self.storage.get_economy(character_id)["wallet"]}
+                    "wallet": self.storage.get_wallet(character_id)}
 
     def resolve_destination(self, query: str, *, http_fn=None, weather_fn=None) -> dict:
         """从城市地图中心估算路线，查询可选的远行目的地。"""
@@ -915,6 +1089,7 @@ class CityLifeEngine:
             )
         with self._mutation_thread_lock:
             self.storage.book_travel_trip(trip, allow_negative=allow_debt, autonomous=autonomous)
+            self._sync_pair_plans(trip.participants, curr)
             day = curr.date()
             last_day = parse_iso_dt(trip.completed_at, self.tz_name).date()
             while day <= last_day:
@@ -944,6 +1119,8 @@ class CityLifeEngine:
             for block in schedule_travel_blocks(plan, city_map, trip, self.tz_name)
         ]
         if work:
+            from .workplace import arrange
+            arrange(self,plan,work,city_map)
             overlay_commitments(plan, [work], self.tz_name)
             if self.storage.load_career_state(plan.character_id) is None:
                 self.storage.save_career_state(plan.character_id, career)
@@ -1064,9 +1241,9 @@ class CityLifeEngine:
         ):
             from .daily_life import adapt
             adapt(self, plan, now=now)
-        economy = self.storage.get_economy(plan.character_id)
+        wallet = self.storage.get_wallet(plan.character_id)
         weather = self.storage.load_weather(plan.date)
-        return apply_life_constraints(plan, self.city_map_for_date(plan.date), economy["wallet"]["balance"],
+        return apply_life_constraints(plan, self.city_map_for_date(plan.date), wallet["balance"],
                                       self.character_modes(plan.character_id), weather.severity if weather else "clear",
                                       self.get_owner_status_at if now is None or protected else None, now=now, protected=protected)
 
@@ -1115,12 +1292,15 @@ class CityLifeEngine:
         for trip in trips:
             if parse_iso_dt(trip.departure_at, self.tz_name) > now:
                 continue
+            if trip.status not in ("traveling", "visiting", "returning", "completed"):
+                continue
             updated = trip.advance(now)
             if updated != trip:
                 self.storage.save_travel_trip(updated)
             if parse_iso_dt(trip.completed_at, self.tz_name).date() >= now.date():
                 overseas.append(updated)
         date = now.date().isoformat()
+        self._sync_pair_plans((character_id,), now)
         self._sync_travel_plan(character_id, date, overseas)
         plan = self.storage.load_plan(character_id, date)
         career = self.storage.load_career_state(character_id)
@@ -1150,7 +1330,7 @@ class CityLifeEngine:
 
         if not plan:
             return
-        wallet = self.storage.get_economy(character_id)["wallet"]
+        wallet = self.storage.get_wallet(character_id)
         self.storage.transact(character_id, wallet["allowance_daily"], "allowance",
                               f"daily:{character_id}:{plan.date}", "每日零花钱", at=now.isoformat())
         changed = False
@@ -1237,6 +1417,8 @@ class CityLifeEngine:
                 changed = True
         if changed:
             self.storage.save_plan(plan)
+            if any(block.meetup_id for block in plan.blocks):
+                self._sync_pair_plans((character_id,), curr)
         return changed
 
     def week_summary(self, character_id: str, week_start: str | None = None) -> dict[str, Any]:
@@ -1600,10 +1782,13 @@ class CityLifeEngine:
 
     def get_daily_shops(self, target_date: str) -> list[DailyShop]:
         """持久化当天小店（自动混合约 50% 真实世界真店 + 50% AI 烟火随机店），保证重启和多角色访问时地点一致。"""
+        with self.storage._connect() as conn:
+            row = conn.execute("SELECT shops FROM daily_shops WHERE date=?", (target_date,)).fetchone()
+            if row:
+                return [DailyShop(**item) for item in json.loads(row["shops"])]
         city_map = self.ensure_default_city_map()
         amap_web_key = str(self.storage.get_setting("amap_web_key") or "")
         with self.storage._connect(immediate=True) as conn:
-            conn.execute("CREATE TABLE IF NOT EXISTS daily_shops (date TEXT PRIMARY KEY, shops TEXT NOT NULL)")
             row = conn.execute("SELECT shops FROM daily_shops WHERE date = ?", (target_date,)).fetchone()
             if row:
                 return [DailyShop(**item) for item in json.loads(row["shops"])]
@@ -1710,11 +1895,13 @@ class CityLifeEngine:
         except Exception:
             return "", ""
 
-    def city_map_for_date(self, target_date: str) -> CityMap:
+    def city_map_for_date(self, target_date: str, *, shops=None) -> CityMap:
         """将每日小店加入临时地图，供规划和通勤校验使用。"""
         city_map = self.ensure_default_city_map()
         daily_map = CityMap.from_dict(city_map.to_dict())
-        daily_map.pois.extend(shop.to_poi() for shop in self.get_daily_shops(target_date))
+        if shops is None:
+            shops = self.get_daily_shops(target_date)
+        daily_map.pois.extend(shop.to_poi() for shop in shops)
         if city_map.pois:
             for i, stall in enumerate(calendar_for(target_date)["popups"]):
                 anchor = city_map.pois[i % len(city_map.pois)]
@@ -1853,6 +2040,9 @@ class CityLifeEngine:
         plans: dict[str, DailyPlan] = {}
         all_warnings: dict[str, list[str]] = {}
 
+        occasions = festival_settings(self.storage.get_setting("festival_calendar", {}))
+        festival_hint = festival_context(d_str, occasions)
+        seasonal = calendar_for(d_str, include_festivals=occasions["enabled"] and occasions["builtins"])
         mood_hints: dict[str, dict[str, Any]] = {}
         for cid in character_ids:
             stage = "准备"
@@ -1863,10 +2053,17 @@ class CityLifeEngine:
                 visit_history = self.memory.planning_visit_history(cid, d_str)
                 mood_ctx = await asyncio.to_thread(self._fetch_emotion_mood_hint, cid)
                 mood_hints[cid] = mood_ctx
-                career_summary = self._career_summary(cid, d_str) + "\n可选灵感：" + calendar_for(d_str)["hint"]
+                career_summary = self._career_summary(cid, d_str) + "\n可选灵感：" + seasonal["hint"]
                 daily_hint = self._daily_life_hint(cid, curr_now)
                 if daily_hint:
                     career_summary = f"{career_summary}\n\n{daily_hint}"
+                try:
+                    from . import takeout_market
+                    tm_summary = takeout_market.prompt_summary(self, cid, d_str)
+                    if tm_summary:
+                        career_summary = f"{career_summary}\n\n【近期真实餐饮与市集心愿】\n{tm_summary}"
+                except Exception:
+                    pass
                 if llm_fn is not None and not review_only:
                     from .day_ideas import next_plan_hint
                     idea_hint = next_plan_hint(self,cid,curr_now,d_str)
@@ -1904,7 +2101,7 @@ class CityLifeEngine:
                         seed_offset=seed_offset,
                         tz_name=self.tz_name,
                         mood_context=mood_ctx,
-                        career_summary=career_summary,
+                        career_summary=career_summary, festival_hint=festival_hint,
                     )
                 if allow_auto_review and llm_fn is not None:
                     stage = "审阅"
@@ -1922,7 +2119,7 @@ class CityLifeEngine:
                             max_reject_rounds=self.max_reject_rounds,
                             tz_name=self.tz_name,
                             mood_context=mood_ctx,
-                            career_summary=career_summary,
+                            career_summary=career_summary, festival_hint=festival_hint,
                         )
                     except Exception as exc:
                         failed(cid, stage, exc)
@@ -2044,6 +2241,71 @@ class CityLifeEngine:
             "preserved_until": preserved,
         }
 
+    def get_sleep_state(
+        self, character_id: str, now: datetime | None = None, *, active_block: PlanBlock | None = None
+    ) -> dict[str, Any]:
+        """Compute explicit sleeping / nap / awake state respecting profile wake_hour & sleep_hour."""
+        curr = now or now_in_tz(self.tz_name)
+        prof = self.storage.load_profile(character_id)
+        wake_h = max(5, min(12, int(getattr(prof, "wake_hour", 7) or 7)))
+        sleep_h = max(19, min(24, int(getattr(prof, "sleep_hour", 23) or 23)))
+        wake_at = f"{wake_h:02d}:00"
+        bedtime = "23:59" if sleep_h >= 24 else f"{sleep_h:02d}:30"
+        blk = active_block
+        if blk is None:
+            _, blk, _ = self.get_current_block(character_id, now=curr)
+        if blk is not None:
+            act = str(getattr(blk, "activity", "") or "")
+            if any(w in act for w in ("睡觉", "入睡", "熟睡", "就寝", "午休", "午睡", "打盹", "补觉")):
+                is_nap = any(w in act for w in ("午休", "午睡", "打盹", "补觉"))
+                nap_wake = wake_at
+                if is_nap and getattr(blk, "end_at", ""):
+                    try:
+                        nap_wake = parse_iso_dt(blk.end_at, self.tz_name).strftime("%H:%M")
+                    except Exception:
+                        nap_wake = wake_at
+                return {
+                    "is_sleeping": True,
+                    "phase": "nap" if is_nap else "night_sleep",
+                    "label": "正在午休" if is_nap else "正在睡觉",
+                    "detail": act or f"在卧室休息中（预计 {nap_wake} 醒来）",
+                    "wake_at": nap_wake,
+                    "bedtime": bedtime,
+                }
+            return {
+                "is_sleeping": False,
+                "phase": "awake",
+                "label": "清醒中",
+                "detail": act,
+                "wake_at": wake_at,
+                "bedtime": bedtime,
+            }
+        # No active block: check nighttime sleep window [sleep_h:30 .. 24:00) U [00:00 .. wake_h:00)
+        night_sleep = (
+            curr.hour < wake_h
+            or (sleep_h < 24 and (curr.hour > sleep_h or (curr.hour == sleep_h and curr.minute >= 30)))
+        )
+        if night_sleep:
+            return {
+                "is_sleeping": True,
+                "phase": "night_sleep",
+                "label": "正在睡觉",
+                "detail": f"在卧室熟睡中，预计 {wake_at} 左右起床",
+                "wake_at": wake_at,
+                "bedtime": bedtime,
+            }
+        return {
+            "is_sleeping": False,
+            "phase": "awake",
+            "label": "清醒中",
+            "detail": "",
+            "wake_at": wake_at,
+            "bedtime": bedtime,
+        }
+
+    def is_character_sleeping(self, character_id: str, now: datetime | None = None) -> bool:
+        return bool(self.get_sleep_state(character_id, now=now).get("is_sleeping"))
+
     def get_current_block(
         self, character_id: str, now: datetime | None = None
     ) -> tuple[DailyPlan | None, PlanBlock | None, PlanBlock | None]:
@@ -2164,11 +2426,11 @@ class CityLifeEngine:
 
         protected = [
             times(block) for block in plan.blocks
-            if block.block_kind in COMMITMENT_BLOCK_KINDS and block.status != "cancelled"
+            if (block.block_kind in COMMITMENT_BLOCK_KINDS or block.meetup_id or block.job_id) and block.status != "cancelled"
         ]
         slots = []
         for block in plan.blocks:
-            if block.status in {"completed", "cancelled"} or block.block_kind in COMMITMENT_BLOCK_KINDS:
+            if block.status in {"completed", "cancelled"} or (block.block_kind in COMMITMENT_BLOCK_KINDS or block.meetup_id or block.job_id):
                 continue
             start, end = times(block)
             if end > curr and not any(start < finish and end > begin for begin, finish in protected):
@@ -2184,7 +2446,7 @@ class CityLifeEngine:
             return {}
         profile = self.get_or_create_profile(plan.character_id)
         weather = self.storage.load_weather(plan.date)
-        wallet = self.storage.get_economy(plan.character_id)["wallet"]
+        wallet = self.storage.get_wallet(plan.character_id)
         context = {
             "character": profile.display_name, "persona": profile.persona_summary,
             "pois": [{"poi_id": poi.poi_id, "poi_name": poi.name, "indoor": poi.is_indoor}
@@ -2312,10 +2574,14 @@ class CityLifeEngine:
     ) -> dict[str, Any]:
         """复用原时段，限制交通校验后的事件结束时间，并保留固定安排原值。"""
         cid, date = plan.character_id, plan.date
+        if slot not in self._unexpected_event_slots(plan, curr):
+            return {"triggered": False, "reason": "时段已被占用"}
+        original = plan.to_dict()
+        plan = DailyPlan.from_dict(original)
         slot_end = parse_iso_dt(slot.end_at, self.tz_name)
         index = plan.blocks.index(slot)
         protected = {i: block for i, block in enumerate(plan.blocks)
-                     if block.block_kind in COMMITMENT_BLOCK_KINDS}
+                     if (block.block_kind in COMMITMENT_BLOCK_KINDS or block.meetup_id or block.job_id)}
         # 交通和预算校验会就地更新时段，因此传入固定安排的副本。
         for i, block in protected.items():
             plan.blocks[i] = replace(block)
@@ -2343,25 +2609,35 @@ class CityLifeEngine:
             event.end_at = slot.end_at
         plan.replan_count += 1
         plan.replan_reasons.append(reason)
-        self.storage.save_plan(plan)
-        if abs(delta) >= 0.01:
-            self.storage.transact(
-                cid, delta, "unexpected_event",
-                f"unexpected:{cid}:{date}:{plan.generated_at}:{plan.replan_count}",
-                note=reason, at=curr.isoformat(), allow_negative=True,
+        stamp = curr.isoformat()
+        with self.storage._connect(immediate=True) as conn:
+            live = conn.execute("SELECT payload_json FROM daily_plans WHERE character_id=? AND date=?",
+                                (cid, date)).fetchone()
+            if not live or DailyPlan.from_dict(json.loads(live[0])).to_dict() != original:
+                return {"triggered": False, "reason": "日程已更新，请重新安排"}
+            if events.find_event(conn, cid, date, target, activity):
+                return {"triggered": False, "reason": "今日突发事件已处理"}
+            continuous = events.on_unexpected_event(conn, cid, date, stamp, target, activity, reason, delta)
+            self.storage.save_plan(plan, transaction=conn)
+            if abs(delta) >= 0.01:
+                self.storage.transact(
+                    cid, delta, "unexpected_event", f"unexpected:{cid}:{date}:{continuous['id']}",
+                    note=reason, at=stamp, allow_negative=True, transaction=conn,
+                )
+            self.memory.record_long_term_memory(
+                character_id=cid, category="experience", event_type="unexpected_event",
+                poi_id=target.poi_id, summary=f"中途突发事件（{reason}）：改去{target.name}{activity}",
+                dedup_key=f"unexpected_{date}_{target.poi_id}", transaction=conn,
             )
-        self.memory.record_long_term_memory(
-            character_id=cid, category="experience", event_type="unexpected_event",
-            poi_id=target.poi_id, summary=f"中途突发事件（{reason}）：改去{target.name}{activity}",
-            dedup_key=f"unexpected_{date}_{target.poi_id}",
-        )
-        self.storage.set_setting(f"unexpected_at:{cid}", max(curr.timestamp(),parse_iso_dt(event.end_at,self.tz_name).timestamp()))
-        self.storage.set_setting(f"unexpected_event_day:{cid}", date)
+            until = max(curr.timestamp(), parse_iso_dt(event.end_at, self.tz_name).timestamp())
+            self.storage.set_setting(f"unexpected_at:{cid}", until, transaction=conn)
+            self.storage.set_setting(f"unexpected_event_day:{cid}", date, transaction=conn)
         self.comfy.invalidate_after(cid, date, curr.isoformat())
         self.run_pre_meetup_checks(now=curr)
         return {
             "triggered": True, "reason": reason, "poi_id": target.poi_id, "poi_name": target.name,
             "new_activity": activity, "wallet_delta": delta, "plan": plan.to_dict(),
+            "continuous_event": continuous,
         }
 
     def auto_adapt_weather_shift(
@@ -2440,7 +2716,10 @@ class CityLifeEngine:
             panel_cfg = self.get_panel_settings()
             cp_map = panel_cfg.get("companion_profiles") or {}
             today_str = curr.strftime("%Y-%m-%d")
-            city_map = self.city_map_for_date(today_str)
+            shops = self.get_daily_shops(today_str)
+            city_map = self.city_map_for_date(today_str, shops=shops)
+            assets = self._owned_asset_names(character_id)
+            modes = effective_modes_for_assets(self.get_transport_modes(), assets)
 
             def _resolve_display_poi(poi_id: str, poi_name: str, job_id: str = "") -> tuple[str, str]:
                 pid = str(poi_id or "")
@@ -2454,27 +2733,42 @@ class CityLifeEngine:
             companion_ids = list(dict.fromkeys(["hajimi", "dafeiyu", "gpt", "mang", character_id]))
             companions = []
             for comp_id in companion_ids:
-                comp_prof = self.storage.load_profile(comp_id)
+                comp_prof = profile if comp_id == character_id else self.storage.load_profile(comp_id)
                 df_comp = self.DEFAULT_COMPANION_PROFILES.get(comp_id, {"name": comp_id, "sprite": "coo_pet"})
                 comp_name = (cp_map.get(comp_id) or {}).get("name") or (comp_prof.display_name if comp_prof else df_comp["name"])
-                if comp_id == character_id:
-                    comp_active = active
-                else:
-                    _, comp_active, _ = self.get_current_block(comp_id, now=curr)
-                c_pid, c_pname = _resolve_display_poi(
-                    comp_active.poi_id if comp_active else "home",
-                    comp_active.poi_name if comp_active else "小窝（待生成今日剧本）",
-                    comp_active.job_id if comp_active else "",
+                comp_plan, comp_active, comp_next = (
+                    (plan, active, next_block) if comp_id == character_id
+                    else self.get_current_block(comp_id, now=curr)
                 )
+                blocks = comp_plan.blocks if comp_plan else []
+                following = parse_iso_dt(comp_next.start_at, self.tz_name).strftime("%H:%M") if comp_next else ""
+                if comp_active:
+                    phase, label = "active", comp_active.activity
+                    c_pid, c_pname = _resolve_display_poi(comp_active.poi_id, comp_active.poi_name, comp_active.job_id)
+                else:
+                    if not comp_plan:
+                        phase, label = "missing", "待生成今日剧本"
+                    elif not blocks:
+                        phase, label = "empty", "今日暂无安排"
+                    elif comp_next:
+                        started = any(b.status != "cancelled" and parse_iso_dt(b.start_at, self.tz_name) <= curr for b in blocks)
+                        phase, label = ("between", f"行程间歇 · {following} 下一段") if started else ("upcoming", f"今日行程 {following} 开始")
+                    elif all(b.status == "cancelled" for b in blocks):
+                        phase, label = "cancelled", "今日行程已取消"
+                    else:
+                        phase, label = "finished", "今日行程已结束"
+                    c_pid, c_pname = "home", "小窝（" + label + "）"
                 companions.append({
                     "character_id": comp_id,
                     "display_name": comp_name,
                     "sprite": (cp_map.get(comp_id) or {}).get("sprite", df_comp["sprite"]),
                     "poi_id": c_pid,
                     "poi_name": c_pname,
-                    "activity": comp_active.activity if comp_active else "在家打盹休息",
+                    "activity": label,
                     "mood": comp_active.mood if comp_active else "悠闲",
-                    "has_plan": comp_active is not None,
+                    "has_plan": comp_plan is not None,
+                    "plan_phase": phase,
+                    "next_start": following,
                     "is_current": comp_id == character_id,
                 })
             tomorrow_str = (curr + timedelta(days=1)).strftime("%Y-%m-%d")
@@ -2492,7 +2786,7 @@ class CityLifeEngine:
                 raw_from_job = blocks_list[idx - 1].job_id if idx > 0 else ""
                 from_poi_id, _ = _resolve_display_poi(raw_from, raw_from_name, raw_from_job)
                 to_poi_id, _ = _resolve_display_poi(active.poi_id, active.poi_name, active.job_id)
-                mode_names = {m.mode_id: m.name for m in self.character_modes(character_id)}
+                mode_names = {m.mode_id: m.name for m in modes}
                 if active.transport_mode or from_poi_id != to_poi_id:
                     route = {
                         "from_poi_id": from_poi_id,
@@ -2537,23 +2831,34 @@ class CityLifeEngine:
                 ]
             from .day_ideas import annotate
             annotate(self,character_id,curr,[(plan,today_blocks),(tomorrow_plan,(tomorrow_dict or {}).get("blocks",[]))])
-            v230 = self._v230_runtime_bundle(character_id, curr, plan, active, weather, mutate=False)
+            v230 = self._v230_runtime_bundle(character_id, curr, plan, active, snap,
+                mutate=False, resources=(city_map, modes, profile))
+            # Share only inside this request, after settlement, never across roles or ticks.
+            daily = self._daily_life_snapshot(character_id, curr)
+            social = self._social_snapshot(character_id, curr)
+            economy = self.storage.wallet_snapshot(character_id)
+            career = self.get_career_panel_state(character_id, curr, wallet=economy["wallet"])
+            note = self._build_silent_context_note(character_id, curr, economy=economy, panel=career,
+                context=(snap, plan, active, next_block, daily, v230))
             return {
                 "owner_status": self.get_owner_status_at(curr),
-                "daily_life": self._daily_life_snapshot(character_id, curr),
-                "social": self._social_snapshot(character_id, curr),
-                "wallet": self.storage.get_economy(character_id)["wallet"],
-                "career_state": self.get_career_panel_state(character_id, curr),
-                "gifts": self.storage.get_economy(character_id)["gifts"],
-                "transport_modes": [m.to_dict() for m in self.character_modes(character_id)],
-                "unlocked_transports": [m.to_dict() for m in self.character_modes(character_id, unlocked_only=True)],
+                "daily_life": daily,
+                "social": social,
+                "wallet": economy["wallet"],
+                "ledger_latest_id": economy["latest_id"],
+                "career_state": career,
+                "gifts": economy["gifts"],
+                "transport_modes": [m.to_dict() for m in modes],
+                "unlocked_transports": [m.to_dict() for m in effective_modes_for_assets([], assets)],
                 "route": route,
                 "ok": True, "character_id": character_id,
                 "display_name": profile.display_name if profile else character_id,
-                "context_note": self._build_silent_context_note(character_id, curr),
+                "context_note": note,
                 "weather": weather,
-                "daily_shops": [shop.to_dict() for shop in self.get_daily_shops(today_str)],
+                "daily_shops": [shop.to_dict() for shop in shops],
                 "active_block": _with_image(active.to_dict(), today_str, today_images) if active else None,
+                "sleep_state": (sleep_st := self.get_sleep_state(character_id, now=curr, active_block=active)),
+                "is_sleeping": bool(sleep_st["is_sleeping"]),
                 "next_block": _with_image(next_block.to_dict(), today_str, today_images) if next_block else None,
                 "blocks": today_blocks,
                 "plan": plan_dict,
@@ -2574,6 +2879,7 @@ class CityLifeEngine:
 
     def _v230_runtime_bundle(
         self, character_id: str, curr: datetime, plan, active, weather, *, mutate: bool = False,
+        resources=None,
     ) -> dict[str, Any]:
         """Compute v2.3.0 in-transit state, hidden TRPG checks (one-shot per block/trip), and promoted shops."""
         try:
@@ -2584,9 +2890,12 @@ class CityLifeEngine:
                 public_trpg_summary, record_settlement, save_character_progress,
             )
 
-            city_map = self.city_map_for_date(curr.strftime("%Y-%m-%d"))
-            modes = self.character_modes(character_id)
-            profile = self.storage.load_profile(character_id)
+            if resources is None or mutate:
+                city_map = self.city_map_for_date(curr.strftime("%Y-%m-%d"))
+                modes = self.character_modes(character_id)
+                profile = self.storage.load_profile(character_id)
+            else:
+                city_map, modes, profile = resources
             persona_text = str(getattr(profile, "persona_summary", "") or getattr(profile, "display_name", "") or "")
             active_traits = default_traits_for(character_id, persona_text)
 
@@ -2757,8 +3066,9 @@ class CityLifeEngine:
             logger.debug("v2.3.0 runtime bundle skipped: %s", exc)
             return {"transit": None, "trpg": None, "shops": [], "ootd": None}
 
-    def _v230_context_note(self, character_id: str, curr: datetime, plan, active, weather) -> str:
-        bundle = self._v230_runtime_bundle(character_id, curr, plan, active, weather, mutate=False)
+    def _v230_context_note(self, character_id: str, curr: datetime, plan, active, weather, *, bundle=None) -> str:
+        if bundle is None:
+            bundle = self._v230_runtime_bundle(character_id, curr, plan, active, weather, mutate=False)
         parts: list[str] = []
         day = curr.date().isoformat()
         parts.append(calendar_for(day)["hint"])
@@ -2796,29 +3106,49 @@ class CityLifeEngine:
         self.settle_plan(character_id, curr, simulate=False)
         return self._build_silent_context_note(character_id, curr)
 
-    def _build_silent_context_note(self, character_id: str, curr: datetime) -> str:
+    def _build_silent_context_note(self, character_id: str, curr: datetime, *,
+                                   economy=None, panel=None, context=None) -> str:
         d_str = curr.strftime("%Y-%m-%d")
-        weather = self.storage.load_weather(d_str)
-        plan, active_blk, next_blk = self.get_current_block(character_id, now=curr)
-
+        if context is None:
+            weather = self.storage.load_weather(d_str)
+            plan, active_blk, next_blk = self.get_current_block(character_id, now=curr)
+            daily_hint = self._daily_life_hint(character_id, curr)
+            bundle = None
+        else:
+            from .daily_life import format_hint
+            weather, plan, active_blk, next_blk, daily, bundle = context
+            daily_hint = format_hint(daily)
 
         lines = [
             "【生活近况便签（仅供自然参考，聊天时由你决定是否提起，切勿生硬报坐标或打卡）】",
             f"- 当前时间：{curr.strftime('%Y-%m-%d %H:%M')}（{['周一','周二','周三','周四','周五','周六','周日'][curr.weekday()]}）",
         ]
         lines.append("- " + self.get_owner_status_at(curr)["interaction_hint"])
-        daily_hint = self._daily_life_hint(character_id, curr)
         if daily_hint:
             lines.append(daily_hint)
         social_hint = self._social_context_note(character_id, curr)
         if social_hint:
             lines.append(social_hint)
-        v230_hint = self._v230_context_note(character_id, curr, plan, active_blk, weather)
+        v230_hint = self._v230_context_note(character_id, curr, plan, active_blk, weather, bundle=bundle)
         if v230_hint:
             lines.append(v230_hint)
-        economy = self.storage.get_economy(character_id)
+        try:
+            from . import takeout_market, pc_autonomy
+            tm_summary = takeout_market.prompt_summary(self, character_id, d_str)
+            if tm_summary:
+                for tm_line in tm_summary.splitlines()[:4]:
+                    if tm_line.strip():
+                        lines.append("- " + tm_line.strip())
+            pc_summary = pc_autonomy.prompt_summary(self, character_id, d_str)
+            if pc_summary:
+                lines.append("- " + pc_summary)
+        except Exception:
+            pass
+        if economy is None:
+            economy = self.storage.wallet_snapshot(character_id)
         lines.append(f"- 钱包余额：{economy['wallet']['balance']:.2f} 元，消费可以量力而行")
-        panel = self.get_career_panel_state(character_id, curr)
+        if panel is None:
+            panel = self.get_career_panel_state(character_id, curr, wallet=economy["wallet"])
         for hint in panel["loan"]["hints"]:
             lines.append(f"- {hint}")
         career = panel["career"]
@@ -2850,6 +3180,7 @@ class CityLifeEngine:
             lines.append(f"- 城市天气：{weather.summary_text(hour=curr.hour)}")
 
         poi_id = ""
+        sleep_st = self.get_sleep_state(character_id, now=curr, active_block=active_blk)
         if active_blk:
             poi_id = active_blk.poi_id
             lines.append(
@@ -2857,6 +3188,8 @@ class CityLifeEngine:
             )
             if active_blk.meetup_note:
                 lines.append(f"- 同城动态：{active_blk.meetup_note}")
+        elif sleep_st["is_sleeping"]:
+            lines.append(f"- 此刻状态：{sleep_st['label']}（{sleep_st['detail']}）")
         elif plan and plan.blocks:
             lines.append(f"- 此刻状态：在家中自由活动或刚切入下一段安排")
 
@@ -2932,6 +3265,7 @@ class CityLifeEngine:
             tz_name=self.tz_name,
             mood_context=mood_ctx,
             career_summary=self._career_summary(character_id, d_str),
+            festival_hint=festival_context(d_str, festival_settings(self.storage.get_setting("festival_calendar", {}))),
         )
         if new_plan.reject_round >= self.max_reject_rounds:
             new_plan.locked = True

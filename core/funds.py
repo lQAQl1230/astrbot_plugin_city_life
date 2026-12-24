@@ -4,6 +4,7 @@ from datetime import timedelta
 from .career_travel import TRAVEL_DESTINATIONS
 from .wardrobe import OUTFIT_CATALOG
 from . import daily_choices as dc
+from . import long_goal
 
 RESERVE = 150
 KEYS = ("travel", "goods", "outfit")
@@ -197,7 +198,11 @@ def advance(state, ctx, daily, budget, catalog):
     key = intent.get("buy")
     goal = state["funds"].get(key)
     if (key not in ("goods","outfit") or not goal or goal["name"] != intent.get("name")
-            or goal["saved"] < goal["price"]):
+            or intent.get("price", goal["price"]) != goal["price"]):
+        state.pop("intent", None)
+        state["purchase_hold"] = dict(day=day, reason="商品或价格已变化，等待重新选择")
+        return []
+    if goal["saved"] < goal["price"]:
         return []
     name = goal["name"]
     if key == "goods":
@@ -208,6 +213,7 @@ def advance(state, ctx, daily, budget, catalog):
     state["spent_day"] = day
     daily["seen"].append("purchase")
     state["last_goal"] = f"{day} · 买下了{name}"
+    long_goal.finish(state,key,name,"bought")
     state["funds"].pop(key)
     state.pop("intent", None)
     return [dc._event(day,"purchase",f"用{LABEL[key]}预算买下了{name}。",
@@ -217,7 +223,13 @@ def advance(state, ctx, daily, budget, catalog):
 def prepare(conn, cid, now, state, balance, prefs=None):
     ctx = dict(character_id=cid,seed=cid,day=now.date().isoformat(),_funds=context(conn,cid))
     options = plan(state,ctx,dc._catalog(state,{}),balance,prefs)
-    return summary(state,balance,ctx["_funds"]["debt"]), options
+    info = summary(state,balance,ctx["_funds"]["debt"])
+    info["week"] = long_goal.week(conn,cid,now)
+    hold = state.get("purchase_hold") or {}
+    if hold.get("day") == now.date().isoformat():
+        info["purchase_hold"] = hold["reason"]
+    long_goal.describe(state,info,now)
+    return info, options
 
 
 def decision(engine, cid, now, response=None):
@@ -230,17 +242,26 @@ def decision(engine, cid, now, response=None):
         row = conn.execute("SELECT balance FROM wallets WHERE character_id=?", (cid,)).fetchone()
         balance = row[0] if row else 0
         prefs = (response or {}).get("savings")
+        if writing and isinstance(prefs,dict):
+            prior = state.get("priority",{})
+            if prior.get("updated","") >= now.date().isoformat():
+                return prepare(conn,cid,now,state,balance)[0]
+            preview = dict(state)
+            ctx = dict(character_id=cid,seed=cid,day=now.date().isoformat(),_funds=context(conn,cid))
+            pools = plan(preview,ctx,dc._catalog(preview,{}),balance)
+            if prefs.get("plan") == "start" and prefs.get("focus") in KEYS:
+                key = prefs["focus"]
+                prefs = dict(prefs)
+                prefs.setdefault(key,preview["funds"].get(key,{}).get("name"))
+            prefs = long_goal.adjust(state,prefs,now,pools)
         info, pools = prepare(conn,cid,now,state,balance,prefs)
         if writing:
             if state.get("spent_day","") > now.date().isoformat():
                 return info
-            state.pop("intent",None)
-            buy = prefs.get("buy") if isinstance(prefs,dict) else None
-            if (buy in ("goods","outfit") and buy in state["funds"]
-                    and response.get("action","none")=="none"
-                    and prefs.get(buy,state["funds"][buy]["name"]) == state["funds"][buy]["name"]):
-                state["intent"] = dict(day=now.date().isoformat(),buy=buy,name=state["funds"][buy]["name"],
-                                       expires=(now.date()+timedelta(days=int(now.hour>=18))).isoformat())
+            long_goal.purchase_intent(state,now,response,prefs,pools)
+            info.pop("purchase_hold",None)
+            if state.get("purchase_hold"):
+                info["purchase_hold"] = state["purchase_hold"]["reason"]
             conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
                          (_key(cid),json.dumps(data,ensure_ascii=False)))
         else:
@@ -273,6 +294,11 @@ def settle_trip(conn, cid, trip, balance, fare, autonomous):
     data = _read(conn,cid)
     state = data.get("choices",{})
     goals = state.get("funds",{})
+    city = trip.destination_name or getattr(TRAVEL_DESTINATIONS.get(trip.destination_id),"name",trip.destination_id)
+    priority = state.get("priority",{})
+    if (autonomous and priority.get("key") == "travel" and priority.get("name") == city
+            and priority.get("status") in ("paused","abandoned")):
+        raise ValueError("旅行心愿已暂缓或放下")
     if autonomous:
         free = distribute(goals,balance)
         if (round(free+goals.get("travel",{}).get("saved",0),2) < fare
@@ -282,8 +308,8 @@ def settle_trip(conn, cid, trip, balance, fare, autonomous):
         return
     goals.pop("travel", None)
     state.pop("intent", None)
-    city = trip.destination_name or getattr(TRAVEL_DESTINATIONS.get(trip.destination_id),"name",trip.destination_id)
     state["last_city"] = city
+    long_goal.finish(state,"travel",city,"booked")
     state["spent_day"] = trip.departure_at[:10]
     state["last_goal"] = f"{trip.departure_at[:10]} · 出发去{city}"
     conn.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",

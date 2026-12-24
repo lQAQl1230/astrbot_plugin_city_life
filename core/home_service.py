@@ -152,7 +152,7 @@ class HomeService:
                 block = widget.get("active_block", widget) or {}
                 if block.get("poi_id"):
                     updates.append((block["poi_id"] in homes, cid, block, widget.get("weather") or {}))
-                wallet = widget.get("wallet") or self.storage.get_economy(cid)["wallet"]
+                wallet = widget.get("wallet") or self.storage.get_wallet(cid)
                 wishes.sync_wallet_progress(cid, max(0, wallet["balance"]))
             except Exception:
                 logger.exception("读取行程或同步心愿失败 (%s)", cid)

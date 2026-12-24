@@ -1,14 +1,36 @@
 """Local, per-profile video archive. No independent network or model activity."""
 from .video import canonical
 
-ACTIONS=('film_source','film_learning',"journal_on","journal_off","journal_star","journal_edit","journal_delete","journal_clear","video_profile")
+ACTIONS=('film_source','film_learning',"journal_on","journal_off","journal_star","journal_edit","journal_delete","journal_clear","video_profile","video_limits")
 CAP={"eco":2,"standard":10,"immersive":40}
 def profile(state):
     key=state.get("video_profile")
     return key if isinstance(key,str) and key in CAP else "eco"
 
+def custom(state):
+    limits=state.get("video_limits")
+    return (isinstance(limits,dict) and set(limits)=={"seconds","daily"}
+            and type(limits["seconds"]) is int and 10<=limits["seconds"]<=300
+            and type(limits["daily"]) is int and 1<=limits["daily"]<=40)
+
 def limit(state):
-    return CAP[profile(state)]
+    return state["video_limits"]["daily"] if custom(state) else CAP[profile(state)]
+
+def seconds(state):
+    return state["video_limits"]["seconds"] if custom(state) else 90
+
+def duration(task):
+    n=task.get("video_seconds")
+    return n if type(n) is int and 10<=n<=300 else 90
+
+def used(state):
+    # Preserve total attempts across mode changes and only discount known web visits.
+    n=state.get("attempts",0)
+    return max(0,n-state.get("web_used",0)) if custom(state) else n
+
+def web_available(state):
+    count=state.get("attempts",0)
+    return state.get("web_used",count)<2 and (custom(state) or count<limit(state))
 
 def score(n):
     return n if type(n) is int and 1<=n<=10 else None
@@ -38,9 +60,16 @@ def update(state,action,arg):
             raise ValueError('consent')
         state['film_learning']=arg
         return
+    if action=="video_limits":
+        if not state.get("enabled") or not custom({"video_limits":arg}):
+            raise ValueError("video limits")
+        state["video_limits"]=dict(arg)
+        state.setdefault("web_used",0)
+        return
     if action=="video_profile":
         if not state.get("enabled") or not isinstance(arg,str) or arg not in CAP:
             raise ValueError("profile")
+        state.pop("video_limits",None)
         state["video_profile"]=arg
         return
     if action in ("journal_on","journal_off"):
@@ -75,7 +104,7 @@ def remember(state,stamp,group=False):
         return
     rec=state.get("video_record") or {}
     seconds=round(sum(b-a for a,b in rec.get("last",[])),2)
-    if rec.get("error") or not 6<=seconds<=90.01:
+    if rec.get("error") or not 6<=seconds<=300.01:
         return
     key=canonical(rec["key"])
     rows=list(state.get("film_entries",[]))
@@ -94,5 +123,5 @@ def remember(state,stamp,group=False):
         rows.pop(max(i for i,v in enumerate(rows) if not v["favorite"]))
     state["film_entries"]=rows
 
-def view(state):
-    return dict(source=state.get('film_source','search'),learning=bool(state.get('film_learning')),profile=profile(state),daily=limit(state),enabled=bool(state.get("film_enabled")),entries=state.get("film_entries",[]))
+def view(state, day=None):
+    return dict(custom=custom(state),seconds=seconds(state),used=used(state) if day is None or state.get("day")==day else 0,source=state.get('film_source','search'),learning=bool(state.get('film_learning')),profile=profile(state),daily=limit(state),enabled=bool(state.get("film_enabled")),entries=state.get("film_entries",[]))

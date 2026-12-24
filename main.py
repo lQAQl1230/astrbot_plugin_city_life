@@ -28,8 +28,8 @@ from .core import local_peers, social
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "AI伙伴真实城市动态生活插件（v4.0.0 虚拟电脑 + 明日灵感 + 视频体验与情绪记忆 + 真实世界联动 + 功能化小屋家具 + 丰富衣柜与ComfyUI服饰同步 + 跑团判定）",
-    "4.0.0",
+    "AI伙伴真实城市动态生活插件（跨日心愿、每周收支、虚拟手机与电脑、同城生活和情绪记忆联动）",
+    "5.0.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -56,6 +56,29 @@ class CityLifePlugin(Star):
         from .core.model_routes import Routes
         self.routes = Routes(self.context,self._cfg,self._main_loop)
         self._setup_runtime()
+        self._qq=None
+        self._qq_task=None
+        if self._cfg("real_qq_mode","off") in ("status","preview"):
+            from .core.qq_inbox import Inbox
+            try:
+                self._qq=Inbox(str(self._cfg("character_id","hajimi")).strip(),
+                    local_peers.board_path(self._cfg("social_board_path","")),
+                    self._cfg("real_qq_mode","off")=="preview")
+                if self.engine is not None:
+                    self.engine.qq_inbox=self._qq
+                self._qq_task=asyncio.create_task(self._qq.run(self.context))
+            except OSError:
+                logger.warning("真实 QQ 只读入口未启动，请检查角色是否重复运行")
+
+    @filter.event_message_type(filter.EventMessageType.PRIVATE_MESSAGE)
+    async def city_qq_notice(self,event: AstrMessageEvent):
+        if getattr(self,"_qq",None) and self._qq.enabled:
+            try:
+                self._qq.refresh(self.context)
+                self._qq.receive(event,Plain)
+            except Exception:
+                logger.debug("真实 QQ 已略过无法识别的消息")
+
 
     def _cfg(self, key: str, default: Any) -> Any:
         if self.config is None:
@@ -90,6 +113,18 @@ class CityLifePlugin(Star):
                 enable_desktop_toast=bool(self._cfg("enable_desktop_toast", True)),
                 emotion_engine_url=str(self._cfg("emotion_engine_url", "http://127.0.0.1:8766")),
             )
+            from .core.song_engine import parse_voice_models
+            voice_models = parse_voice_models(self._cfg("song_voice_models_json", ""))
+            try:
+                self.engine.configure_song_engine(
+                    acestep_url=str(self._cfg("acestep_url", "") or "").strip(),
+                    acestep_model=str(self._cfg("acestep_model", "acestep-v15-turbo") or "acestep-v15-turbo").strip(),
+                    applio_python=str(self._cfg("applio_python", "") or "").strip(),
+                    applio_dir=str(self._cfg("applio_dir", "") or "").strip(),
+                    voice_models=voice_models,
+                )
+            except ValueError as exc:
+                logger.warning("ACE-Step song engine disabled: %s", exc)
             self.engine.cloud_models=self.routes
             self.engine.leisure_ai_ids = {x.strip() for x in str(self._cfg("leisure_ai_ids", "") or "").split(",") if x.strip()}
             self.engine.video_ask=self.routes.reviewer()
@@ -214,6 +249,11 @@ class CityLifePlugin(Star):
                 logger.warning("本机模型接话未就绪，沿用本地对话")
 
     async def terminate(self) -> None:
+        if self._qq_task:
+            self._qq_task.cancel()
+            await asyncio.gather(self._qq_task,return_exceptions=True)
+        if self._qq:
+            self._qq.close()
         push=getattr(self,"_film_push",None)
         if push:
             push.cancel()

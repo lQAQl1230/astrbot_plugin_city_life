@@ -1,12 +1,76 @@
-﻿"""Private v2 place routes, kept separate from legacy handlers."""
+"""Private v2 place routes, kept separate from legacy handlers."""
 import base64
 import binascii
 import json
 import sqlite3
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
 
 from ..place_service import MAX_PHOTO_BYTES
+
+
+def _wallpaper(handler, engine, method, raw, reply):
+    from .. import phone_wallpaper as wallpaper
+
+    if method not in ("GET", "POST"):
+        reply(405, error="Method not allowed")
+        return
+    try:
+        if method == "GET":
+            query = parse_qs(urlparse(handler.path).query, keep_blank_values=True,
+                             strict_parsing=True, errors="strict", max_num_fields=2)
+            if set(query) not in ({"character_id"}, {"character_id", "meta"}, {"character_id", "v"}):
+                raise ValueError
+            if len(query["character_id"]) != 1 or query.get("meta", ["1"]) != ["1"]:
+                raise ValueError
+            if "v" in query and (len(query["v"]) != 1 or not query["v"][0].isascii()
+                                 or not query["v"][0].isdecimal()):
+                raise ValueError
+            cid = query["character_id"][0]
+        else:
+            from .phone import _unique_fields
+            if urlparse(handler.path).query:
+                raise ValueError
+            data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
+            if not isinstance(data, dict):
+                raise ValueError
+            cid = data.get("character_id")
+        if not isinstance(cid, str) or not engine.storage.load_profile(cid):
+            raise ValueError
+        if method == "POST":
+            fields = {"character_id", "action"}
+            action = data["action"]
+            if action == "set" and set(data) == fields | {"base64"}:
+                encoded = data["base64"]
+                if not isinstance(encoded, str) or len(encoded) > wallpaper.MAX_WALLPAPER_BYTES // 3 * 4:
+                    raise ValueError
+                image = base64.b64decode(encoded, validate=True)
+                if base64.b64encode(image).decode("ascii") != encoded:
+                    raise ValueError
+                wallpaper.save_wallpaper(engine.data_dir, cid, image)
+            elif action == "reset" and set(data) == fields:
+                wallpaper.delete_wallpaper(engine.data_dir, cid)
+            else:
+                raise ValueError
+            reply(200, {"has_wallpaper": action == "set"})
+            return
+        stored = wallpaper.get_wallpaper(engine.data_dir, cid)
+    except (ValueError, KeyError, OSError, RecursionError):
+        reply(400, error="Invalid or unavailable wallpaper")
+        return
+    if "meta" in query:
+        reply(200, {"has_wallpaper": stored is not None})
+    elif stored is None:
+        reply(404, error="Wallpaper not found")
+    else:
+        image, mime = stored
+        handler.send_response(200)
+        handler.send_header("Content-Type", mime)
+        handler.send_header("Content-Length", str(len(image)))
+        handler.send_header("X-Content-Type-Options", "nosniff")
+        handler.send_header("Cache-Control", "no-store")
+        handler.end_headers()
+        handler.wfile.write(image)
 
 
 def dispatch(handler, server):
@@ -46,7 +110,7 @@ def dispatch(handler, server):
                 )
         sec_fetch = handler.headers.get('Sec-Fetch-Site', 'none')
         sec_ok = sec_fetch in ('none', 'same-origin', 'same-site') or (sec_fetch == 'cross-site' and bool(origins) and origin_ok)
-        if (host not in {f'127.0.0.1:{server.port}', f'localhost:{server.port}'}
+        if (host not in {f'127.0.0.1:{server.port}', f'localhost:{server.port}', f'[::1]:{server.port}'}
                 or handler.headers.get_all('Host') != [host]
                 or not origin_ok
                 or not sec_ok):
@@ -58,15 +122,168 @@ def dispatch(handler, server):
         if path == '/api/v2/health/diagnose' and method == 'GET':
             reply(200, server.diagnose())
             return True
+        if path == '/api/v2/phone/wallpaper':
+            _wallpaper(handler, server.engine, method, raw, reply)
+            return True
+        if path == '/api/v2/phone/market/image':
+            if method != 'GET':
+                reply(405, error='Method not allowed')
+                return True
+            query = parse_qs(urlparse(handler.path).query, keep_blank_values=True,
+                             strict_parsing=True, errors='strict', max_num_fields=2)
+            if (set(query) != {'character_id', 'file'}
+                    or any(len(values) != 1 for values in query.values())):
+                reply(400, error='Invalid image request')
+                return True
+            cid, filename = query['character_id'][0], query['file'][0]
+            if not isinstance(cid, str) or not server.engine.storage.load_profile(cid):
+                reply(400, error='Invalid character')
+                return True
+            from .. import life_catalog, takeout_market
+            with server.engine.storage._connect() as db:
+                allowed = takeout_market.image_allowed(db, cid, filename)
+            if not allowed:
+                reply(404, error='Image not found')
+                return True
+            try:
+                stored = life_catalog.get_product_image(server.engine.data_dir, cid, filename)
+            except (ValueError, OSError):
+                reply(400, error='Invalid image file')
+                return True
+            if stored is None:
+                reply(404, error='Image not found')
+                return True
+            raw_img, mime = stored
+            handler.send_response(200)
+            handler.send_header('Content-Type', mime)
+            handler.send_header('Content-Length', str(len(raw_img)))
+            handler.send_header('X-Content-Type-Options', 'nosniff')
+            handler.send_header('Cache-Control', 'no-store')
+            handler.end_headers()
+            handler.wfile.write(raw_img)
+            return True
+        if path == '/api/v2/phone/music/audio':
+            from ..song_engine import AUDIO_TYPES, MAX_AUDIO_BYTES, safe_song_audio_path, validate_loopback_url
+            if origins:
+                scheme, _, authority = origins[0].partition('://')
+                try:
+                    if scheme not in ('http', 'https') or '/' in authority:
+                        raise ValueError
+                    validate_loopback_url('http://' + authority)
+                except ValueError:
+                    reply(403, error='Local audio origin required')
+                    return True
+            if method != 'GET':
+                reply(405, error='Method not allowed')
+                return True
+            query = parse_qs(urlparse(handler.path).query, keep_blank_values=True,
+                             strict_parsing=True, errors='strict')
+            if (set(query) != {'character_id', 'file'}
+                    or any(len(values) != 1 for values in query.values())):
+                reply(400, error='Invalid audio request')
+                return True
+            cid, filename = query['character_id'][0], query['file'][0]
+            if not isinstance(cid, str) or not server.engine.storage.load_profile(cid):
+                reply(400, error='Invalid character')
+                return True
+            from .. import music_room
+            try:
+                target = safe_song_audio_path(server.engine.data_dir, cid, filename)
+            except (ValueError, OSError, RuntimeError):
+                reply(400, error='Invalid audio file')
+                return True
+            with server.engine.storage._connect() as db:
+                sessions = music_room.view(db, cid)['sessions']
+            allowed = any(
+                item.get('is_real_singing') is True and item.get('audio_file') == filename
+                for item in sessions
+            )
+            if not allowed or not target.is_file():
+                reply(404, error='Audio not found')
+                return True
+            try:
+                if not 0 < target.stat().st_size <= MAX_AUDIO_BYTES:
+                    raise ValueError
+                with target.open('rb') as stream:
+                    raw_audio = stream.read(MAX_AUDIO_BYTES + 1)
+                if not 0 < len(raw_audio) <= MAX_AUDIO_BYTES:
+                    raise ValueError
+            except (OSError, ValueError):
+                reply(404, error='Audio unavailable')
+                return True
+            handler.send_response(200)
+            handler.send_header('Content-Type', AUDIO_TYPES[target.suffix.lower()])
+            handler.send_header('Content-Length', str(len(raw_audio)))
+            handler.send_header('X-Content-Type-Options', 'nosniff')
+            handler.send_header('Cache-Control', 'no-store')
+            handler.end_headers()
+            handler.wfile.write(raw_audio)
+            return True
+        if path == "/api/v2/starpost-status" and method=="POST":
+            from .. import starpost_status
+            data=json.loads(raw)
+            if not isinstance(data,dict) or set(data)!={"character_id"}:
+                raise ValueError
+            cid=data["character_id"]
+            if not isinstance(cid,str) or not server.engine.storage.load_profile(cid):
+                raise ValueError
+            reply(200,dict(character_id=cid,bridge=starpost_status.health(cid),
+                           **starpost_status.snapshot(server.engine,cid)))
+            return True
+        if path in ("/api/v2/phone/novel", "/api/v2/phone/memo", "/api/v2/phone/commute", "/api/v2/phone/music", "/api/v2/phone/douyin", "/api/v2/phone/autonomy", "/api/v2/phone/takeout", "/api/v2/phone/market", "/api/v2/pc/store", "/api/v2/pc/lobby", "/api/v2/pc/stocks", "/api/v2/pc/autonomy"):
+            from .phone import handle
+            if method not in ("GET", "POST") or (path.endswith("/commute") and method != "GET"):
+                reply(405, error="Method not allowed")
+                return True
+            try:
+                sec = "pc_autonomy" if path == "/api/v2/pc/autonomy" else path.rsplit("/", 1)[1]
+                result = handle(server.engine, sec, method, handler.path, raw,
+                                stop_event=server.bili_stop)
+            except (ValueError, KeyError, TypeError, RecursionError, OverflowError, binascii.Error) as exc:
+                if path.endswith("/douyin"):
+                    reply(400, error="请核对角色、标准抖音链接与观看记录，遇登录或验证码请停止")
+                elif path.endswith("/autonomy"):
+                    reply(400, error="请核对角色、自主行为类型及开关布尔值")
+                elif path.endswith("/takeout"):
+                    reply(400, error=str(exc) if isinstance(exc, ValueError) and str(exc) else "请核对店铺、白名单菜品与本地可用余额")
+                elif path.endswith("/market"):
+                    reply(400, error=str(exc) if isinstance(exc, ValueError) and str(exc) else "请核对商品名称、品类、参考价与本地可用余额")
+                elif path.endswith("/store"):
+                    reply(400, error=str(exc) if isinstance(exc, ValueError) and str(exc) else "请核对游戏 ID、游戏包格式与本地可用闲钱")
+                elif path.endswith("/lobby"):
+                    reply(400, error=str(exc) if isinstance(exc, ValueError) and str(exc) else "请核对联机游戏、室友选择与借玩许可")
+                elif path.endswith("/stocks"):
+                    reply(400, error=str(exc) if isinstance(exc, ValueError) and str(exc) else "请核对模拟证券标的、金额、行情时效与风控限额")
+                else:
+                    reply(400, error="请核对角色、请求字段、章节进度和摘抄原文")
+            else:
+                reply(200, result)
+            return True
+        if path == "/api/v2/materials" and method == "POST":
+            from ..materials import browse
+            reply(200,browse(server.engine,json.loads(raw)))
+            return True
+        if path == "/api/v2/trip-desk" and method == "POST":
+            from ..trip_desk import browse
+            from ..models import now_in_tz
+            data=json.loads(raw)
+            if not isinstance(data,dict) or set(data)!={"character_id"}:
+                raise ValueError
+            reply(200,browse(server.engine,data["character_id"],now_in_tz(server.engine.tz_name)))
+            return True
+        if path == "/api/v2/album" and method == "POST":
+            from ..album import browse
+            reply(200, browse(server.engine, json.loads(raw)))
+            return True
         if path == "/api/v2/digital" and method == "POST":
             from ..digital import device
             from ..shelf import ACTIONS
             from .. import film_book
-            from .. import pc_games, invites
+            from .. import letters, materials, column_ai, pc_scheduler, invites, pocket_life
             from ..models import now_in_tz
             try:
                 data = json.loads(raw)
-                if not isinstance(data, dict) or data.get("action") not in ("read","enable","disable","stop","online","offline","topic","forget","interests","reflect_on","reflect_off","video_once","video_review","video_auto","video_auto_review","video_link","video_auto_link","video_cancel",*ACTIONS,*film_book.ACTIONS,*pc_games.ACTIONS, *invites.ACTIONS):
+                if not isinstance(data, dict) or data.get("action") not in ("read","enable","disable","stop","online","offline","topic","forget","interests","reflect_on","reflect_off","video_once","video_review","video_auto","video_auto_review","video_link","video_auto_link","video_cancel",*ACTIONS,*film_book.ACTIONS,"work_mode",*letters.ACTIONS,*materials.ACTIONS,*column_ai.ACTIONS,*pc_scheduler.ACTIONS, *invites.ACTIONS,*pocket_life.ACTIONS):
                     raise ValueError
                 version = data.get("version")
                 if data["action"] != "read" and type(version) is not int:

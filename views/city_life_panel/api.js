@@ -37,7 +37,9 @@
     if (writing) headers.set("X-CityLife-Server-Id", locked.serverId);
     const controller = new AbortController();
     const isPhoto = path === "/api/v2/today/photo";
-    const timer = setTimeout(() => controller.abort(), isPhoto ? 180000 : 20000);
+    const isSong = path === "/api/v2/phone/music" && method === "POST" &&
+      typeof request.body === "string" && JSON.parse(request.body).action === "request_song_render";
+    const timer = setTimeout(() => controller.abort(), isSong ? 255000 : isPhoto ? 180000 : 20000);
     try {
       const response = await fetch(window.cityLifeV2Url(path, locked), {
         ...request, method, headers, cache: "no-store", redirect: "error", signal: controller.signal,
@@ -47,7 +49,7 @@
       if (!response.ok || !result.ok) throw new Error(result.error || `地点服务返回 ${response.status}`);
       return result.data;
     } catch (error) {
-      if (error.name === "AbortError") throw new Error(isPhoto ? "等待超时，后台可能仍在生成，请稍后重试" : "地点请求超时，请刷新确认操作结果");
+      if (error.name === "AbortError") throw new Error(isPhoto || isSong ? "等待超时，后台可能仍在生成，请稍后重试" : "地点请求超时，请刷新确认操作结果");
       throw error;
     } finally {
       clearTimeout(timer);

@@ -74,6 +74,7 @@ class WishService:
                 raise KeyError(goal["place_id"])
             if (goal["target_amount"] and goal["status"] == "active" and "progress" not in fields
                     and (not wish_id or fields.keys() & {"status", "target_amount"})):
+                self.storage._ensure_wallet(db, goal["character_id"], now)
                 wallet = db.execute("SELECT balance FROM wallets WHERE character_id=?",
                                     (goal["character_id"],)).fetchone()
                 if wallet:

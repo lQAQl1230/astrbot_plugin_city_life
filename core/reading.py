@@ -15,22 +15,13 @@ from .interests import choose
 from . import shelf
 from . import discover
 
-STATE_FILES = {"hajimi":"bili_browse_hajimi_state.json","dafeiyu":"bili_browse_state.json",
-               "gpt":"bili_browse_gpt_state.json","mang":"bili_browse_mang_state.json"}
+from . import starpost_status
 
 
-def busy(engine, cid):
-    directory = getattr(engine, "starpost_directory", "")
-    if not directory or cid not in STATE_FILES:
-        return False
-    try:
-        path = Path(directory) / STATE_FILES[cid]
-        if not path.is_file() or path.stat().st_size > 2000000:
-            return True
-        data = json.loads(path.read_text(encoding="utf-8-sig"))
-        return not isinstance(data, dict) or data.get("running") is not False
-    except (OSError, ValueError):
-        return True
+def busy(engine,cid):
+    root=starpost_status.directory(engine)
+    filename=starpost_status.STATE_FILES.get(cid)
+    return bool(root and filename and starpost_status.video(Path(root)/filename)!="idle")
 
 
 def fetch(page, cancel, timeout=20, payload=None):
@@ -103,19 +94,21 @@ class Reader:
         day = now.date().isoformat()
         if state.get("day") != day:
             state.update(day=day, attempts=0, web_used=0)
-        from .film_book import limit,profile
-        if state["attempts"] >= limit(state) or self.closed:
+        from . import film_book
+        if self.closed or (state.get("video_queue") and film_book.used(state)>=film_book.limit(state)):
             return
-        if not state.get("video_queue") and state.get("web_used",state["attempts"])>=2:
+        if not state.get("video_queue") and not film_book.web_available(state):
             return
         if self.job or busy(engine, cid):
             state["deferred"] = True
             return
         if state.get("video_queue"):
+            if cid in getattr(engine,"_bili_busy",()):
+                return
             auto = state["video_queue"] == discover.AUTO
-            limit = (140 if state.get("review_pid") else 105) + (25 if auto else 0)
-            if (state.get("local_media") or state.get("cloud_frame")) and state.get("review_pid"):
-                limit += 100
+            from .digital import timeout
+            seconds=film_book.seconds(state)
+            limit=timeout(dict(state,video=state["video_queue"],video_seconds=seconds))
             if state["task"]["ends_at"] - int(now.timestamp()) <= limit:
                 return
             key = state.pop("video_queue")
@@ -124,7 +117,7 @@ class Reader:
             state.pop("deferred", None)
             state.setdefault("web_used",min(2,state["attempts"]))
             state["attempts"] += 1
-            state["task"].update(vision_scope=state.pop("vision_scope",""),activity="video", frame_limit={"eco":1,"standard":4,"immersive":8}[profile(state)], video=key, token=uuid4().hex,
+            state["task"].update(vision_scope=state.pop("vision_scope",""),activity="video", video_seconds=seconds, frame_limit={"eco":1,"standard":4,"immersive":8}[film_book.profile(state)], video=key, token=uuid4().hex,
                                  combined=state.pop("combined",False),
                                  cloud_frame=state.pop("cloud_frame",False),local_media=state.pop("local_media",False),review_pid=state.pop("review_pid",""),video_link=state.pop("video_link",False))
             return
@@ -202,7 +195,8 @@ class Reader:
                         if key != discover.AUTO and not check_slot():
                             cloud = task.get("cloud_frame") is True
                             extended = task.get("local_media") is True or cloud
-                            options = {}
+                            from .film_book import duration
+                            options = {"seconds":duration(task)} if duration(task)!=90 else {}
                             if task.get("screen") and task.get("seats"):
                                 from .watch_chat import Conversation
                                 board=getattr(engine,"watch_board",None)
@@ -223,12 +217,19 @@ class Reader:
                                             if live:
                                                 live.close()
                                 options["on_watch"] = show
-                            answer = play(key,stop,check_slot=check_slot,collect=bool(task.get("review_pid")),**options,
+                            profile_args={}
+                            if task.get("bili_personal"):
+                                from . import bili_mode
+                                profile_args["profile"]=bili_mode.folder(engine,cid)
+                            answer = play(key,stop,check_slot=check_slot,collect=bool(task.get("review_pid")),**options,**profile_args,
                                           **({"extended":("frame" if cloud and not task.get("local_media") else True)} if extended else {}))
-                            if options and answer.get("ranges"):
+                            if profile_args:
+                                bili_mode.report(engine,cid,"上次个人试播已确认登录。" if answer.get("ranges") else
+                                    "请重新确认个人登录，未切换游客。" if "登录" in str(answer.get("error","")) else "上次个人试播未完成，请查看试播记录。")
+                            if "on_watch" in options and answer.get("ranges"):
                                 if live:
                                     seconds=sum(b-a for a,b in answer["ranges"])
-                                    remaining=task["started_at"]+101-now_in_tz(engine.tz_name).timestamp()
+                                    remaining=task["started_at"]+duration(task)+11-now_in_tz(engine.tz_name).timestamp()
                                     try:
                                         if not live.closed:
                                             live.wrap_up(seconds,max(0,min(9,remaining)),lambda: self.quiet_token==job[1] or check_slot())

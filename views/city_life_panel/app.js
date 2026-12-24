@@ -28,8 +28,15 @@
   let weekRequestVersion = 0;
   const defaultWeekHint = el("week-hint")?.textContent;
   let lastPoints = [];
-  let animation = 0;
-  let refreshTimer = null;
+  const timers = [];
+  const visibleMap = () => !document.hidden && !el("widget-content").hidden && !el("tab-map").hidden && canvas.clientWidth > 0;
+  const layers = window.createCityLayers(canvas, visibleMap, ({p, placed, circles, blocked}) => {
+    drawCharacter(p, placed.slice(), circles, blocked);
+  });
+  canvas.addEventListener("city-redraw", draw);
+  for (const img of document.querySelectorAll("img[id^='sprite-']")) {
+    if (!img.complete) img.addEventListener("load", draw, {once:true});
+  }
   let hoveredPoiId = null;
   let selectedPoiId = null;
   let activeBase = "";
@@ -256,7 +263,7 @@
         card.append(line);
       }
       const form = homeNode("form", "", "home-line");
-      form.innerHTML = '<input required maxlength="60" placeholder="小物名称" aria-label="小物名称"><button>添加</button>';
+      form.replaceChildren(el("static-form").content.cloneNode(true));
       form.onsubmit = event => {
         event.preventDefault();
         const name = form.elements[0].value.trim();
@@ -313,7 +320,7 @@
       if (wish.target_amount) progress(goals, "¥" + wish.progress + " / " + wish.target_amount, wish.progress, wish.target_amount);
     }
     const wishForm = homeNode("form", "", "home-line");
-    wishForm.innerHTML = '<input required maxlength="80" aria-label="心愿" placeholder="想攒钱做什么"><input type="number" min="0" step="0.01" placeholder="目标金额" aria-label="目标金额"><button>新增心愿</button>';
+    wishForm.replaceChildren(el("static-wishForm").content.cloneNode(true));
     const owner = picker("谁的心愿");
     wishForm.prepend(owner);
     wishForm.onsubmit = event => {
@@ -329,7 +336,7 @@
     const generate = homeNode("button", "生成顺路建议");
     const stops = homeNode("p");
     const arrival = homeNode("form", "", "home-line");
-    arrival.innerHTML = '<input maxlength="60" placeholder="带回的小物（选填）" aria-label="带回的小物"><select aria-label="放到哪里"></select><button>记录归家与带回小物</button>';
+    arrival.replaceChildren(el("static-arrival").content.cloneNode(true));
     const destination = arrival.querySelector("select");
     zones.forEach(zone => destination.add(new Option(zone.name, zone.zone_id)));
     destination.add(new Option("自己卧室", "private"));
@@ -460,14 +467,7 @@
   const placesSection = document.createElement("section");
   placesSection.className = "real-world settings-card";
   placesSection.setAttribute("aria-label", "真实世界地点");
-  placesSection.innerHTML = `<div class="section-heading"><h2>真实世界</h2><button type="button" id="places-refresh">刷新地点</button></div>
-    <form id="place-create" class="place-form">
-      <label>地点名称<input name="name" required maxlength="120"></label>
-      <label>类型<select name="kind"><option value="resident">常居</option><option value="temp">临时</option></select></label>
-      <label>纬度（选填）<input name="lat" type="number" min="-90" max="90" step="any"></label>
-      <label>经度（选填）<input name="lon" type="number" min="-180" max="180" step="any"></label>
-      <button type="submit" class="primary">新增地点</button>
-    </form><p id="places-message" role="status" aria-live="polite"></p><div id="places-list" class="places-grid"></div>`;
+  placesSection.replaceChildren(el("static-placesSection").content.cloneNode(true));
   el("tab-places").append(placesSection);
   el("place-create").before(el("rw-map"));
   const world = window.createRealWorldMap(loadPlaces, runPlaceAction);
@@ -647,7 +647,7 @@
       const t = Math.min(1, (now - at) / 160);
       zoomAt(start + (end - start) * (1 - (1 - t) ** 3), x, y);
       if (t < 1) zoomFrame = requestAnimationFrame(step);
-      else animateZoom.target = null;
+      else { animateZoom.target = null; draw(); }
     };
     zoomFrame = requestAnimationFrame(step);
   }
@@ -750,21 +750,15 @@
     });
   }
 
-  function renderEconomy() {
-    renderWalletBalance();
-    el("daily-allowance").value = economyData?.daily_allowance ?? "";
-    const ledger = el("wallet-ledger"); ledger.replaceChildren();
-    for (const entry of (economyData?.transactions || []).slice(0, 12)) ledger.append(Object.assign(document.createElement("li"), {textContent: `${entry.at || ""} · ${entry.note || "收支"} · ${Number(entry.amount) > 0 ? "+" : ""}¥${Number(entry.amount).toFixed(2)}`}));
-    const gifts = el("gift-list"); gifts.replaceChildren();
-    for (const gift of economyData?.gifts || []) {
-      const row = Object.assign(document.createElement("div"), {className: "gift-row"});
-      row.append(Object.assign(document.createElement("span"), {textContent: gift.name}));
-      const button = Object.assign(document.createElement("button"), {type: "button", textContent: gift.delivered ? "已送出" : "标记送出", disabled: Boolean(gift.delivered)});
-      button.addEventListener("click", () => saveManagement("economy", "/gifts/deliver", {character_id: selectedId, gift_id: gift.gift_id}));
-      row.append(button); gifts.append(row);
-    }
-    if (economyData && !economyData.gifts?.length) gifts.textContent = "背包暂时没有礼物";
-  }
+  const walletPanel = window.createCityWallet({
+    el, fetchJson, normalize:normaliseEconomy, selected:()=>selectedId,
+    present(data) {
+      economyData = data;
+      if (data && careerData?.wallet) careerData.wallet.balance = data.balance;
+      renderWalletBalance();
+    },
+    deliver:gift_id=>saveManagement("economy","/gifts/deliver",{character_id:selectedId,gift_id})
+  });
 
   function normaliseSchedule(rawSchedule, todayDate = "") {
     if (!rawSchedule || typeof rawSchedule !== "object") return null;
@@ -941,6 +935,30 @@
     const lastActionLine = el("last-autonomous-action");
     lastActionLine.textContent = actionSummary ? `最近自主决策：${actionSummary}` : "";
     lastActionLine.hidden = !actionSummary;
+    const events = el("journey-events");
+    events.replaceChildren();
+    const entry = parts => {
+      const li = document.createElement("li");
+      li.textContent = parts.filter(Boolean).join(" · ");
+      events.append(li);
+    };
+    for (const plan of careerData?.pair_plans ?? []) {
+      entry(["虚拟 QQ", companionName(plan.sender)+" → "+companionName(plan.to),
+        plan.topic, plan.label,
+        plan.shared_window?.start && "共同空档 "+plan.shared_window.start.slice(0,16).replace("T"," "),
+        plan.conflict, ["pending", "accepted"].includes(plan.status) && plan.expires &&
+          "有效期至 "+new Date(plan.expires*1000).toLocaleString("zh-CN")]);
+    }
+    for (const row of careerData?.journeys ?? []) {
+      entry([row.date,row.city,row.reason,
+        row.target != null && "决策前已存 "+money(row.saved)+" / "+money(row.target),
+        row.gap > 0 && "可用资金还差 "+money(row.gap),
+        row.debt && "有未清贷款",
+        row.fare != null && (row.mode==="flight"?"飞机":"火车")+"往返报价 "+money(row.fare),
+        row.possible_start ? "当时可选 "+row.possible_start.slice(0,16).replace("T"," ") :
+          row.possible_start === null && "当时七天内未找到合适空档"]);
+    }
+    el("journey-log").hidden = !events.childElementCount;
     el("run-autonomy-tick").disabled = !careerData || careerBusy;
     el("trigger-unexpected-event").disabled = !careerData || careerBusy;
     const interview = career?.last_interview;
@@ -970,6 +988,56 @@
     el("practice-effect").textContent=!career?"":!career.breakthrough_probability?"已达最高等级":
       "练习加成 +"+(Math.min(50,effort)/25).toFixed(2)+" 个百分点 · "+
       (effort>=50?"已达到上限":"再练 "+Number((50-effort).toFixed(2))+" 小时达到上限");
+    const feedback = careerData?.growth;
+    const growthEvents = el("growth-events");
+    growthEvents.replaceChildren();
+    const rows = Array.isArray(feedback?.entries) ? feedback.entries : [];
+    const showGrowth = rows.length > 0 || Boolean(feedback?.pending_obstacle);
+    el("growth-log").hidden = !showGrowth;
+    const growthLine = (text) => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      growthEvents.append(item);
+    };
+    if (showGrowth) {
+      if (feedback.current_blocker) growthLine("当前卡点　" + feedback.current_blocker);
+      if (feedback.next_try) growthLine("下次尝试　" + feedback.next_try);
+      const proof = feedback.latest_proof;
+      if (proof?.original && proof?.revision) {
+        growthLine("原稿　" + proof.original);
+        growthLine("改稿　" + proof.revision);
+      } else if (proof?.tier_after != null) {
+        growthLine(`突破核验　${proof.tier_before} → ${proof.tier_after} 级`);
+      } else {
+        growthLine("尚无下一稿改稿或突破核验，不虚构进步");
+      }
+      const labels = {pending_verification:"待核验", verified_change:"改稿已核验", no_change:"未核实改动",
+        breakthrough_ok:"突破成功", breakthrough_retry:"突破未通过"};
+      for (const row of rows) {
+        growthLine([row.day, row.track, labels[row.status] || "待核验", row.blocker, row.next_try].filter(Boolean).join(" · "));
+      }
+    }
+    const eventLog = el("event-chain-log");
+    const eventList = el("event-chain-events");
+    const eventRows = Array.isArray(careerData?.events?.entries) ? careerData.events.entries : [];
+    eventList.replaceChildren();
+    eventLog.hidden = eventRows.length === 0;
+    for (const row of eventRows) {
+      if (!row || typeof row !== "object") continue;
+      const item = document.createElement("li");
+      item.textContent = [row.date, row.title, row.poi_name, row.label,
+        row.blocker && `卡点：${row.blocker}`,
+        row.next_try && `下次尝试：${row.next_try}`].filter(Boolean).join(" · ");
+      eventList.append(item);
+      if (row.status === "resolved" && row.resolution?.proof) {
+        const proof = document.createElement("li");
+        const evidence = row.resolution.proof;
+        proof.textContent = row.resolution.kind === "column_revision"
+          ? `真实闭环依据：专栏改稿 · ${evidence.original} → ${evidence.revision}`
+          : `真实闭环依据：梦想突破 · ${evidence.tier_before} → ${evidence.tier_after} 级`;
+        eventList.append(proof);
+      }
+    }
     const lastPractice=career?.last_practice;
     el("practice-last").textContent=lastPractice ? lastPractice.at.slice(5,16).replace("T"," ")+"　"+lastPractice.text : "下次练习后会在这里显示结果";
     renderMeta(el("dream-summary"), career ? [
@@ -1010,6 +1078,7 @@
         transactions: (data.ledger_entries || []).map((entry) => ({
           at: entry.at || entry.created_at || "",
           note: entry.note || entry.kind || "收支",
+          income_source: entry.income_source || "",
           amount: Number(entry.amount ?? 0),
         })),
         gifts: (data.gifts || []).map((g) => ({
@@ -1074,24 +1143,19 @@
 
   const managementStatus = (name) => el(name === "owner" ? "owner-status" : name === "economy" ? "economy-status" : "transports-status");
   async function loadManagement(name, force = false) {
-    if (!force && (name === "owner" ? ownerSchedule : name === "economy" ? economyData : transportData)) return;
+    if (name === "economy") return walletPanel.load();
+    if (!force && (name === "owner" ? ownerSchedule : transportData)) return;
     const version = ++managementVersion, cid = selectedId;
     managementStatus(name).textContent = "正在读取…";
-    if (name === "economy") renderEconomy();
     try {
-      const data = await fetchJson(name === "owner" ? "/owner_schedule" : name === "economy" ? `/economy?character_id=${encodeURIComponent(cid)}` : `/transports?character_id=${encodeURIComponent(cid)}`);
+      const data = await fetchJson(name === "owner" ? "/owner_schedule" : `/transports?character_id=${encodeURIComponent(cid)}`);
       if (version !== managementVersion || cid !== selectedId) return;
       if (name === "owner") {
         const parsed = normaliseSchedule(data.owner_schedule, data.today_date);
         if (!parsed) throw new Error("后端时间表格式不兼容");
         ownerSchedule = parsed;
+        if(el("festival-form").hidden && data.festivals) showFestivals(data.festivals);
         renderSchedule();
-      } else if (name === "economy") {
-        const parsed = normaliseEconomy(data);
-        if (!parsed) throw new Error("后端钱包格式不兼容");
-        economyData = parsed;
-        if (careerData?.wallet) careerData.wallet.balance = parsed.balance;
-        renderEconomy();
       } else {
         const parsed = normaliseTransports(data);
         if (!parsed) throw new Error("后端交通方式格式不兼容");
@@ -1106,13 +1170,19 @@
   async function saveManagement(name, path, payload) {
     if (name === "owner" && !ownerSchedule || name === "economy" && !economyData || name === "transports" && !transportData) { showToast("请先成功读取数据"); return; }
     if (saveManagement.busy) return;
-    const cid = selectedId;
+    const cid = selectedId, connection = connectionVersion, version = managementVersion;
+    const current = () => cid === selectedId && connection === connectionVersion && version === managementVersion;
     saveManagement.busy = true;
     managementStatus(name).textContent = "正在保存…";
     try {
-      await postJson(path, payload);
-      if (cid === selectedId) { await loadManagement(name, true); showToast("已保存"); }
-    } catch (error) { managementStatus(name).textContent = `保存失败：${error.message}`; }
+      const result = await postJson(path, name === "economy" ? {...payload, compact:true} : payload);
+      if (!current()) return;
+      if (name === "economy") {
+        await walletPanel.saved(payload.daily_allowance, result);
+        if (payload.amount !== undefined && Number(el("allowance-amount").value) === payload.amount) el("allowance-amount").value = "";
+      } else await loadManagement(name, true);
+      if (current()) showToast("已保存");
+    } catch (error) { if (current()) managementStatus(name).textContent = `保存失败：${error.message}`; }
     finally { saveManagement.busy = false; }
   }
 
@@ -1159,7 +1229,7 @@
 
   async function fetchJson(path, options = {}) {
     // 管理操作绑定当前连接，不在失败后换服务器重发发钱或送礼请求。
-    const management = path.startsWith("/economy") || path === "/owner_schedule" ||
+    const management = path === "/festivals" || path.startsWith("/economy") || path === "/owner_schedule" ||
       path.startsWith("/transports") || path.startsWith("/travel/resolve?");
     const writing = !["GET", "HEAD", "OPTIONS"].includes((options.method || "GET").toUpperCase());
     const connection = connectionVersion;
@@ -1875,6 +1945,7 @@
       let raw;
       try { raw = localStorage.getItem(spriteKey(cid)); } catch {}
       const img = new Image();
+      img.addEventListener("load", draw, {once:true});
       if (raw && raw.length < 700000 && /^data:image\/png;base64,[a-zA-Z0-9+/=]+$/.test(raw)) img.src = raw;
       customSprites.set(cid, img);
     }
@@ -1910,6 +1981,7 @@
     catch { return showToast("浏览器未允许清除本地数据"); }
     customSprites.delete(selectedId);
     renderCompanions();
+    draw();
     showToast("已恢复预设形象");
   });
 
@@ -2030,13 +2102,16 @@
   }
 
   function draw() {
-    if (!ctx || el("tab-map").hidden || !canvas.clientWidth) return;
+    if (!ctx || !visibleMap()) return;
     const p = projection();
-    ctx.clearRect(0, 0, p.w, p.h);
     routeLabelRect = null;
     const detailed = camera.zoom >= 1.2;
-    drawParks(p);
-    drawRoads(p, detailed);
+    layers.draw(mapData, p, gesture?.dragged || animateZoom.target != null,
+      () => { drawParks(p); drawRoads(p, detailed); },
+      () => drawPlaces(p, detailed));
+  }
+
+  function drawPlaces(p, detailed) {
     const shopList = Array.isArray(stateData?.shops) ? stateData.shops : [];
     const residentIds = new Set(shopList.filter((s) => s && s.tier === "resident").map((s) => String(s.shop_id)));
     const mainPoints = mainPois().filter((poi) => detailed || !["metro", "bus_stop"].includes(poi.category)).map((poi) => pointFor(poi, p)).filter(Boolean);
@@ -2057,7 +2132,6 @@
         drawLabel(placeLabel(point, prefix + safe(point.poi.name, "今日小店"), p, placed, circles, blocked), {color: "#8b654e", background: "rgba(255,250,242,.95)", lineColor: "rgba(185,139,98,.7)"});
       }
     }
-    drawCharacter(p, placed, circles, blocked);
     el("zoom-level").textContent = `${camera.zoom.toFixed(1)}x`;
     const km = Number(mapData?.city_map?.map_width_km) || 7;
     document.querySelector(".map-scale span").style.width = `${Math.max(10, p.s * 1000 / km)}px`;
@@ -2067,6 +2141,7 @@
       ctx.textAlign = "right";
       ctx.fillText("OFFLINE PREVIEW", p.w - 12, 17);
     }
+    return {p, placed, circles, blocked};
   }
 
   function characterName() {
@@ -2254,15 +2329,20 @@
     const trDest = safe(tr?.destination_poi || tr?.to_name, "目的地");
     const trEtaRaw = Number(tr?.eta_minutes ?? tr?.remaining_min);
     const trEta = Number.isFinite(trEtaRaw) ? Math.max(1, Math.round(trEtaRaw)) : 1;
+    const slp = stateData?.sleep_state;
     el("current-place").textContent = (tr && tr.in_transit)
       ? `路上 · ${trDest}（剩 ${trEta} 分钟）`
-      : (stateData?.active_block?.poi_name || "自由活动中");
+      : (slp && slp.is_sleeping)
+        ? `💤 ${slp.label || "正在睡觉"}`
+        : (stateData?.active_block?.poi_name || "自由活动中");
     el("compact-weather").textContent = `${el("temperature").textContent} · ${el("rain-status").textContent}`;
     el("compact-summary").textContent = (tr && tr.in_transit)
       ? safe(tr.incident?.causal_text || tr.status_text, "正在赶路中")
-      : (latestTrpg?.causal_text
-        ? `${stateData?.active_block?.activity ? stateData.active_block.activity + " · " : ""}${latestTrpg.causal_text}`
-        : (stateData?.active_block?.activity || safe(stateData?.meetup_summary, "今天慢慢生活")));
+      : (slp && slp.is_sleeping)
+        ? safe(slp.detail, "在卧室熟睡中")
+        : (latestTrpg?.causal_text
+          ? `${stateData?.active_block?.activity ? stateData.active_block.activity + " · " : ""}${latestTrpg.causal_text}`
+          : (stateData?.active_block?.activity || safe(stateData?.meetup_summary, "今天慢慢生活")));
     const demo = mapData?.demo_mode || stateData?.demo_mode;
     el("source-badge").textContent = demo ? "离线示例 · Demo" : "已连接城市引擎";
     el("source-badge").className = `source-badge ${demo ? "demo" : "engine"}`;
@@ -2466,6 +2546,20 @@
         box.append(row);
       }
       line(wallet,"生活预留 " + number(budget.reserve) + " 元","自由 " + number(budget.free) + " 元");
+      const week = budget.week, wish = budget.priority;
+      if (week) {
+        const summary = document.createElement("section");
+        line(summary, "近 7 天 · 流入 " + number(week.inflow) + " 元", "支出 " + number(week.outflow) + " 元");
+        line(summary, "其中赠予 " + number(week.gifts) + " 元", "借入 " + number(week.borrowed) + " 元");
+        line(summary, "扣除赠予和借入后的净额", number(week.net_without_gifts_or_loans) + " 元");
+        wallet.append(summary);
+      }
+      if (wish) {
+        const card = document.createElement("section");
+        line(card, "心愿 · " + wish.name, wish.reason);
+        if (wish.next_label) line(card, wish.due ? "待回顾" : wish.review + " 再考虑", wish.next_label);
+        wallet.append(card);
+      }
       for (const goal of budget.rows) {
         const box = document.createElement("section");
         box.dataset.goal = goal.key;
@@ -2484,6 +2578,7 @@
       hint.textContent = "先留 " + budget.reserve_target + " 元生活费，旅行按往返火车票估算。攒够后由伙伴决定是否花钱。";
       wallet.append(hint);
       if (budget.last) line(wallet,budget.last,"");
+      if (budget.purchase_hold) line(wallet,"暂缓购买",budget.purchase_hold);
     }
 
     const assets = Array.isArray(data?.assets)
@@ -2847,7 +2942,7 @@
     panel.hidden = false;
   }
 
-  async function refresh() {
+  async function refresh(manual = false) {
     const version = ++refreshVersion;
     const cid = selectedId;
     el("refresh").disabled = true;
@@ -2856,7 +2951,7 @@
       if (version !== refreshVersion) return;
       careerData = stateResponse.career_state ?? null;
       renderCareerPanel();
-      if (!el("tab-economy").hidden && !economyData) loadManagement("economy");
+      if (!el("tab-economy").hidden) void walletPanel.sync(stateResponse, manual === true);
       mapData = mapResponse;
       stateData = stateResponse;
       if (!planning) {
@@ -2864,7 +2959,7 @@
           if (!draft?.date) continue;
           const key = draft.date + "/" + cid;
           if (!draft.locked && draft.review_feedback?.startsWith("待审 · ")) {
-            planRetries.set(key, {date: draft.date, cid, review: true,
+            planRetries.set(key, {date: draft.date, cid, review: true, stamp:draft.generated_at,
               issue: {stage: "审阅", reason: draft.review_feedback.slice(5)}});
           } else if (planRetries.get(key)?.review) planRetries.delete(key);
         }
@@ -2904,15 +2999,16 @@
   function placeTip(event) {
     const {x, y, hit} = hitAt(event);
     const tip = el("map-tip");
+    const previous = hoveredPoiId;
     hoveredPoiId = hit?.poi.poi_id || hit?.poi.shop_id || null;
-    if (!hit) { tip.hidden = true; draw(); return; }
+    if (!hit) { tip.hidden = true; if (previous !== null) draw(); return; }
     const category = categories[hit.poi.category] || {label: hit.poi.category || "其它", icon: "·"};
     tip.textContent = hit.isShop ? `今日小店：${safe(hit.poi.name)}` : `${safe(hit.poi.name)} · ${category.icon} ${category.label}`;
     const rect = canvas.getBoundingClientRect();
     tip.style.left = `${Math.max(8, Math.min(rect.width - 220, x + 12))}px`;
     tip.style.top = `${Math.max(8, y - 24)}px`;
     tip.hidden = false;
-    draw();
+    if (previous !== hoveredPoiId) draw();
   }
 
   function openPoiDialog(x, y, poi = null) {
@@ -2971,7 +3067,7 @@
   function renderPlanRetries() {
     const box = el("plan-retries");
     box.replaceChildren();
-    for (const {date, cid, review, issue} of planRetries.values()) {
+    for (const {date, cid, review, issue, stamp} of planRetries.values()) {
       const button = document.createElement("button");
       button.type = "button";
       button.disabled = planning;
@@ -2979,7 +3075,27 @@
         (review ? "待审" : issue.stage + "失败") + "（" + issue.reason + "） · " +
         (review ? "重新审阅" : "单独重试");
       button.onclick = () => generatePlan(date, cid, review);
-      box.append(button);
+      if(!review){box.append(button);continue;}
+      const group=document.createElement("details"), summary=document.createElement("summary");
+      const key="city.review."+activeBase+"."+cid+"."+date;
+      summary.textContent=date.slice(5)+" "+companionName(cid)+" · 审阅未完成";
+      group.open=true;
+      try{group.open=sessionStorage.getItem(key)!==(stamp||date);}catch{}
+      group.ontoggle=()=>{
+        if(!group.isConnected)return;
+        try{
+          if(group.open)sessionStorage.removeItem(key);
+          else sessionStorage.setItem(key,stamp||date);
+        }catch{}
+      };
+      button.onclick=()=>{
+        group.open=false;
+        try{sessionStorage.setItem(key,stamp||date);}catch{}
+        generatePlan(date,cid,true);
+      };
+      button.textContent="重新审阅（"+issue.reason+"）";
+      group.append(summary,button);
+      box.append(group);
     }
   }
 
@@ -3021,7 +3137,7 @@
           for (const id of result.requested) {
             const key = result.date + "/" + id;
             const issue = result.issues[id];
-            if (issue) planRetries.set(key, {date: result.date, cid: id, issue,
+            if (issue) planRetries.set(key, {date: result.date, cid: id, issue, stamp:result.stamps?.[id],
               review: issue.stage === "审阅" && result.saved.includes(id)});
             else planRetries.delete(key);
           }
@@ -3095,7 +3211,1778 @@
 
   let phoneData = null, phoneTarget = null, phoneVersion = 0, phoneBusy = false;
   const phoneSwitches = document.querySelectorAll(".phone-power");
+  let albumTicket=0, albumOwner="", albumBase="", albumPage=0;
+  const gallery=el("city-album"), galleryList=el("album-list");
+  function resetAlbum(cid,target){
+    const base=JSON.stringify([target?.baseUrl,target?.serverId]);
+    if(cid===albumOwner&&base===albumBase)return;
+    albumOwner=cid;albumBase=base;albumTicket++;albumPage=0;
+    gallery.open=false;
+    galleryList.replaceChildren();
+    el("album-date").value="";
+    el("album-trip").setAttribute("aria-pressed","false");
+    el("album-all").setAttribute("aria-pressed","true");
+    el("album-count").textContent="本地留影";
+    el("album-nav").hidden=true;
+    if(el("photo-dialog")?.open) el("photo-dialog").close();
+    el("photo-dialog-img")?.removeAttribute("src");
+  }
+  function albumNode(tag,text,cls){
+    const x=document.createElement(tag);
+    if(text)x.textContent=text;
+    if(cls)x.className=cls;
+    return x;
+  }
+  async function loadAlbum(page=0){
+    const ticket=++albumTicket, cid=selectedId, target=window.cityLifeV2Target();
+    if(!gallery.open||!target?.serverId||cid!==albumOwner)return;
+    const travel=el("album-trip").getAttribute("aria-pressed")==="true";
+    const day=el("album-date").value;
+    const current=()=>ticket===albumTicket&&gallery.open&&selectedId===cid&&window.cityLifeV2Target()===target;
+    galleryList.textContent="正在整理本地照片…";
+    el("album-nav").hidden=true;
+    el("album-count").textContent="";
+    try {
+      const data=await window.cityLifeV2Fetch("/api/v2/album",{method:"POST",target,body:JSON.stringify({character_id:cid,day,travel,page})});
+      if(!current()||data.character_id!==cid)return;
+      if(page&&!data.groups.length)return loadAlbum();
+      albumPage=page;
+      el("album-date").max=data.today;
+      el("album-count").textContent=data.total+" 张";
+      galleryList.replaceChildren();
+      if(!data.total)galleryList.textContent=travel?"所选日期还没有旅行留影。":"还没有留影。城市生成场景配图后，会自动出现在这里。";
+      for(const group of data.groups){
+        const heading=albumNode("strong",group.day);
+        const grid=albumNode("div","","album-grid");
+        galleryList.append(heading,grid);
+        for(const p of group.photos){
+          if(!p.url.startsWith("/media?"))continue;
+          const url=target.baseUrl+p.url;
+          const btn=albumNode("button"),image=albumNode("img");
+          btn.type="button";
+          const title=(p.travel&&p.poi_name!=="旅途留影"?"旅行 · ":"")+p.poi_name;
+          btn.title=[title,p.activity,p.mood].filter(Boolean).join(" · ");
+          image.alt=title;image.loading="lazy";image.decoding="async";
+          image.onerror=()=>{btn.disabled=true;btn.textContent="原图已失效";};
+          image.src=url;
+          btn.append(image,albumNode("span",title));
+          btn.onclick=()=>{
+            if(selectedId!==cid||window.cityLifeV2Target()?.baseUrl!==target.baseUrl||window.cityLifeV2Target()?.serverId!==target.serverId||ticket!==albumTicket)return;
+            openPhotoDialog(p,url);
+            el("photo-dialog-meta").textContent=[group.day,p.start_at.slice(11,16),p.activity,p.mood].filter(Boolean).join(" · ");
+          };
+          grid.append(btn);
+        }
+        const labels=[...group.moments.map(m=>"和"+m.peer+" · "+m.kind+(m.topic?" · "+m.topic:"")),
+          ...group.notes.map(n=>"笔记 · "+n),...group.films.map(t=>"观影手记 · "+t)];
+        if(labels.length){
+          const records=albumNode("details","","album-records");
+          records.append(albumNode("summary","同日记录 · "+labels.length));
+          for(const text of labels) records.append(albumNode("p",text));
+          galleryList.append(records);
+        }
+      }
+      el("album-nav").hidden=data.total<=12;
+      el("album-prev").disabled=!page;
+      el("album-next").disabled=(page+1)*12>=data.total;
+      el("album-page").textContent=(page+1)+" / "+Math.ceil(data.total/12);
+    }catch(e){
+      if(ticket===albumTicket)galleryList.textContent="暂时无法读取相册，请刷新后再试。";
+    }
+  }
+  gallery.ontoggle=()=>{if(gallery.open)loadAlbum();else{albumTicket++;galleryList.replaceChildren();}};
+  for(const k of ["all","trip"])el("album-"+k).onclick=()=>{
+    for(const item of ["all","trip"])el("album-"+item).setAttribute("aria-pressed",String(item===k));
+    loadAlbum();
+  };
+  el("album-date").onchange=()=>loadAlbum();
+  el("album-refresh").onclick=()=>loadAlbum();
+  el("album-recent").onclick=()=>{el("album-date").value="";loadAlbum();};
+  el("album-prev").onclick=()=>loadAlbum(Math.max(0,albumPage-1));
+  el("album-next").onclick=()=>loadAlbum(albumPage+1);
+
+
+  let lastPost=null;
+  const noticeDestinations={private:"pocket-inbox",circle:"pocket-group",invite:"invite-box",
+    post:"post-friends",qq:"real-qq",notes:"pocket-book"};
+  function closeExternalViews(){
+    closePost();
+    el("real-qq").open=false;
+    clearQQ();
+  }
+  function noticeSummary(data){
+    const count=x=>Number.isSafeInteger(x)&&x>0?x:0;
+    const card=data?.social?.card, cid=data?.character_id;
+    const pending=!!(card?.incoming && card.status==="pending" && card.sender!==cid &&
+      (card.members?card.members.includes(cid)&&!card.accepted?.includes(cid):card.to===cid));
+    const personal=count(data?.pocket?.unread),circle=count(data?.pocket?.group?.unread);
+    return {personal,circle,pending,unread:personal+circle};
+  }
+  function renderNotice(data){
+    const box=el("notice-center"),cid=data?.character_id,target=window.cityLifeV2Target();
+    if(!cid||cid!==selectedId||box.dataset.owner!==cid||lastPost&&lastPost.target!==target){
+      lastPost=null;
+      box.open=false;
+      box.dataset.owner=cid||"";
+    }
+    box.hidden=!data?.pocket||cid!==selectedId||el("bay").dataset.device==="tv";
+    const {personal,circle,pending,unread}=noticeSummary(data);
+    el("notice-owner").textContent=cid?(companionName(cid)||cid):"";
+    el("notice-now").textContent=data?.status||"等待设备就绪";
+    el("notice-note").textContent=pending?"有伙伴等你回应，进入邀约查看详情。":unread?
+      "私信 "+personal+" 条 · 小群 "+circle+" 条。打开消息不会自动标记已读。":
+      "手机和电脑共用提醒。点选通信应用会切回手机。";
+    const total=el("notice-total");
+    total.textContent=[unread?unread+" 条未读":"",pending?"1 个邀约":"",lastPost?.count?"星邮 "+lastPost.count+" 个会话":""].filter(Boolean).join(" · ")||"暂无新提醒";
+    const bell=el("desk-apps").querySelector('[data-app="virtual"]');
+    if(bell)bell.classList.toggle("unread",!!(unread||pending));
+    total.classList.toggle("lit",!!(unread||pending||lastPost?.count));
+    function set(k,label,lit=false,disabled=false){
+      const b=el("notice-"+k);
+      b.querySelector("span").textContent=label;
+      b.classList.toggle("lit",lit);
+      b.disabled=phoneBusy||!data||disabled;
+    }
+    set("private",personal?personal+" 条未读":"查看私信与作品",!!personal);
+    set("circle",circle?circle+" 条未读":"查看群聊与活动",!!circle,!data?.pocket?.group);
+    set("invite",pending?"待回应":data?.social?.card?"查看进度":"查看邀约",pending,!data?.enabled||!data.social);
+    set("post",lastPost?lastPost.time+" · "+lastPost.count+" 个新信会话"+(lastPost.pending?" · 待核对":""):"打开后同步",!!lastPost?.count);
+    set("qq","打开私聊预览");
+    set("notes","查看个人记录");
+  }
+  for(const [key,id] of Object.entries(noticeDestinations)){
+    el("notice-"+key).onclick=()=>{
+      const cid=selectedId,target=window.cityLifeV2Target();
+      if(phoneBusy||phoneData?.character_id!==cid||phoneTarget!==target||!target?.serverId)return;
+      const dest=el(id),invite=key==="invite";
+      el("notice-center").open=false;
+      if(!invite&&bay.dataset.device!=="phone")showDevice(false);
+      openPane(invite?"invite":({private:"virtual",circle:"virtual",post:"starpost",qq:"real",notes:"notes"})[key]);
+      if(!invite){
+        for(const other of Object.values(noticeDestinations)){
+          if(other!==id&&other!=="invite-box")el(other).open=false;
+        }
+        dest.open=true;
+      }
+      requestAnimationFrame(()=>{
+        if(selectedId!==cid||window.cityLifeV2Target()!==target||!dest.getClientRects().length)return;
+        const focus=invite?el("invite-mode"):dest.querySelector("summary");
+        focus?.focus({preventScroll:true});
+        dest.scrollIntoView({block:"nearest"});
+      });
+    };
+  }
+  let postTicket=0,postRequest=null;
+  function resetPost(){
+    ++postTicket;
+    postRequest?.abort(); postRequest=null;
+    for(const id of ["post-count","post-state","post-people","post-rows","post-name","post-who"])el(id).replaceChildren();
+    el("post-thread").hidden=true;
+    el("post-mark").onclick=null;
+    el("post-refresh").disabled=false;
+  }
+  async function loadPost(op="list",peer="",receipt="",owner=""){
+    const box=el("post-friends"),cid=selectedId,target=window.cityLifeV2Target();
+    resetPost();
+    if(!box.open||document.hidden||!cid||phoneData?.character_id!==cid||!target?.serverId||el("tab-digital").hidden||el("bay").dataset.device!=="phone")return;
+    const ticket=postTicket,controller=new AbortController();
+    postRequest=controller;
+    const timer=setTimeout(()=>controller.abort(),28000);
+    el("post-who").textContent=companionName(cid)||cid;
+    el("post-state").textContent="正在核对星邮账号和好友…";
+    el("post-refresh").disabled=true;
+    try{
+      const url=new URL(target.baseUrl+"/api/v2/post-friends",location.href);
+      if(url.origin!==location.origin)throw Error();
+      const res=await fetch(url,{method:"POST",cache:"no-store",credentials:"omit",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
+        body:JSON.stringify({cid,op,peer,receipt,owner}),signal:controller.signal});
+      if(!res.ok)throw Error();
+      const data=await res.json();
+      if(ticket!==postTicket||!box.open||cid!==selectedId||window.cityLifeV2Target()!==target)return;
+      if(data.cid!==cid||data.peer!==peer||(owner&&data.owner!==owner))throw Error();
+      lastPost={target,count:data.unread,pending:data.pending,time:new Date().toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"})};
+      renderNotice(phoneData);
+      el("post-count").textContent=data.unread?data.unread+" 个会话有新信":data.friends.length+" 位";
+      el("post-state").textContent=(data.first?"已建立提醒起点。":op==="mark"?"已在本机标记。":"已同步。")+
+        (data.pending?data.pending+" 个会话待核对，请再次同步。":"")+(data.friends.length?"":"暂时没有外部好友。");
+      const people=el("post-people");
+      for(const f of data.friends){
+        const item=document.createElement("button");
+        item.type="button";
+        item.textContent=(f.unread?"● 新信 · ":"")+f.name+" · "+f.id;
+        item.setAttribute("aria-pressed",String(peer===f.id));
+        item.onclick=()=>loadPost("open",f.id,"",data.owner);
+        people.append(item);
+        if(f.id===peer)el("post-name").textContent=f.name+" · "+f.id;
+      }
+      if(peer){
+        const rows=el("post-rows"), button=el("post-mark");
+        el("post-thread").hidden=false;
+        button.disabled=!data.receipt;
+        button.onclick=()=>loadPost("mark",peer,data.receipt,data.owner);
+        if(!data.messages.length)rows.textContent="暂无近期私信。";
+        for(const row of data.messages){
+          const card=document.createElement("article"),label=document.createElement("small"),text=document.createElement("p");
+          label.textContent=(row.mine?"我":"对方")+" · "+new Date(row.at).toLocaleString("zh-CN");
+          text.textContent=row.text;
+          card.append(label,text);rows.append(card);
+        }
+        rows.scrollTop=rows.scrollHeight;
+      }
+    }catch{
+      if(ticket===postTicket)el("post-state").textContent="同步未完成。请确认本机星邮在线，再点同步好友。新信有变化时请重新查看。";
+    }finally{
+      clearTimeout(timer);
+      if(ticket===postTicket){postRequest=null;el("post-refresh").disabled=false;}
+    }
+  }
+  el("post-friends").ontoggle=()=>loadPost();
+  el("post-refresh").onclick=()=>loadPost();
+  function closePost(){el("post-friends").open=false;resetPost();}
+  window.addEventListener("pagehide",closePost);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)closePost();});
+  let biliTicket=0,biliPolling=false;
+  const biliActions=["guest","login","personal"];
+  let identityJump=null;
+  function localIdentityLink(cid,target){
+    const url=new URL(target.baseUrl||"/",location.href);
+    if(url.protocol!=="http:"||!["127.0.0.1","localhost"].includes(url.hostname)||url.username||url.password)return false;
+    const link=new URL("/panel/",url.origin);
+    link.hash="bili="+encodeURIComponent(cid);
+    el("bili-open").href=link.href;
+    el("bili-address").textContent=link.href;
+    el("bili-local").hidden=false;
+    return true;
+  }
+  function playbackReason(){
+    if(phoneData?.character_id!==selectedId)return "";
+    return phoneData.video_active?"正在试播，结束后可切换身份。":phoneData.video_queue?"已排队等待空闲时段。试播结束后可切换身份，也可在下方取消待播。":"";
+  }
+  function resetBili(){
+    ++biliTicket;
+    el("bili-refresh").disabled=false;
+    el("bili-local").hidden=true;
+    el("bili-controls").hidden=false;
+    el("bili-open").removeAttribute("href");
+    el("bili-address").textContent="";
+    biliPolling=false;
+    el("bili-title").textContent="播放身份";
+    el("bili-message").textContent="";
+    biliActions.forEach(k=>el("bili-"+k).disabled=true);
+  }
+  async function biliMode(op){
+    const cid=selectedId,target=window.cityLifeV2Target(), box=el("video-trial");
+    if(!box.open||!target?.serverId||!cid)return resetBili();
+    if(op!=="read"){
+      const role=companionName(cid)||cid;
+      if(op==="login"&&!confirm("为 "+role+" 打开独立 Edge 浏览器。请自行登录 B 站，完成后关闭独立窗口。不会切换播放模式。"))return;
+      if(op==="personal"&&!confirm("允许 "+role+" 使用其独立浏览器播放？可能影响账号历史与推荐，未确认登录会停止播放。"))return;
+    }
+    const ticket=++biliTicket;
+    el("bili-refresh").disabled=true;
+    let status=0,embedded=false;
+    el("bili-local").hidden=true;
+    el("bili-controls").hidden=false;
+    biliActions.forEach(k=>el("bili-"+k).disabled=true);
+    try{
+      const url=new URL(target.baseUrl+"/api/v2/bili-mode",location.href);
+      embedded=url.origin!==location.origin||window.origin==="null";
+      if(embedded)throw Error();
+      const r=await fetch(url,{method:"POST",cache:"no-store",credentials:"omit",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
+        body:JSON.stringify({cid,op}),signal:AbortSignal.timeout(4000)});
+      status=r.status;
+      if(!r.ok)throw Error();
+      const data=await r.json();
+      if(ticket!==biliTicket||cid!==selectedId||window.cityLifeV2Target()!==target||!box.open)return;
+      if(data.cid!==cid)throw Error();
+      biliPolling=data.busy||data.locked;
+      el("bili-title").textContent=(companionName(cid)||cid)+" · "+(data.personal?"个人模式":"游客模式");
+      el("bili-message").textContent=data.locked?(playbackReason()||"有未结束的邀约或观影任务，结束后可切换身份。"):data.message;
+      for(const k of biliActions)el("bili-"+k).disabled=data.locked||data.busy||k===(data.personal?"personal":"guest");
+      if(op==="guest"||op==="personal")syncPhone("read");
+    }catch{
+      if(ticket!==biliTicket||cid!==selectedId||window.cityLifeV2Target()!==target)return;
+      biliPolling=false;
+      const local=(embedded||status===403)&&localIdentityLink(cid,target);
+      el("bili-controls").hidden=local;
+      el("bili-title").textContent=(companionName(cid)||cid)+" · 播放身份";
+      const reason=embedded?"当前页面无法直接管理登录，请在本机城市面板操作。":
+        status===403?"当前页面未获登录管理权限，请从本机城市面板重新进入。":
+        status===409?(op==="personal"?"请先启用数字生活，在独立 Edge 中登录并关闭窗口，再选择个人模式。":"暂时无法切换，请检查是否有其他登录窗口或播放任务。"):
+        "播放身份读取失败，请确认城市服务在线后重试。";
+      el("bili-message").textContent=reason+playbackReason();
+      if(op!=="read"&&!embedded)setTimeout(()=>{if(ticket===biliTicket&&cid===selectedId&&box.open)biliMode("read");},5000);
+    }finally{
+      if(ticket===biliTicket)el("bili-refresh").disabled=false;
+    }
+  }
+  el("bili-refresh").onclick=()=>biliMode("read");
+  biliActions.forEach(k=>el("bili-"+k).onclick=()=>biliMode(k));
+  el("video-trial").addEventListener("toggle",()=>biliMode("read"));
+  function pollBili() {if(biliPolling&&!document.hidden&&bay.dataset.pane==="video"&&!el("tab-digital").hidden&&!el("bili-refresh").disabled)biliMode("read");}
+  let qqTicket=0;
+  function clearQQ(){
+    ++qqTicket;
+    el("qq-items").replaceChildren();
+    el("qq-state").textContent="";
+  }
+  async function refreshQQ(){
+    const box=el("real-qq"), cid=phoneData?.character_id, target=window.cityLifeV2Target();
+    if(!box.open||document.hidden||!cid||cid!==selectedId||!target?.serverId) return clearQQ();
+    const ticket=++qqTicket;
+    try{
+      const url=new URL(target.baseUrl+"/api/v2/real-qq",location.href);
+      if(url.origin!==location.origin) throw Error();
+      const res=await fetch(url,{method:"POST",cache:"no-store",credentials:"omit",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
+        body:JSON.stringify({cid}),signal:AbortSignal.timeout(3500)});
+      if(!res.ok) throw Error();
+      const data=await res.json();
+      if(ticket!==qqTicket||cid!==selectedId||window.cityLifeV2Target()!==target||!box.open)return;
+      if(data.cid!==cid) throw Error();
+      el("qq-state").textContent=!data.online?"未连接或未启用":!data.preview?"在线 · 仅状态":"在线 · "+data.rows.length+" 条";
+      const list=el("qq-items");
+      list.replaceChildren();
+      for(const row of data.rows){
+        const card=document.createElement("article"), label=document.createElement("small"), text=document.createElement("p");
+        label.textContent=row.sender+" · "+new Date(row.at*1000).toLocaleString("zh-CN");
+        text.textContent=row.text;
+        card.append(label,text);list.append(card);
+      }
+    }catch{
+      if(ticket===qqTicket){clearQQ();el("qq-state").textContent="请在本机城市面板查看";}
+    }
+  }
+  el("real-qq").ontoggle=refreshQQ;
+  document.addEventListener("visibilitychange",refreshQQ);
+  window.addEventListener("pagehide",clearQQ);
+  function renderPocket(data) {
+    resetAlbum(data?.character_id||"",window.cityLifeV2Target());
+    const pocket=data?.pocket, input=el("pocket-input"), box=el("city-pocket");
+    box.hidden=!pocket;
+    if (!data || box.dataset.owner!==data.character_id || paneOwner?.target!==window.cityLifeV2Target()) {
+      input.value="";
+      phoneExtrasTicket++;
+      paneOwner=data?{cid:data.character_id,target:window.cityLifeV2Target(),novel:0,music:0,memo:0,takeout:0,market:0,marketFilter:"all"}:null;
+      for(const bar of document.querySelectorAll(".phone-autonomy"))bar.remove();
+      el("memo-list").replaceChildren();
+      el("memo-text").value=el("memo-status").textContent="";
+      el("novel-shelf").replaceChildren();
+      el("novel-reader").replaceChildren();
+      el("novel-title").value=el("novel-text").value=el("novel-status").textContent="";
+      clearMusicPane();
+      el("pocket-takeout-content")?.replaceChildren();
+      el("pocket-market-content")?.replaceChildren();
+      for(const section of ["novel","music","memo","takeout","market"]){
+        setPaneBusy(section,!!paneOwner&&phoneWrites.has(paneKey(paneOwner,section)));
+      }
+      stopDouyinPoll();
+      el("douyin-box").replaceChildren();
+      if(data&&bay.dataset.pane==="douyin")loadDouyin();
+      closePost();resetBili();clearQQ();el("real-qq").open=false;
+      el("pocket-group").open=el("pocket-shared").open=el("pocket-inbox").open=el("pocket-book").open=false;
+      box.dataset.owner=data?.character_id||"";
+    }
+    const mail=el("pocket-mail"), notes=el("pocket-notes");
+    mail.replaceChildren(); notes.replaceChildren(); el("pocket-moments").replaceChildren();
+    const list=el("circle-list"), group=pocket?.group, on=el("circle-on");
+    list.replaceChildren();
+    el("pocket-group").hidden=!group;
+    if(group){
+      const rows=group.messages||[];
+      if(!phoneBusy) on.checked=group.enabled;
+      on.disabled=phoneBusy||(!group.enabled&&(!pocket.auto_mail||pocket.model_changed||!data.writing?.scope));
+      el("circle-count").textContent=group.unread?group.unread+" 条未读":rows.length+" 条";
+      el("circle-read").disabled=phoneBusy||!group.unread;
+      el("circle-state").textContent=(group.ready&&data.social?.mode!=="off"?"已开启，等 3 至 4 位伙伴在线。":group.enabled?"已暂停，请检查模型和邀约设置。":"需先开启虚拟 QQ 自主私信。")+" 每天一个话题，每人最多两句，未说话的伙伴优先。未完话题可延续到次日，活动按原权限组织。与其他娱乐共用每天两次决策。";
+      const name=k=>data.social?.peers?.find(p=>p.id===k)?.name||companionName(k)||k;
+      for(const m of rows){
+        const card=document.createElement("article"), header=document.createElement("small"), text=document.createElement("p");
+        header.textContent=(m.read?"":"● ")+new Date(m.at*1000).toLocaleString("zh-CN")+" · "+m.topic+(m.activity?" · 活动":m.closing?" · 收尾":m.continued?" · 昨日续聊":m.follow?" · 接话":"");
+        text.textContent=name(m.sender)+(m.next?" → "+name(m.next):"")+"  "+m.text+(m.activity&&Array.isArray(m.participants)?" · "+m.participants.map(name).join("、"):"");
+        card.append(header,text);list.append(card);
+      }
+    }
+    if (!pocket) return;
+    const badge=el("pocket-badge"), toggle=el("pocket-switch");
+    badge.textContent=pocket.unread?pocket.unread+" 条未读":"同城私信";
+    badge.classList.toggle("has-unread",pocket.unread>0);
+    if(!phoneBusy) toggle.checked=pocket.enabled;
+    toggle.disabled=phoneBusy||!data.enabled;
+    const off=data.social?.mode==="off";
+    el("pocket-hint").textContent=(!data.enabled?"请先开启虚拟手机。":off?"伙伴邀约已关闭，自主聊天暂停。":"空闲时自主发言，默认每天最多一条。")+
+      "邀约回执单独保留，去「伙伴邀约」处理。不会发送到真实 QQ。";
+    const echo=pocket.echo, link=el("echo-switch");
+    el("echo-box").hidden=!echo;
+    if(!phoneBusy)link.checked=!!echo?.enabled;
+    link.disabled=phoneBusy||!echo;
+    const logs=echo?.today||[];
+    el("echo-status").textContent=(echo?.enabled?"已开启":"已关闭")+" · 今日 "+logs.length+"/2";
+    el("echo-events").textContent=logs.map(row=>row.label+" · "+row.status).join("　")||"今天暂无联动记录";
+    const multi=el("pocket-multi");
+    if(!phoneBusy) multi.checked=!!pocket.multi_chat;
+    multi.disabled=phoneBusy||!pocket.enabled;
+    el("pocket-turns").textContent="今日闲聊 "+(pocket.sent_count||0)+" 条 · 双方开启后每天最多各两条。第二条只接续来信，距自己上次发言至少 15 分钟。";
+    const moments=pocket.shared||[];
+    el("pocket-shared-count").textContent=moments.length+" 条";
+    if(!moments.length)el("pocket-moments").textContent="还没有共同经历。可以约伙伴一起看一段视频。";
+    for(const item of moments){
+      const card=document.createElement("article"), when=document.createElement("small"), title=document.createElement("p");
+      const name=data.social?.peers?.find(p=>p.id===item.peer)?.name||companionName(item.peer)||item.peer;
+      when.textContent=new Date(item.at*1000).toLocaleDateString("zh-CN")+(item.gained?" · 更熟悉了":"");
+      title.textContent="和"+name+" · "+item.kind+(item.topic?" · "+item.topic:"");
+      card.append(when,title);
+      el("pocket-moments").append(card);
+    }
+    const ready=data.enabled&&data.online_access&&data.leisure_selected&&data.leisure_model_ready;
+    for(const kind of ["mail","note"]){
+      const id="pocket-ai-"+kind, box=el(id), on=pocket["auto_"+kind], isMail=kind==="mail";
+      if(!phoneBusy) box.checked=on;
+      box.disabled=phoneBusy||(!on&&(!ready||(isMail&&!pocket.enabled)));
+      const done=isMail?(pocket.sent_today||pocket.sent_count>0):pocket.noted_today;
+      el(id+"-info").textContent=on&&pocket.model_changed?"模型已变化，暂停使用。请关闭后重新开启。":
+        !ready?"需开启手机联网，并为当前角色启用 AI 自主娱乐及模型。":
+        isMail&&!pocket.enabled?"先打开同城自主聊天。":
+        !isMail&&pocket.notes.length>=50?"记事本已满，自动记事暂停。":
+        done?(isMail?"今天已自主发言，次数见下方。":"今天已自主记下一条。"):
+        on?"随空闲娱乐决策一起处理，今天还没写。":
+        isMail?"关闭时沿用本地短句。":"每天最多一条，手写笔记不上传。";
+    }
+    const share=data.work_share, works=el("pocket-works");
+    if(!phoneBusy)works.checked=!!share?.enabled;
+    works.disabled=phoneBusy||(!share?.enabled&&(!ready||!pocket.auto_mail||!data.writing?.scope||!pocket.enabled));
+    el("pocket-works-info").textContent=share?.enabled&&!share.ready?"模型或权限已变化，请重新授权。":
+      !pocket.auto_mail?"先开启 AI 私信。作品仅在本城虚拟 QQ 传递。":
+      !share?.enabled?"双方开启后可分享新完成的专栏，或读完作品写一句点评。":
+      share.used?"今天已分享或点评，明天再聊。":!data.writing?.ready?"可以读作品和点评。开启 AI 创作后还能分享自己的新作。":
+      "每天最多分享或点评一次，沿用娱乐模型预算。不会转发到星邮或真实 QQ。";
+    input.disabled=el("pocket-add").disabled=phoneBusy;
+    el("pocket-count").textContent=pocket.notes.length+" 条";
+    const row=(parent,item,label,btn,op,out=false)=>{
+      const card=document.createElement("article"), head=document.createElement("small"), body=document.createElement("p");
+      card.className=out?"pocket-out":"pocket-in";
+      head.textContent=(item.automatic?"AI · ":"")+label+new Date(item.at*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+      if(item.work){
+        head.textContent+=(item.work.review?" · 点评":" · 作品")+(item.reviewed?" · 伙伴已读":"");
+      }
+      body.textContent=item.text;
+      card.append(head,body);
+      if(item.work) {
+        const title=document.createElement("strong");
+        title.textContent="《"+item.work.title+"》";
+        body.before(title);
+        if(!item.work.review){
+          const passage=document.createElement("blockquote");
+          passage.textContent=item.work.body;
+          title.after(passage);
+        }
+      }
+      if(btn){
+        const button=document.createElement("button");
+        button.type="button"; button.textContent=btn; button.disabled=phoneBusy;
+        button.onclick=()=>{
+          if(op==="note_delete"&&!confirm("删除这条城市笔记？"))return;
+          syncPhone(op,item.id);
+        };
+        card.append(button);
+      }
+      parent.append(card);
+    };
+    for(const m of pocket.messages){
+      const own=m.sender===data.character_id, peer=own?m.to:m.sender;
+      const name=data.social?.peers?.find(p=>p.id===peer)?.name||companionName(peer)||peer;
+      const prev=m.reply_to&&pocket.messages.find(x=>x.id===m.reply_to);
+      const label=(own?"发给 ":"来自 ")+name+" · ";
+      row(mail,m,label,own||m.read?"":"标为已读","mail_read",own);
+      if(prev){
+        const quote=document.createElement("small");
+        quote.textContent="回复「"+prev.text.slice(0,45)+"」";
+        mail.lastElementChild.querySelector("p").before(quote);
+      }
+    }
+    for(const n of pocket.notes)row(notes,n,"","删除","note_delete");
+    if(!mail.childElementCount) mail.textContent="还没有私信。伙伴邀约和空闲时的闲聊会出现在这里。";
+    if(!notes.childElementCount) notes.textContent="还没记，随手写一句。";
+    refreshPhoneExtras(data?.character_id);
+  }
+  let phoneExtrasTicket=0;
+  function phoneEl(tag,cls,text){
+    const n=document.createElement(tag);
+    if(cls) n.className=cls;
+    if(text!=null) n.textContent=text;
+    return n;
+  }
+  let paneOwner=null;
+  const phoneWrites=new Set();
+  function paneKey(owner,section){
+    return JSON.stringify([owner.target.baseUrl,owner.target.serverId,owner.cid,section]);
+  }
+  function paneCurrent(owner){
+    return owner && owner===paneOwner && owner.cid===selectedId &&
+      owner.target?.serverId && owner.target===window.cityLifeV2Target();
+  }
+  function paneButton(text,click,cls=""){
+    const button=phoneEl("button",cls,text);
+    button.type="button";
+    button.addEventListener("click",()=>{if(button.isConnected)click();});
+    return button;
+  }
+  function paneField(parent,placeholder,multiline=false){
+    const field=phoneEl(multiline?"textarea":"input","pane-field");
+    field.placeholder=placeholder;
+    field.setAttribute("aria-label",placeholder);
+    parent.append(field);
+    return field;
+  }
+  function setPaneBusy(section,busy){
+    const box=el("pocket-"+section);
+    box.setAttribute("aria-busy",String(busy));
+    const bar=box.querySelector(".phone-autonomy");
+    if(bar)bar.disabled=busy||phoneWrites.has(paneKey(paneOwner,"autonomy"));
+    for(const control of box.querySelectorAll("button:not(.music-play-btn),input,textarea,select"))control.disabled=busy||control.dataset.locked==="1";
+  }
+  async function writePane(owner,section,payload,status,feedback){
+    if(!paneCurrent(owner))return;
+    const key=paneKey(owner,section);
+    if(phoneWrites.has(key))return;
+    phoneWrites.add(key);
+    owner[section]++;
+    setPaneBusy(section,true);
+    status.textContent=payload.action==="request_song_render"?"正在渲染…":"正在保存…";
+    try{
+      const state=await window.cityLifeV2Fetch("/api/v2/phone/"+section,{
+        target:owner.target,method:"POST",body:JSON.stringify({character_id:owner.cid,...payload})
+      });
+      if(!paneCurrent(owner))return;
+      if(section==="music")renderMusicPane(state,feedback(state.result||{}),payload);
+      else if(section==="takeout"){
+        renderTakeoutPane(state,feedback(state.result||{}));
+      }else if(section==="market"){
+        if(payload.action==="parse_text"&&state.draft){
+          const box=el("pocket-market-content");
+          if(box){
+            const d=state.draft;
+            const nf=box.querySelector(".market-draft-name"); if(nf)nf.value=d.name||"";
+            const kf=box.querySelector(".market-draft-kind"); if(kf)kf.value=d.kind||"item";
+            const pf=box.querySelector(".market-draft-price"); if(pf)pf.value=d.price_known&&d.ref_price>0?String(d.ref_price):"";
+            const mf=box.querySelector(".market-draft-mat"); if(mf)mf.value=d.color_material||"";
+            const tf=box.querySelector(".market-draft-tags"); if(tf)tf.value=d.prompt_tags||"";
+            status.textContent=d.price_known?feedback(d):"已解析草稿（未识别出价格，请手动填写参考价后再入手）";
+          }
+        }else{
+          renderMarketPane(state,feedback(state.result||{}));
+        }
+      }else if(section==="memo"){
+        renderMemoPane(state);
+        el("memo-text").value="";
+        status.textContent=feedback();
+      }else{
+        renderNovelPane(state);
+        status.textContent=feedback();
+      }
+    }catch(err){
+      if(paneCurrent(owner))status.textContent=err?.message||"保存失败，请重试";
+    }finally{
+      phoneWrites.delete(key);
+      if(paneCurrent(owner)){
+        owner[section]++;
+        setPaneBusy(section,false);
+      }else if(paneCurrent(paneOwner)&&paneKey(paneOwner,section)===key){
+        setPaneBusy(section,false);
+        refreshPhoneExtras(selectedId);
+      }
+    }
+  }
+  function renderNovelPane(data,bookId=paneOwner.bookId,index=paneOwner.index){
+    const owner=paneOwner;
+    const shelf=el("novel-shelf"), reader=el("novel-reader");
+    if(!shelf||!reader)return;
+    shelf.replaceChildren(); reader.replaceChildren();
+    owner.novelSnapshot=JSON.stringify(data);
+    const books=Object.values(data?.books||{});
+    if(!books.length){
+      shelf.append(phoneEl("p","hint","书架为空，可导入有权使用的 TXT 正文。"));
+      return;
+    }
+    const active=books.find(book=>book.id===bookId)||books[0];
+    const cached=active.chapters.filter(i=>data.chapters?.[active.id+":"+i]);
+    owner.bookId=active.id;
+    owner.index=active.id===bookId&&cached.includes(index)?index:cached[0];
+    const grid=phoneEl("div","novel-grid");
+    for(const book of books){
+      const prog=data?.progress?.[book.id];
+      const pct=prog?Math.max(0,Math.min(100,Number(prog.percent)||0)):0;
+      const card=paneButton("",()=>renderNovelPane(data,book.id,null),"novel-card");
+      card.setAttribute("aria-pressed",String(book===active));
+      card.append(phoneEl("strong","",book.title));
+      if(book.author) card.append(phoneEl("small","",book.author));
+      card.append(phoneEl("small","",`${(book.chapters||[]).length} 章 · ${pct.toFixed(0)}%`));
+      const bar=phoneEl("div","thin-progress");
+      const fill=phoneEl("span","thin-progress-fill");
+      fill.style.width=pct+"%";
+      bar.append(fill); card.append(bar);
+      grid.append(card);
+    }
+    shelf.append(grid);
+    const nav=phoneEl("div","reader-chapters");
+    for(const i of cached){
+      const chapter=data.chapters[active.id+":"+i];
+      const button=paneButton(chapter.title||("第"+(i+1)+"章"),()=>renderNovelPane(data,active.id,i));
+      button.setAttribute("aria-pressed",String(i===owner.index));
+      nav.append(button);
+    }
+    reader.append(nav);
+    const ch=data.chapters?.[active.id+":"+owner.index];
+    if(!ch)return;
+    const pct=data.progress?.[active.id]?.percent??0;
+    reader.append(phoneEl("div","reader-top",`${active.title} · ${ch.title} · ${Number(pct).toFixed(0)}%`));
+    reader.append(phoneEl("p","reader-body",ch.text));
+    const ref={book_id:active.id,chapter_index:owner.index};
+    const status=el("novel-status");
+    status.textContent="";
+    if(ch.status!=="read"){
+      reader.append(phoneEl("small","","状态：已缓存（未读章节不可写感想）"),
+        paneButton("标记本章已读",()=>writePane(owner,"novel",{...ref,action:"mark_read"},status,()=>"已标记本章已读")));
+      return;
+    }
+    reader.append(phoneEl("small","","状态：已读"));
+    const note=paneField(reader,"写本章读后感",true);
+    reader.append(paneButton("保存感想",()=>{
+      const text=note.value.trim();
+      if(!text){status.textContent="请填写读后感";return;}
+      writePane(owner,"novel",{...ref,action:"add_note",text},status,()=>"已保存感想");
+    }));
+    const notes=(data.notes||[]).filter(n=>n.book_id===active.id&&n.chapter_index===owner.index);
+    if(notes.length)reader.append(phoneEl("small","","已记读后感 "+notes.length+" 条"));
+    for(const n of notes)reader.append(phoneEl("p","reader-note",n.text));
+  }
+  function renderMemoPane(data){
+    const box=el("memo-list"); if(!box)return;
+    box.replaceChildren();
+    const ul=document.createElement("ul");
+    for(const n of (data?.notes||[]).slice(-6).reverse()){
+      ul.append(phoneEl("li","",`[${n.tag||"日常"}] ${n.text}${n.offline?" · 离线待同步":""}`));
+    }
+    for(const ex of (data?.excerpts||[]).slice(-6).reverse()){
+      ul.append(phoneEl("li","",`摘抄（${ex.source_title}）：「${ex.quote}」${ex.note?" · 感想："+ex.note:""}`));
+    }
+    for(const q of (data?.read_later||[]).slice(-4).reverse()){
+      ul.append(phoneEl("li","",`稍后阅读：${q.title} · ${q.consumed?"已读":"待看"}`));
+    }
+    if(!ul.childElementCount) box.append(phoneEl("p","hint","还没有随手记或摘抄。"));
+    else box.append(ul);
+  }
+  function renderCommutePane(data){
+    const box=el("pocket-commute-content"); if(!box)return;
+    box.replaceChildren();
+    if(!data){ box.append(phoneEl("p","hint","暂未加载实况与通勤信息。")); return; }
+    const ul=document.createElement("ul");
+    const w=data.weather||{};
+    ul.append(phoneEl("li","",`天气：${w.summary||w.status||"天气未同步"}${w.temp_c!=null?` ${w.temp_c}°C`:""}`));
+    if(data.current_block) ul.append(phoneEl("li","",`当前：${data.current_block.activity||data.current_block.poi_name||"进行中"}`));
+    if(data.next_block) ul.append(phoneEl("li","",`下一安排：${data.next_block.activity||data.next_block.poi_name||"待定"}（约 ${data.next_in_minutes??0} 分钟后）`));
+    ul.append(phoneEl("li","",data.last_bus_passed?"末班车：已过末班车":`末班车：${(data.last_bus_at||"").slice(11,16)||"23:00"}（约 ${data.last_bus_in_minutes??0} 分钟）`));
+    if(data.as_of) ul.append(phoneEl("li","",`基准时间：${String(data.as_of).slice(0,16).replace("T"," ")}`));
+    box.append(ul);
+  }
+  const musicRenderLabels={
+    rendered:"真唱成曲已生成",provider_unconfigured:"未配置本机真唱引擎（ACE-Step）",
+    vram_busy:"显存忙碌，已自动避让",cancelled:"已取消渲染",
+    failed:"渲染未成功，未记入成长",timeout:"渲染未成功，未记入成长"
+  };
+  function clearMusicPane(){
+    const box=el("pocket-music-content");
+    if(!box)return;
+    for(const audio of box.querySelectorAll("audio")){
+      audio.pause();
+      audio.removeAttribute("src");
+      audio.load();
+    }
+    box.replaceChildren();
+  }
+  function lyricLines(field){
+    return field.value.split(/\r?\n/).map(line=>line.trim()).filter(Boolean);
+  }
+  function musicSnapshot({tracks,songs,sessions}){
+    return JSON.stringify([tracks,songs,sessions]);
+  }
+  function renderMusicPane(data,message="",saved={}){
+    const box=el("pocket-music-content"); if(!box)return;
+    const owner=paneOwner;
+    owner.musicSnapshot=musicSnapshot(data);
+    // Keep unsaved edits in other cards when a write repaints the music pane.
+    const previous=new Map();
+    for(const details of box.querySelectorAll("details")){
+      previous.set(details.dataset.song,details);
+    }
+    function editor(parent,id,cls,label){
+      const details=phoneEl("details",cls);
+      details.dataset.song=id;
+      details.append(phoneEl("summary","",label));
+      parent.append(details);
+      const old=previous.get(id);
+      if(old)details.open=old.open;
+      const reset=id? saved.action==="revise_lyrics"&&saved.song_id===id : saved.action==="create_song";
+      const fields=old&&!reset?Array.from(old.querySelectorAll(".pane-field")):[];
+      function fieldFor(name,multi=false,value=""){
+        const field=paneField(details,name,multi);
+        const prior=fields.shift();
+        field.value=prior&&prior.value!==prior.defaultValue?prior.value:value;
+        field.defaultValue=value;
+        return field;
+      }
+      return {details,field:fieldFor};
+    }
+    clearMusicPane();
+    const status=phoneEl("p","hint",message);
+    status.setAttribute("role","status");
+    box.append(status);
+    const create=editor(box,"","music-create-box","新建歌词草稿");
+    const title=create.field("歌名"), style=create.field("曲风（选填）"), lyrics=create.field("歌词（每行一句）",true);
+    create.details.append(paneButton("创建歌词草稿",()=>{
+      const lines=lyricLines(lyrics);
+      if(!title.value.trim()||!lines.length){status.textContent="请填写歌名和歌词";return;}
+      writePane(owner,"music",{action:"create_song",title:title.value.trim(),style:style.value.trim(),lines},
+        status,()=>"已创建歌词草稿");
+    }));
+    const tracks=data?.tracks||[], songs=data?.songs||[], sessions=data?.sessions||[];
+    if(!tracks.length&&!songs.length){
+      box.append(phoneEl("p","hint","还没有曲目或歌词草稿。"));
+      return;
+    }
+    for(const t of tracks.slice(-3).reverse()){
+      const row=phoneEl("div","music-track-card");
+      row.append(phoneEl("div","music-cover",t.source_kind==="bilibili"?"B":"♪"));
+      const info=phoneEl("div","music-track-info");
+      info.append(phoneEl("strong","",t.title));
+      info.append(phoneEl("small","",`${t.artist||"本地曲库"} · ${t.source_kind}`));
+      const bar=phoneEl("div","thin-progress");
+      const fill=phoneEl("span","thin-progress-fill");
+      const pct=t.duration_sec>0?Math.min(100,Math.round((t.position_sec||0)*100/t.duration_sec)):0;
+      fill.style.width=pct+"%"; bar.append(fill); info.append(bar);
+      const btn=phoneEl("button","music-play-btn",t.playing?"❚❚":"▶");
+      btn.type="button"; btn.disabled=true;
+      row.append(info,btn); box.append(row);
+    }
+    for(const s of songs.slice(-3).reverse()){
+      const card=phoneEl("div","vocal-song-card");
+      card.append(phoneEl("strong","",`练歌房 · ${s.title}${s.style?`（${s.style}）`:""}`));
+      const ul=document.createElement("ul");
+      for(const line of (s.lines||[]).slice(0,6)) ul.append(phoneEl("li","",line));
+      card.append(ul);
+      const chg=Number(s.changed_count??s.last_changed_count??0);
+      card.append(phoneEl("small","",`本次改动 ${chg} 处`));
+      const latest=[...sessions].reverse().find(item=>item.song_id===s.id&&item.status);
+      const renderStatus=phoneEl("small","hint",musicRenderLabels[latest?.status]||"");
+      card.append(renderStatus,paneButton("尝试真唱出歌",()=>writePane(owner,"music",{
+        action:"request_song_render",song_id:s.id,provider_name:"acestep"
+      },renderStatus,result=>musicRenderLabels[result.status]||"渲染未成功，未记入成长"),"music-render-btn"));
+      const revise=editor(card,s.id,"music-revise-box","改词与练声");
+      const lines=revise.field("修改歌词",true,(s.lines||[]).join("\n"));
+      const blocker=revise.field("卡点（选填）"), next=revise.field("下次尝试（选填）");
+      revise.details.append(paneButton("保存改词",()=>{
+        const new_lines=lyricLines(lines);
+        if(!new_lines.length){status.textContent="请填写歌词";return;}
+        writePane(owner,"music",{action:"revise_lyrics",song_id:s.id,new_lines,
+          blocker:blocker.value.trim(),next_try:next.value.trim()},status,result=>
+          result.status==="no_change"||!result.changed_count?"未改动内容，不虚构进步":
+            "已改词 "+result.changed_count+" 处，已记入成长");
+      }),paneButton("记录念白试词（非真唱）",()=>writePane(owner,"music",{
+        action:"record_vocal_practice",song_id:s.id,mode:"spoken_tts"
+      },status,()=>"已记录念白试词（非真唱）")));
+      box.append(card);
+    }
+    for(const sess of sessions.slice(-4).reverse()){
+      const tag=sess.is_real_singing===true?`真唱成曲（${sess.model_name||"引擎"} / ${sess.voice_model||"默认音色"}）`:(sess.label||"练唱/念白试词 · 非真唱");
+      box.append(phoneEl("p","hint",`${tag}${sess.message?" · "+sess.message:sess.note?" · "+sess.note:""}`));
+      if(sess.is_real_singing===true&&sess.audio_file){
+        const player=document.createElement("audio");
+        player.className="music-audio-player";
+        player.controls=true;
+        player.preload="none";
+        player.src=`${(window.cityLifeV2Target?.()?.baseUrl||"")}/api/v2/phone/music/audio?character_id=${encodeURIComponent(selectedId)}&file=${encodeURIComponent(sess.audio_file)}`;
+        box.append(player);
+      }
+    }
+  }
+  let douyinTicket=0, douyinTimer;
+  function stopDouyinPoll(){
+    clearTimeout(douyinTimer);
+    douyinTicket++;
+  }
+  async function loadDouyin(){
+    stopDouyinPoll();
+    const cid=selectedId, target=window.cityLifeV2Target(), ticket=douyinTicket;
+    const box=el("douyin-box"), path="/api/v2/phone/douyin";
+    const current=()=>ticket===douyinTicket&&cid===selectedId&&target===window.cityLifeV2Target();
+    const status=phoneEl("small","","正在读取视频列表…");
+    status.setAttribute("role","status");
+    const list=phoneEl("div","douyin-list"), controls=phoneEl("div","douyin-controls");
+    const identity=phoneEl("strong"), modes=phoneEl("div"), actions=phoneEl("div");
+    const live=phoneEl("small"), autoLabel=phoneEl("label"), auto=phoneEl("input");
+    const query=phoneEl("input"), seconds=phoneEl("input"), duration=phoneEl("label","","试播秒数");
+    live.setAttribute("role","status");
+    auto.type="checkbox";
+    autoLabel.append(auto,"空闲时允许自主刷抖音");
+    query.placeholder="关键词（可选）";
+    query.setAttribute("aria-label",query.placeholder);
+    query.maxLength=80;
+    Object.assign(seconds,{type:"number",min:"10",max:"120",step:"1",required:true});
+    duration.append(seconds);
+    let busy=false, version=0, snapshot="", savedAuto=false;
+    function button(parent,label,action,fields={}){
+      const btn=phoneEl("button","",label);
+      btn.type="button";
+      btn.onclick=()=>send({action,...fields});
+      parent.append(btn);
+      return btn;
+    }
+    const guest=button(modes,"使用游客","set_mode",{mode:"guest"});
+    const login=button(modes,"打开独立 Edge 登录","open_login");
+    const personal=button(modes,"使用个人模式","set_mode",{mode:"personal"});
+    const start=button(actions,"按兴趣刷一条","browse_once");
+    const cancel=button(actions,"取消","cancel_browse");
+    auto.onchange=()=>{
+      const enabled=auto.checked;
+      auto.checked=savedAuto;
+      send({action:"set_auto",enabled});
+    };
+    const saveDuration=button(duration,"保存时长","set_auto");
+    saveDuration.onclick=()=>send({action:"set_auto",enabled:savedAuto},"保存时长");
+    controls.append(identity,modes,autoLabel,query,duration,actions,live);
+    function schedule(){
+      clearTimeout(douyinTimer);
+      if(busy)douyinTimer=setTimeout(poll,1200);
+    }
+    async function poll(){
+      if(!current())return;
+      const seq=version;
+      try{
+        const data=await window.cityLifeV2Fetch(path+"?character_id="+encodeURIComponent(cid),{target});
+        if(current()&&seq===version)render(data);
+      }catch(err){
+        if(current()&&seq===version){
+          live.textContent="状态读取失败，正在重试…";
+          schedule();
+        }
+      }
+    }
+    async function send(payload,label,input){
+      if(!current()||box.hasAttribute("aria-busy"))return;
+      if(["set_auto","browse_once","watch_video"].includes(payload.action)){
+        if(payload.action!=="set_auto"||payload.enabled||label){
+          if(!seconds.reportValidity())return;
+          payload.watch_seconds=seconds.valueAsNumber;
+        }
+        if(payload.action==="browse_once")payload.query=query.value.trim();
+      }
+      version++;
+      clearTimeout(douyinTimer);
+      box.setAttribute("aria-busy","true");
+      status.textContent="";
+      try{
+        const data=await window.cityLifeV2Fetch(path,{target,method:"POST",body:JSON.stringify({character_id:cid,...payload})});
+        if(!current())return;
+        if(input)input.value="";
+        render(data);
+        if(label)status.textContent=label+"成功";
+        if(payload.action==="save_to_memo")refreshPhoneExtras(cid);
+      }catch(err){
+        if(current()){
+          status.textContent=err.message||"操作失败，请稍后重试";
+          schedule();
+        }
+      }finally{
+        if(current())box.removeAttribute("aria-busy");
+      }
+    }
+    function actionForm(parent,label,placeholder,fields,limit){
+      const form=phoneEl("form"), input=phoneEl("input"), submit=phoneEl("button","",label);
+      input.placeholder=placeholder;
+      input.setAttribute("aria-label",placeholder);
+      input.maxLength=limit;
+      input.required=true;
+      submit.type="submit";
+      form.append(input,submit);
+      parent.append(form);
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        const value=input.value.trim();
+        if(value)send(fields(value),label,input);
+      };
+    }
+    function render(data){
+      const info=data.browse;
+      busy=info.busy||info.login_busy;
+      identity.textContent="播放身份 · "+(info.mode==="personal"?"个人模式":"游客");
+      guest.disabled=busy||info.mode==="guest";
+      personal.disabled=busy||!info.has_profile||info.mode==="personal";
+      login.disabled=start.disabled=busy;
+      cancel.disabled=!busy;
+      auto.checked=savedAuto=info.auto_browse;
+      if(!snapshot)seconds.value=info.watch_seconds;
+      live.textContent=[info.status_text||"就绪",info.last_query&&"关键词 · "+info.last_query].filter(Boolean).join(" · ");
+      schedule();
+      const next=JSON.stringify([data.videos,data.notes]);
+      if(snapshot===next){
+        list.querySelectorAll(".douyin-watch").forEach(btn=>btn.disabled=busy);
+        return;
+      }
+      snapshot=next;
+      const drafts=new Map();
+      for(const field of list.querySelectorAll("input")){
+        drafts.set(field.closest("article").dataset.id+field.placeholder,field.value);
+      }
+      list.replaceChildren();
+      if(!data.videos.length)list.append(phoneEl("p","","还没有视频，粘贴标准链接即可加入待看。"));
+      for(const v of [...data.videos].reverse()){
+        const card=phoneEl("article");
+        card.append(phoneEl("strong","",v.title),phoneEl("small","",[v.author,v.watched_sec>0?"已看 "+v.watched_sec+" 秒":"待看"].filter(Boolean).join(" · ")),phoneEl("small","",v.url));
+        card.dataset.id=v.id;
+        const watch=button(card,"打开试播","watch_video",{video_id:v.id});
+        watch.className="douyin-watch";
+        watch.disabled=busy;
+        for(const note of data.notes.filter(n=>n.video_id===v.id)){
+          card.append(phoneEl("p","","感想 · "+note.text));
+        }
+        if(v.watched_sec>0){
+          actionForm(card,"写感想","记录观看感想",text=>({action:"add_note",video_id:v.id,text}),1000);
+          actionForm(card,"收进摘抄本","摘录灵感",quote=>({action:"save_to_memo",video_id:v.id,quote}),4000);
+        }
+        for(const field of card.querySelectorAll("input")){
+          field.value=drafts.get(v.id+field.placeholder)||"";
+        }
+        list.append(card);
+      }
+    }
+    box.setAttribute("aria-busy","true");
+    box.replaceChildren(phoneEl("h2","","抖音"),phoneEl("p","","试播会访问抖音，个人模式使用独立 Edge 登录状态。遇登录或验证码拦截即停止。"),controls);
+    actionForm(box,"添加视频","粘贴标准抖音视频链接",url_or_id=>({action:"add_video",url_or_id}),1024);
+    box.append(status,list);
+    const add=box.querySelector("form button");
+    controls.hidden=true;
+    add.disabled=true;
+    try{
+      const data=await window.cityLifeV2Fetch(path+"?character_id="+encodeURIComponent(cid),{target});
+      if(current()){
+        render(data);
+        status.textContent="";
+        box.removeAttribute("aria-busy");
+        controls.hidden=false;
+        add.disabled=false;
+      }
+    }catch(err){if(current())status.textContent="列表加载失败，请重新进入抖音。";}
+  }
+  function renderTakeoutPane(data,message=""){
+    const box=el("pocket-takeout-content"); if(!box)return;
+    const owner=paneOwner;
+    if(!paneCurrent(owner))return;
+    owner.takeoutSnapshot=JSON.stringify(data);
+    box.replaceChildren();
+    const head=phoneEl("div","tm-balance-bar");
+    const avail=Number(data?.available_balance??0).toFixed(2);
+    const total=Number(data?.wallet_balance??avail).toFixed(2);
+    head.append(
+      phoneEl("strong","",`本地可用 ¥${avail}（钱包 ¥${total}）`),
+      phoneEl("small","","仅写入本地城市账本，已保护保底与储蓄心愿，不接真实下单支付")
+    );
+    const status=phoneEl("p","tm-status",message);
+    status.setAttribute("role","status");
+    box.append(head,status);
+    const tempLabels={hot:"热食",warm:"温热",cold:"冰爽"};
+    for(const shop of (data?.shops||[]).slice(0,8)){
+      const card=phoneEl("article","takeout-shop-card");
+      const meta=phoneEl("div","takeout-shop-head");
+      const dist=shop.distance_km!=null?`${shop.distance_km} km`:"本地图鉴";
+      const srcAt=shop.source_at?String(shop.source_at).slice(5,16).replace("T"," "):"";
+      meta.append(
+        phoneEl("strong","",shop.name),
+        phoneEl("small","",`${dist}${srcAt?" · 刷新 "+srcAt:""}`)
+      );
+      card.append(meta);
+      for(const dish of (shop.items||[])){
+        const row=phoneEl("div","takeout-dish-row");
+        const info=phoneEl("div","takeout-dish-info");
+        info.append(phoneEl("strong","",dish.name));
+        const badges=phoneEl("div","tm-badges");
+        badges.append(
+          phoneEl("span","tm-badge",tempLabels[dish.temp]||"现做"),
+          phoneEl("span","tm-badge",`饱腹 +${dish.fullness}`),
+          phoneEl("span","tm-badge",dish.taste||"家常")
+        );
+        const low=dish.price_range?.[0]??dish.ref_price, high=dish.price_range?.[1]??dish.ref_price;
+        info.append(badges,phoneEl("small","",`参考 ¥${low}-${high}（估 ¥${dish.ref_price} + 配送 ¥${dish.delivery_fee}）`));
+        const btn=paneButton("加入今日菜单",()=>writePane(owner,"takeout",{
+          action:"order",shop_id:shop.shop_id,item_id:dish.item_id
+        },status,res=>res?.order?`已加入今日菜单：${res.order.item_name}（本地账本 -¥${res.order.total_cost}）`:"已加入今日菜单"),"takeout-add-btn");
+        row.append(info,btn);
+        card.append(row);
+      }
+      box.append(card);
+    }
+    const orders=(data?.orders||[]).slice(-6).reverse();
+    if(orders.length){
+      const sec=phoneEl("div","tm-section");
+      sec.append(phoneEl("strong","","近期点餐记录"));
+      for(const o of orders){
+        const line=phoneEl("div","tm-order-row");
+        line.append(
+          phoneEl("span","",`${o.shop_name} · ${o.item_name}`),
+          phoneEl("small","",`¥${Number(o.total_cost||0).toFixed(2)} · ${o.taste||""} · ${String(o.created_at||"").slice(5,16).replace("T"," ")}`)
+        );
+        sec.append(line);
+      }
+      box.append(sec);
+    }
+  }
+  function renderMarketFeedShelves(box,owner,data,status){
+    const kindLabels={outfit:"穿搭",item:"小物",food:"餐饮"};
+    const addFeed=(it)=>writePane(owner,"market",{
+      action:"add_wish",name:it.name,kind:it.kind||"item",ref_price:Number(it.ref_price||0),
+      feed_item_id:it.item_id,source_label:it.source_label||"市集发现"
+    },status,()=>`已种草「${it.name}」（未扣款）`);
+    // 1. 本期上新 (horizontal scroll, 7-day orange TTL badge)
+    const dropSec=phoneEl("div","tm-section market-drops-sec");
+    const dropHead=phoneEl("div","market-sec-head");
+    dropHead.append(
+      phoneEl("strong","",`本期上新（${(data?.fresh_drops||[]).length} · 7天有效）`),
+      paneButton("刷新货架",()=>writePane(owner,"market",{action:"refresh_feed"},status,()=>"已按季节与最近经历刷新市集货架"))
+    );
+    dropSec.append(dropHead);
+    const drops=data?.fresh_drops||[];
+    if(drops.length){
+      const rail=phoneEl("div","market-drop-rail");
+      for(const it of drops){
+        const card=phoneEl("article","market-drop-card");
+        card.append(
+          phoneEl("span","market-ttl-badge",`剩 ${Math.max(1,Number(it.ttl_days_left||7))} 天`),
+          phoneEl("span","tm-badge",kindLabels[it.kind]||"小物"),
+          phoneEl("strong","",it.name),
+          phoneEl("small","",it.price_known?`参考 ¥${Number(it.ref_price).toFixed(0)}`:"未定价"),
+          phoneEl("p","market-reason-hl",it.reason||it.source_label||"本期精选"),
+          paneButton("收进种草单",()=>addFeed(it))
+        );
+        rail.append(card);
+      }
+      dropSec.append(rail);
+    }else{
+      dropSec.append(phoneEl("p","tm-empty","点右上角「刷新货架」，按当前季节与天气拉取本期 7 天上新。"));
+    }
+    box.append(dropSec);
+    // 2. 逛街发现 (2-col grid, gray source+date + highlighted reason)
+    const discSec=phoneEl("div","tm-section market-discoveries-sec");
+    discSec.append(phoneEl("strong","",`逛街发现（${(data?.discoveries||[]).length}）`));
+    const discs=data?.discoveries||[];
+    if(discs.length){
+      const dGrid=phoneEl("div","market-grid");
+      for(const it of discs.slice().reverse()){
+        const unpriced=!it.price_known||Number(it.ref_price||0)<=0;
+        const card=phoneEl("article","market-card"+(unpriced?" market-card-unpriced":""));
+        const dayStr=String(it.source_at||"").slice(5,10);
+        card.append(
+          phoneEl("span","market-source-meta",`${it.source_label||"逛街灵感"}${dayStr?" · "+dayStr:""}`),
+          phoneEl("strong","",it.name),
+          phoneEl("p","market-reason-hl",it.reason||"逛街时顺手记下的好物"),
+          phoneEl("small","",unpriced?"未定价（种草后需填参考价才可入手）":`参考 ¥${Number(it.ref_price).toFixed(0)}${it.color_material?" · "+it.color_material:""}`),
+          paneButton("收进种草单",()=>addFeed(it))
+        );
+        dGrid.append(card);
+      }
+      discSec.append(dGrid);
+    }else{
+      discSec.append(phoneEl("p","tm-empty","逛店、刷视频或记随手记后，点「刷新货架」就会在这里孵化心动好物（绝不自动扣钱）。"));
+    }
+    box.append(discSec);
+    // 3. 室友推荐 (auto-hidden for single-pet users)
+    if(data?.has_roommates){
+      const rmSec=phoneEl("div","tm-section market-roommates-sec");
+      const picks=data?.roommate_picks||[];
+      rmSec.append(phoneEl("strong","",`室友推荐（${picks.length}）`));
+      if(picks.length){
+        for(const it of picks.slice().reverse()){
+          const card=phoneEl("article","market-card");
+          const row=phoneEl("div","market-rm-row");
+          const sender=String(it.from_name||it.from_cid||"室");
+          const body=phoneEl("div","market-rm-body");
+          body.append(
+            phoneEl("span","market-source-meta",`${sender} 安利了 · ${kindLabels[it.kind]||"小物"}`),
+            phoneEl("strong","",it.name),
+            phoneEl("p","market-reason-hl",it.banter||it.reason||"室友实测安利"),
+            phoneEl("small","",it.price_known?`参考 ¥${Number(it.ref_price).toFixed(0)}`:"未定价")
+          );
+          row.append(phoneEl("span","market-rm-avatar",sender.slice(0,1)),body);
+          card.append(row,paneButton("也收进种草单",()=>addFeed(it)));
+          rmSec.append(card);
+        }
+      }else{
+        rmSec.append(phoneEl("p","tm-empty","同城室友入手新好物后，会在这里留下一句安利，钱包与心愿完全独立。"));
+      }
+      box.append(rmSec);
+    }
+  }
+  function renderMarketPacksSection(box,owner,data,status){
+    const packs=data?.catalog_packs||[];
+    const det=document.createElement("details");
+    det.className="market-packs-box";
+    if(owner.marketPacksOpen)det.open=true;
+    det.addEventListener("toggle",()=>{owner.marketPacksOpen=det.open;});
+    det.append(phoneEl("summary","",`开放图鉴包（已装 ${packs.length} 包 · 导入/更新 JSON）`));
+    const inner=phoneEl("div","market-packs-inner");
+    for(const pk of packs){
+      const card=phoneEl("div","market-pack-card");
+      const head=phoneEl("div","market-sec-head");
+      head.append(
+        phoneEl("strong","",`${pk.name} v${pk.version}（${pk.item_count} 件）`),
+        paneButton("移除",()=>writePane(owner,"market",{action:"remove_pack",pack_id:pk.pack_id},status,()=>`已移除图鉴包「${pk.name}」`))
+      );
+      card.append(head,phoneEl("small","market-source-meta",`来源：${pk.source||"本地 JSON"} · 导入于 ${String(pk.imported_at||"").slice(0,16).replace("T"," ")}`));
+      const pGrid=phoneEl("div","market-grid");
+      owner.marketExpandedPacks=owner.marketExpandedPacks||{};
+      const allPackItems=pk.items||[];
+      const expanded=Boolean(owner.marketExpandedPacks[pk.pack_id]);
+      const shownItems=expanded?allPackItems:allPackItems.slice(0,12);
+      for(const it of shownItems){
+        const unpriced=!it.price_known||Number(it.ref_price||0)<=0;
+        const ic=phoneEl("article","market-card"+(unpriced?" market-card-unpriced":""));
+        ic.append(
+          phoneEl("strong","",it.name),
+          phoneEl("small","",unpriced?"未定价（暂不可直接入手）":`参考 ¥${Number(it.ref_price).toFixed(0)}`),
+          paneButton("收进种草单",()=>writePane(owner,"market",{
+            action:"add_wish",name:it.name,kind:it.kind||"item",ref_price:Number(it.ref_price||0),
+            feed_item_id:it.item_id,source_label:it.source_label||`图鉴包 · ${pk.name}`
+          },status,()=>`已种草「${it.name}」（未扣款）`))
+        );
+        pGrid.append(ic);
+      }
+      card.append(pGrid);
+      if(allPackItems.length>12){
+        card.append(paneButton(expanded?`收起（共 ${allPackItems.length} 件）`:`展开全部（共 ${allPackItems.length} 件）`,()=>{
+          owner.marketExpandedPacks[pk.pack_id]=!expanded;
+          renderMarketPane(data,"");
+        }));
+      }
+      inner.append(card);
+    }
+    const jsonArea=paneField(inner,'粘贴 JSON 图鉴包（含 pack_id, name, version, items）',true);
+    jsonArea.classList.add("market-pack-input");
+    const fileInput=document.createElement("input");
+    fileInput.type="file";fileInput.accept=".json,application/json";fileInput.className="market-img-input";
+    fileInput.setAttribute("aria-label","选择本地 JSON 图鉴包文件");
+    fileInput.addEventListener("change",async()=>{
+      const f=fileInput.files?.[0];
+      if(!f)return;
+      if(f.size>200000){status.textContent="图鉴包 JSON 不能超过 200 KB";return;}
+      jsonArea.value=await f.text();
+    });
+    const pActs=phoneEl("div","tm-actions");
+    pActs.append(
+      paneButton("导入 / 更新图鉴包",()=>{
+        const raw=jsonArea.value.trim();
+        if(!raw){status.textContent="请先粘贴或选择 JSON 图鉴包";return;}
+        owner.marketPacksOpen=true;
+        writePane(owner,"market",{action:"import_pack",pack_json:raw},status,()=>"已导入/更新 JSON 图鉴包");
+      },"market-primary-btn"),
+      paneButton("填入示例包",()=>{
+        jsonArea.value=JSON.stringify({
+          pack_id:"cozy_demo",name:"暖冬小屋示例包",version:"1.0.0",source:"本地示例 JSON",
+          items:[{name:"奶油格纹羊毛毯",kind:"item",ref_price:118,color_material:"奶油格纹羊毛",reason:"窝在沙发看书盖腿超暖和"}]
+        },null,2);
+      })
+    );
+    inner.append(fileInput,pActs);
+    det.append(inner);
+    box.append(det);
+  }
+  function renderMarketPane(data,message="",parsedDraft=null){
+    const box=el("pocket-market-content"); if(!box)return;
+    const owner=paneOwner;
+    if(!paneCurrent(owner))return;
+    owner.marketSnapshot=JSON.stringify(data);
+    box.replaceChildren();
+    const head=phoneEl("div","tm-balance-bar");
+    const avail=Number(data?.available_balance??0).toFixed(2);
+    const total=Number(data?.wallet_balance??avail).toFixed(2);
+    head.append(
+      phoneEl("strong","",`本地可用 ¥${avail}（钱包 ¥${total}）`),
+      phoneEl("small","","种草不等于消费 · 价格均为参考价 · 攒够后收入衣柜或物品才扣本地账本")
+    );
+    const status=phoneEl("p","tm-status",message);
+    status.setAttribute("role","status");
+    box.append(head,status);
+    renderMarketFeedShelves(box,owner,data,status);
+    // Paste & parse + editable draft form
+    const draftBox=phoneEl("div","market-draft-box");
+    draftBox.append(phoneEl("strong","","粘贴种草 / 上传商品参考图"));
+    const pasteArea=paneField(draftBox,"粘贴商品文案（如：浅蓝棉麻连衣裙 ¥188）",true);
+    pasteArea.classList.add("market-paste-input");
+    const nameField=paneField(draftBox,"商品名称（可修改）");
+    nameField.classList.add("market-draft-name");
+    const kindSelect=document.createElement("select");
+    kindSelect.className="pane-field market-draft-kind";
+    kindSelect.setAttribute("aria-label","商品品类");
+    for(const [val,label] of [["outfit","穿搭服饰（入手同步衣柜）"],["item","生活小物"],["food","美食参考"]]){
+      const opt=document.createElement("option");opt.value=val;opt.textContent=label;kindSelect.append(opt);
+    }
+    const priceField=paneField(draftBox,"参考价（元，>0 才可入手，非实付）");
+    priceField.classList.add("market-draft-price");
+    priceField.type="number";priceField.min="0";priceField.max="1000000";priceField.step="1";
+    const matField=paneField(draftBox,"颜色 / 材质（选填）");
+    matField.classList.add("market-draft-mat");
+    const tagsField=paneField(draftBox,"ComfyUI 穿搭英文词条（服饰选填）");
+    tagsField.classList.add("market-draft-tags");
+    const imgInput=document.createElement("input");
+    imgInput.type="file";imgInput.accept="image/png,image/jpeg,image/webp";imgInput.className="market-img-input";
+    imgInput.setAttribute("aria-label","附带本地商品参考图（仅作图鉴留存，PNG/JPG/WebP，最多4MB）");
+    if(parsedDraft){
+      nameField.value=parsedDraft.name||"";
+      kindSelect.value=parsedDraft.kind||"item";
+      priceField.value=parsedDraft.price_known&&parsedDraft.ref_price>0?String(parsedDraft.ref_price):"";
+      matField.value=parsedDraft.color_material||"";
+      tagsField.value=parsedDraft.prompt_tags||"";
+    }
+    const formActions=phoneEl("div","tm-actions");
+    formActions.append(
+      paneButton("解析参考草稿",()=>{
+        const raw=pasteArea.value.trim();
+        if(!raw){status.textContent="请先粘贴一段商品文案";return;}
+        writePane(owner,"market",{action:"parse_text",raw_text:raw},status,()=>"已解析为可编辑参考草稿，请确认后加入种草单");
+      }),
+      paneButton("加入种草单",async()=>{
+        const name=nameField.value.trim();
+        const price=Number(priceField.value||0);
+        if(!name){status.textContent="请填写商品名称";return;}
+        if(!Number.isFinite(price)||price<0){status.textContent="请填写有效参考价";return;}
+        let image_base64="";
+        const file=imgInput.files?.[0];
+        if(file){
+          if(file.size>4*1024*1024){status.textContent="商品参考图不能超过 4 MB";return;}
+          const bytes=new Uint8Array(await file.arrayBuffer());
+          let bin="";for(let i=0;i<bytes.length;i++)bin+=String.fromCharCode(bytes[i]);
+          image_base64=btoa(bin);
+        }
+        writePane(owner,"market",{
+          action:"add_wish",name,kind:kindSelect.value,ref_price:price,
+          color_material:matField.value.trim(),prompt_tags:tagsField.value.trim(),
+          source_label:"手动种草",image_base64
+        },status,()=>"已收入种草单（未扣款）");
+      },"market-primary-btn")
+    );
+    draftBox.append(kindSelect,priceField,matField,tagsField,imgInput,formActions);
+    box.append(draftBox);
+    // Wishlist grid
+    const wishSec=phoneEl("div","tm-section");
+    wishSec.append(phoneEl("strong","",`种草心愿单（${(data?.wishlist||[]).length}）`));
+    const grid=phoneEl("div","market-grid");
+    const kindLabels={outfit:"穿搭",item:"小物",food:"餐饮"};
+    const statusLabels={wishlist:"种草中",saving:"攒钱心愿",acquired:"已入手"};
+    for(const item of (data?.wishlist||[]).slice().reverse()){
+      const card=phoneEl("article","market-card");
+      card.dataset.status=item.status||"wishlist";
+      if(item.image_filename){
+        const img=document.createElement("img");
+        img.className="market-card-img";
+        img.alt=item.name;
+        img.loading="lazy";
+        img.src=`${owner.target.baseUrl}/api/v2/phone/market/image?character_id=${encodeURIComponent(owner.cid)}&file=${encodeURIComponent(item.image_filename)}`;
+        card.append(img);
+      }
+      const badges=phoneEl("div","tm-badges");
+      badges.append(
+        phoneEl("span","tm-badge",kindLabels[item.kind]||"小物"),
+        phoneEl("span","tm-badge market-status-badge",statusLabels[item.status]||"种草中")
+      );
+      const hasPrice=Number(item.ref_price||0)>0;
+      card.append(badges,phoneEl("strong","",item.name),phoneEl("small","",`${hasPrice?"参考价 ¥"+Number(item.ref_price).toFixed(0):"待填参考价"}${item.color_material?" · "+item.color_material:""}`));
+      const pct=Math.max(0,Math.min(100,Number(item.progress_pct??0)));
+      const prog=phoneEl("div","market-progress");
+      const fill=phoneEl("span","market-progress-fill");
+      fill.style.width=pct+"%";
+      prog.append(fill);
+      card.append(prog,phoneEl("small","",!hasPrice?"需先填写参考价后才能攒钱入手":item.status==="saving"?`心愿已预留 ¥${Number(item.saved_amount||0).toFixed(0)}（${pct}%）`:`当前可用进度 ${pct}%`));
+      const act=phoneEl("div","tm-actions");
+      if(item.status!=="saving"){
+        const saveBtn=paneButton("设为攒钱心愿",()=>writePane(owner,"market",{action:"set_saving",item_id:item.item_id},status,()=>`已将「${item.name}」设为攒钱心愿`));
+        if(!hasPrice){saveBtn.disabled=true;saveBtn.dataset.locked="1";}
+        act.append(saveBtn);
+      }
+      const acquireLabel=item.kind==="outfit"?"攒够啦·收入衣柜":"攒够啦·收入物品";
+      const buyBtn=paneButton(acquireLabel,()=>writePane(owner,"market",{action:"acquire",item_id:item.item_id},status,()=>`心愿达成！已收入「${item.name}」`),"market-primary-btn");
+      if(!hasPrice||pct<100){buyBtn.disabled=true;buyBtn.dataset.locked="1";}
+      act.append(buyBtn,paneButton("移出",()=>writePane(owner,"market",{action:"remove_wish",item_id:item.item_id},status,()=>`已移出「${item.name}」`)));
+      card.append(act);
+      grid.append(card);
+    }
+    if(!grid.childElementCount){
+      grid.append(phoneEl("p","tm-empty","种草单还空着，去下面四季图鉴逛逛，或者粘贴一件心仪小物吧。"));
+    }
+    wishSec.append(grid);
+    box.append(wishSec);
+    if((data?.acquired_items||[]).length){
+      const acqSec=phoneEl("div","tm-section");
+      acqSec.append(phoneEl("strong","",`心愿达成记录（${data.acquired_items.length}）`));
+      for(const it of data.acquired_items.slice(-8).reverse()){
+        const row=phoneEl("div","tm-order-row");
+        const rActs=phoneEl("div","tm-actions");
+        if(data?.has_roommates){
+          rActs.append(paneButton("安利室友",()=>writePane(owner,"market",{action:"share_acquired",item_id:it.item_id},status,()=>`已把「${it.name}」安利给同城室友`)));
+        }
+        rActs.append(paneButton("移出记录",()=>writePane(owner,"market",{action:"remove_wish",item_id:it.item_id},status,()=>`已移出记录「${it.name}」`)));
+        row.append(phoneEl("span","",`${it.name} · ¥${Number(it.ref_price||0).toFixed(0)}`),rActs);
+        acqSec.append(row);
+      }
+      box.append(acqSec);
+    }
+    // Open seasonal catalog
+    const catSec=phoneEl("div","tm-section");
+    catSec.append(phoneEl("strong","","四季穿搭与小物开放图鉴"));
+    const filters=phoneEl("div","tm-actions");
+    const activeFilter=owner.marketFilter||"all";
+    for(const [fk,fl] of [["all","全部"],["outfit","四季穿搭"],["item","生活小物"]]){
+      const fb=paneButton(fl,()=>{owner.marketFilter=fk;renderMarketPane(data,"");});
+      fb.setAttribute("aria-pressed",String(activeFilter===fk));
+      filters.append(fb);
+    }
+    catSec.append(filters);
+    const catGrid=phoneEl("div","market-grid");
+    const catList=(data?.catalog||[]).filter(c=>activeFilter==="all"||c.kind===activeFilter);
+    for(const c of catList){
+      const card=phoneEl("article","market-card market-catalog-card");
+      card.append(
+        phoneEl("span","tm-badge",c.kind==="outfit"?`穿搭 · ${c.season}`:"日常小物"),
+        phoneEl("strong","",c.name),
+        phoneEl("small","",`参考 ¥${c.price_range?.[0]}-${c.price_range?.[1]} · ${c.color_material}`),
+        paneButton("收进种草单",()=>writePane(owner,"market",{
+          action:"add_wish",name:c.name,kind:c.kind,ref_price:c.ref_price,
+          catalog_id:c.item_id,source_label:"开放图鉴"
+        },status,()=>`已种草「${c.name}」（未扣款）`))
+      );
+      catGrid.append(card);
+    }
+    catSec.append(catGrid);
+    box.append(catSec);
+    if((data?.owned_items||[]).length){
+      const ownedSec=phoneEl("div","tm-section");
+      ownedSec.append(phoneEl("strong","",`已入手小物（${data.owned_items.length}）`));
+      for(const it of data.owned_items.slice(-8).reverse()){
+        ownedSec.append(phoneEl("small","",`· ${it.name}（参考 ¥${Number(it.ref_price||0).toFixed(0)}）`));
+      }
+      box.append(ownedSec);
+    }
+    renderMarketPacksSection(box,owner,data,status);
+  }
+  const autonomyOptions={
+    novel:[["novel_auto","空闲时自主续读小说并记感想"],["novel_fetch_public","无未读章节时允许从公版书源找新章"]],
+    music:[["music_auto","空闲时自主写词改词练声"],["auto_sing_render","空闲且显存空闲时允许自动调用本机真唱（每日最多1首）"]],
+    memo:[["memo_auto","看小说/刷抖音/练歌后自动收进随手记"]],
+    takeout:[["takeout_auto","空闲且预算充足时允许自主点外卖加餐（每日最多1次）"]],
+    market:[["market_auto","空闲时自主逛街种草进心愿单（绝不自动花钱）"]]
+  };
+  function renderAutonomy(owner,state){
+    owner.autonomy=state;
+    for(const [kind,options] of Object.entries(autonomyOptions)){
+      const panel=el("pocket-"+kind);
+      if(!panel)continue;
+      let bar=panel.querySelector(".phone-autonomy");
+      if(!bar){
+        bar=phoneEl("fieldset","phone-autonomy");
+        const count=phoneEl("legend"), status=phoneEl("small");
+        status.setAttribute("role","status");
+        bar.append(count);
+        for(const [name,text] of options){
+          const label=phoneEl("label"), input=phoneEl("input");
+          input.type="checkbox";
+          input.name=name;
+          input.addEventListener("change",()=>saveAutonomy(owner,{action:"update",[name]:input.checked},status));
+          label.append(input,phoneEl("span","",text));
+          bar.append(label);
+        }
+        const runLabels={novel:"现在自主看一章",music:"现在自主练一次",takeout:"现在自主选一顿",market:"现在自主逛一次"};
+        if(runLabels[kind])bar.append(paneButton(runLabels[kind],
+          ()=>saveAutonomy(owner,{action:"run_now",kind},status)));
+        bar.append(status);
+        panel.querySelector("summary").after(bar);
+      }
+      for(const [name] of options)bar.elements.namedItem(name).checked=state[name]===true;
+      const singing=state.runtime?.rendering?(state.runtime.cancelling?" · 正在取消":" · 渲染中"):"";
+      bar.querySelector("legend").textContent="今日"+({
+        novel:`续读 ${state.novel_today}/2 章`,
+        music:`练习 ${state.music_today}/2 次 · 真唱 ${state.sing_today}/1 首${singing}`,
+        memo:`自动收录 ${state.memo_today}/3 条`,
+        takeout:`自主点餐 ${state.takeout_today||0}/1 次`,
+        market:`自主种草 ${state.market_today||0}/1 次`
+      })[kind];
+      bar.disabled=phoneWrites.has(paneKey(owner,"autonomy"))||phoneWrites.has(paneKey(owner,kind));
+    }
+  }
+  async function saveAutonomy(owner,payload,status){
+    if(!paneCurrent(owner))return;
+    const key=paneKey(owner,"autonomy");
+    if(phoneWrites.has(key))return;
+    phoneWrites.add(key);
+    phoneExtrasTicket++;
+    for(const bar of document.querySelectorAll(".phone-autonomy"))bar.disabled=true;
+    status.textContent=payload.kind?"正在执行…":"正在保存…";
+    try{
+      const state=await window.cityLifeV2Fetch("/api/v2/phone/autonomy",{
+        target:owner.target,method:"POST",body:JSON.stringify({character_id:owner.cid,...payload})
+      });
+      if(!paneCurrent(owner))return;
+      owner.autonomy=state;
+      const result=state.result;
+      const doneText={novel:"已读一章并写下感想",music:"已完成一次练习",takeout:"已按预算点好一顿外卖",market:"已逛街种草一件心仪好物"};
+      const cap={novel:2,music:2,takeout:1,market:1}[payload.kind]||1;
+      status.textContent=!result?"设置已保存":result.acted?
+        (doneText[payload.kind]||"已执行"):
+        result.reason||(!state[payload.kind+"_auto"]?"请先开启自主行为":
+          (state[payload.kind+"_today"]||0)>=cap?"今日次数已用完":"暂无可执行内容");
+    }catch(err){
+      if(paneCurrent(owner))status.textContent=err?.message||"操作失败，请重试";
+    }finally{
+      phoneWrites.delete(key);
+      if(paneCurrent(owner))renderAutonomy(owner,owner.autonomy);
+      if(paneCurrent(paneOwner)&&paneKey(paneOwner,"autonomy")===key)refreshPhoneExtras(selectedId);
+    }
+  }
+  async function refreshPhoneExtras(cidArg){
+    const cid=cidArg||selectedId, target=window.cityLifeV2Target&&window.cityLifeV2Target();
+    if(!cid||!target?.serverId)return;
+    const owner=paneOwner;
+    if(!paneCurrent(owner))return;
+    const {novel,music,memo,takeout,market}=owner;
+    const ticket=++phoneExtrasTicket, q=`?character_id=${encodeURIComponent(cid)}`;
+    const fetchOne=p=>window.cityLifeV2Fetch("/api/v2/phone/"+p+q,{target}).catch(()=>null);
+    const [nv,mm,cm,mu,au,tk,mk]=await Promise.all(["novel","memo","commute","music","autonomy","takeout","market"].map(fetchOne));
+    if(ticket!==phoneExtrasTicket||cid!==selectedId||!paneCurrent(owner))return;
+    if(au&&!phoneWrites.has(paneKey(owner,"autonomy")))renderAutonomy(owner,au);
+    // Background polls must not interrupt reading, typing or playback.
+    const canUpdate=(section,version)=>version===owner[section]&&!phoneWrites.has(paneKey(owner,section));
+    if(nv&&canUpdate("novel",novel)&&owner.novelSnapshot!==JSON.stringify(nv)&&
+        !el("novel-reader").querySelector("textarea")?.value)renderNovelPane(nv);
+    if(mm&&canUpdate("memo",memo))renderMemoPane(mm);
+    if(cm) renderCommutePane(cm);
+    if(mu&&canUpdate("music",music)&&owner.musicSnapshot!==musicSnapshot(mu))renderMusicPane(mu);
+    if(tk&&canUpdate("takeout",takeout)&&owner.takeoutSnapshot!==JSON.stringify(tk))renderTakeoutPane(tk);
+    if(mk&&canUpdate("market",market)&&owner.marketSnapshot!==JSON.stringify(mk)&&
+        !el("pocket-market-content")?.querySelector(".market-draft-name")?.value&&
+        !el("pocket-market-content")?.querySelector(".market-paste-input")?.value&&
+        !el("pocket-market-content")?.querySelector(".market-pack-input")?.value)renderMarketPane(mk);
+  }
+  el("novel-import")?.addEventListener("click",()=>{
+    const title=el("novel-title").value.trim()||"本地导入";
+    writePane(paneOwner,"novel",{action:"import_txt",title,text:el("novel-text").value},
+      el("novel-status"),()=>"已导入本地 TXT");
+  });
+  el("memo-add")?.addEventListener("click",()=>{
+    writePane(paneOwner,"memo",{action:"add_note",text:el("memo-text").value},
+      el("memo-status"),()=>"已保存随手记");
+  });
+  for(const kind of ["mail","note"]){
+    el("pocket-ai-"+kind).onchange=e=>{
+      const enabled=e.target.checked;
+      if(enabled&&!confirm("复用本角色的云端娱乐模型，可能增加输出费用。发送兴趣、情绪、近期主题和活动统计。AI 私聊还会发送伙伴代号、关系档位和来信话题标签，多轮模式还包含近期共同活动类别。不会发送私信、笔记原文，也不接真实 QQ。")){
+        e.target.checked=false;return;
+      }
+      syncPhone("auto_"+kind,enabled);
+    };
+  }
+  el("circle-on").onchange=e=>{
+    const on=e.target.checked;
+    if(on&&!confirm("仅限同城虚拟群聊。当前话题和最近三句群消息会交给参与者的娱乐模型，不含私聊和笔记。不发到真实 QQ 或星邮。")){
+      e.target.checked=false; return;
+    }
+    syncPhone(on?"group_on":"group_off",on?phoneData.writing.scope:null);
+  };
+  el("circle-read").onclick=()=>syncPhone("group_read",phoneData.pocket.group.messages[0].id);
+  el("echo-switch").onchange=e=>syncPhone("digital_echo",e.target.checked);
+  el("pocket-multi").onchange=e=>syncPhone("multi_chat",e.target.checked);
+  el("pocket-works").onchange=e=>{
+    const on=e.target.checked;
+    if(on&&!confirm("作品只在虚拟 QQ 送达双方已授权的同城伙伴。新完成的 AI 专栏标题、改稿、寄语和点评会交给双方的娱乐模型阅读。每天最多分享或点评一次。不开启外部投递。")){
+      e.target.checked=false;return;
+    }
+    syncPhone(on?"work_share_on":"work_share_off",on?phoneData.writing.scope:null);
+  };
+  el("pocket-switch").onchange=e=>syncPhone("mail_mode",e.target.checked);
+  el("pocket-add").onclick=()=>{
+    const text=el("pocket-input").value.trim();
+    if(!text)return showToast("先写点内容吧");
+    if(phoneData?.pocket?.notes.some(n=>n.text===text))return showToast("已经记下过这句话了");
+    syncPhone("note_add",text);
+  };
+
+  const materialsBox=el("material-box"), materialsList=el("material-list");
+  let materialTicket=0, materialSource="computer", materialPage=0, materialOwner="";
+  let probeTicket=0;
+  function showPostStatus(status){
+    const labels={idle:"空闲",busy:"忙碌",missing:"无状态文件",unsupported:"系统不支持",unknown:"未知",unchecked:"未检测"};
+    const line=!status?.mapped?"当前角色没有对应的星邮账号。":!status.configured?
+      "未启用调度避让，请在共享城市主端配置星邮目录。":
+      "星邮会话 · "+labels[status.turn]+"　旧版视频 · "+labels[status.video]+
+      (status.turn==="busy"||status.video==="busy"?"　新活动暂缓":"")+
+      (status.video==="unknown"?"　阅读暂缓":"");
+    el("post-busy").textContent=line;
+    el("phone-guard").textContent=line;
+  }
+  el("post-probe").onclick=async()=>{
+    const ticket=++probeTicket,cid=selectedId,target=window.cityLifeV2Target();
+    const output=el("post-bridge");
+    const current=()=>ticket===probeTicket && target===window.cityLifeV2Target() && selectedId===cid && materialsBox.open;
+    output.textContent="正在核对本机桥接…";
+    try{
+      const r=await window.cityLifeV2Fetch("/api/v2/starpost-status",{target,method:"POST",body:JSON.stringify({character_id:cid})});
+      if(!current()||r.character_id!==cid)return;
+      const map={online:"账号在线",offline:"账号离线",unmapped:"没有对应账号",paused:"已暂停",unavailable:"无法连接",unknown:"状态未知"};
+      output.textContent="本次检测 · "+(map[r.bridge]||"状态未知");
+      showPostStatus(r);
+    }catch(e){if(current())output.textContent="未能读取桥接状态";}
+  };
+  el("material-auto").onchange=e=>syncPhone("material_auto",e.target.checked);
+  function closeMaterials(){
+    probeTicket++;
+    el("post-bridge").textContent="";
+
+    materialTicket++;
+    materialsBox.open=false;
+    materialPage=0;
+    materialSource=bay.dataset.device==="pc"?"shelf":"computer";
+    materialsList.replaceChildren();
+    el("material-picks").replaceChildren();
+    el("material-tip").textContent="";
+    el("material-pages").hidden=true;
+  }
+  function setupMaterials(data){
+    const pc=bay.dataset.device==="pc";
+    const owner=data?.character_id || "";
+    if(owner!==materialOwner || !owner){
+      closeMaterials();
+      materialOwner=owner;
+    }
+    materialsBox.hidden=!data?.material_refs || bay.dataset.device==="tv";
+    el("material-heading").textContent=pc?"来自手机":"来自电脑";
+    el("material-sources").hidden=!pc;
+    el("auto-source").hidden=!pc || typeof data?.material_auto!=="boolean";
+    if(!phoneBusy)el("material-auto").checked=!!data?.material_auto;
+    el("material-auto").disabled=phoneBusy || !data?.enabled;
+    el("post-check").hidden=!data?.starpost_status;
+    el("post-probe").disabled=!data?.starpost_status?.mapped;
+    if(!materialsBox.open)materialSource=pc?"shelf":"computer";
+  }
+  async function loadMaterials(page=0){
+    const cid=selectedId, target=window.cityLifeV2Target(), source=materialSource;
+    if(!materialsBox.open || !target?.serverId || cid!==materialOwner || target!==phoneTarget)return;
+    const ticket=++materialTicket;
+    const current=()=>ticket===materialTicket && target===window.cityLifeV2Target() &&
+      cid===selectedId && cid===materialOwner && materialsBox.open && source===materialSource;
+    const tip=el("material-tip"), picks=el("material-picks");
+    materialPage=page;
+    tip.textContent="正在读取本机记录…";
+    materialsList.replaceChildren();
+    picks.replaceChildren();
+    el("material-pages").hidden=true;
+    for(const btn of el("material-sources").querySelectorAll("button"))
+      btn.setAttribute("aria-pressed",String(btn.dataset.src===source));
+    const refs=phoneData?.material_refs || {};
+    function action(parent,text,use,row){
+      const btn=albumNode("button",text);
+      btn.type="button";
+      btn.disabled=phoneBusy || !!row && !phoneData?.enabled;
+      btn.onclick=()=>{
+        if(!current() || phoneBusy)return;
+        if(row && refs[use] && !confirm("替换这项用途之前选的素材？"))return;
+        syncPhone(row?"material_pick":"material_drop",row?{use,id:row.id,day:row.day,kind:row.kind}:{use});
+      };
+      parent.append(btn);
+    }
+    if(source!=="computer"){
+      if(refs.write)action(picks,"取消练笔素材","write");
+      if(refs.trip)action(picks,"取消旅行参考","trip");
+    }
+    try{
+      const result=await window.cityLifeV2Fetch("/api/v2/materials",{
+        target,method:"POST",body:JSON.stringify({character_id:cid,source,page})
+      });
+      if(!current() || result.character_id!==cid || result.source!==source)return;
+      const labels={web:"网页收藏",video:"视频收藏",photo:"相册",note:"笔记",draft:"专栏原稿",work:"专栏改稿",mix:"混音配方",trip:"旅行对比"};
+      tip.textContent=({computer:"只读预览 · 原稿、改稿、混音与最近比较的两地",
+        memo:"本机灵感 · 摘抄与感想独立展示", notes:"仅供查看，不用于练笔或旅行。",photos:"近 30 天 · 练笔只参考照片类别，不识别画面。",
+        shelf:"下次自主起稿时参考主题。旅行只参考匹配的城市，不预订。"})[source];
+      if(!result.total)tip.textContent+="　暂无记录";
+      if(!phoneData.enabled && ["shelf","photos"].includes(source))tip.textContent+="　启用数字生活后可选素材。";
+      for(const row of result.items){
+        const card=albumNode("article","","material-entry");
+        card.dataset.kind=row.kind;
+        if(row.kind==="photo" && row.url.startsWith("/media?")){
+          const img=albumNode("img");
+          img.src=target.baseUrl+row.url;
+          img.alt=row.title;
+          img.loading="lazy";
+          img.onerror=()=>{card.replaceChildren(albumNode("small","原图已失效，请刷新"));};
+          card.append(img);
+        }
+        const stamp=source==="memo"?row.at.slice(0,10):row.day || (row.at?new Date(row.at*1000).toLocaleDateString("zh-CN"):"");
+        card.append(albumNode("small",labels[row.kind]+" · "+stamp));
+        if(!["note","trip"].includes(row.kind))card.append(albumNode("strong",row.title));
+        if(source==="memo")card.append(albumNode("strong",row.title),albumNode("blockquote",row.quote));
+        if(row.text)card.append(albumNode("p",row.text));
+        if(row.id){
+          const bar=albumNode("div","","material-buttons");
+          if(refs.write?.id===row.id)bar.append(albumNode("b","已选练笔"));
+          else action(bar,"留给下篇练笔","write",row);
+          if(row.city){
+            if(refs.trip?.id===row.id)bar.append(albumNode("b","已选旅行参考"));
+            else action(bar,"参考"+row.city,"trip",row);
+          }
+          card.append(bar);
+        }
+        materialsList.append(card);
+      }
+      el("material-pages").hidden=result.total<=12;
+      el("material-count").textContent=(page+1)+" / "+Math.ceil(result.total/12);
+      el("material-prev").disabled=!page;
+      el("material-next").disabled=(page+1)*12>=result.total;
+      if(page && !result.items.length)return loadMaterials(page-1);
+    }catch(err){
+      if(current())tip.textContent="读取失败，请刷新本机记录。";
+    }
+  }
+  materialsBox.ontoggle=()=>{if(materialsBox.open)loadMaterials();else closeMaterials();};
+  for(const btn of el("material-sources").querySelectorAll("button"))
+    btn.onclick=()=>{materialSource=btn.dataset.src;loadMaterials();};
+  el("material-prev").onclick=()=>loadMaterials(materialPage-1);
+  el("material-next").onclick=()=>loadMaterials(materialPage+1);
+  el("material-refresh").onclick=()=>loadMaterials(materialPage);
+  const wallpaperPath = "/api/v2/phone/wallpaper";
+  const wallpaperInput = el("phone-wallpaper-input");
+  const wallpaperStatus = el("phone-wallpaper-status");
+  let wallpaperOwner, wallpaperUrl;
+
+  function updateWallpaperStyle(url) {
+    if (wallpaperUrl) URL.revokeObjectURL(wallpaperUrl);
+    wallpaperUrl = url;
+    const style = el("bay").style;
+    if (url) style.setProperty("--phone-wallpaper", 'url("' + url + '")');
+    else style.removeProperty("--phone-wallpaper");
+  }
+
+  function wallpaperIsCurrent(owner) {
+    return owner === wallpaperOwner && owner.cid === selectedId &&
+      owner.target === window.cityLifeV2Target();
+  }
+
+  function updateWallpaperControls() {
+    const disabled = !wallpaperOwner?.target?.serverId || wallpaperOwner.busy;
+    wallpaperInput.disabled = disabled;
+    el("phone-wallpaper-set").disabled = disabled || !wallpaperInput.files.length;
+    el("phone-wallpaper-reset").disabled = disabled || !wallpaperOwner?.hasWallpaper;
+  }
+
+  async function loadWallpaper(owner) {
+    const path = wallpaperPath + "?character_id=" + encodeURIComponent(owner.cid);
+    const meta = await window.cityLifeV2Fetch(path + "&meta=1", {target: owner.target});
+    if (!wallpaperIsCurrent(owner)) return;
+    owner.hasWallpaper = meta.has_wallpaper;
+    if (!owner.hasWallpaper) {
+      owner.hasWallpaper = false;
+      updateWallpaperStyle();
+      wallpaperStatus.textContent = "正在使用默认壁纸";
+      return;
+    }
+    const imageUrl = window.cityLifeV2Url(path + "&v=" + Date.now(), owner.target);
+    const response = await fetch(imageUrl, {
+      cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20000),
+    });
+    if (!response.ok) throw new Error("读取壁纸失败");
+    const blob = await response.blob();
+    if (!wallpaperIsCurrent(owner)) return;
+    const url = URL.createObjectURL(blob);
+    const image = document.createElement("img");
+    image.src = url;
+    try {
+      await image.decode();
+    } catch (error) {
+      URL.revokeObjectURL(url);
+      if (wallpaperIsCurrent(owner)) updateWallpaperStyle();
+      throw new Error("图片无法显示，可恢复默认壁纸");
+    }
+    if (wallpaperIsCurrent(owner)) {
+      updateWallpaperStyle(url);
+      wallpaperStatus.textContent = "正在使用自定义壁纸";
+    } else {
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function syncWallpaper() {
+    const cid = selectedId, target = window.cityLifeV2Target();
+    if (wallpaperOwner?.cid === cid && wallpaperOwner.target === target) return;
+    const owner = wallpaperOwner = {cid, target, busy: !!target?.serverId, hasWallpaper: false};
+    updateWallpaperStyle();
+    wallpaperInput.value = "";
+    wallpaperStatus.textContent = owner.busy ? "正在读取壁纸…" : "连接本机城市服务后可更换壁纸";
+    updateWallpaperControls();
+    if (!owner.busy) return;
+    try {
+      await loadWallpaper(owner);
+    } catch (error) {
+      if (wallpaperIsCurrent(owner)) wallpaperStatus.textContent = error.message;
+    } finally {
+      owner.busy = false;
+      if (wallpaperIsCurrent(owner)) updateWallpaperControls();
+    }
+  }
+
+  async function changeWallpaper(action) {
+    const owner = wallpaperOwner, file = wallpaperInput.files[0];
+    if (!owner?.target?.serverId || !wallpaperIsCurrent(owner) || owner.busy) return;
+    if (action === "set" && (!file?.size || file.size > 6 * 1024 * 1024)) {
+      wallpaperStatus.textContent = "请选择不超过 6 MB 的图片";
+      return;
+    }
+    owner.busy = true;
+    updateWallpaperControls();
+    wallpaperStatus.textContent = "正在保存…";
+    try {
+      const body = {character_id: owner.cid, action};
+      if (action === "set") {
+        body.base64 = await new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result.split(",")[1]);
+          reader.onerror = () => reject(new Error("读取所选图片失败"));
+          reader.readAsDataURL(file);
+        });
+      }
+      if (!wallpaperIsCurrent(owner)) return;
+      await window.cityLifeV2Fetch(wallpaperPath, {
+        target: owner.target, method: "POST", body: JSON.stringify(body),
+      });
+      if (!wallpaperIsCurrent(owner)) return;
+      wallpaperInput.value = "";
+      await loadWallpaper(owner);
+    } catch (error) {
+      if (wallpaperIsCurrent(owner)) wallpaperStatus.textContent = error.message;
+    } finally {
+      owner.busy = false;
+      if (wallpaperIsCurrent(owner)) updateWallpaperControls();
+    }
+  }
+
+  wallpaperInput.addEventListener("change", updateWallpaperControls);
+  el("phone-wallpaper-set").onclick = () => changeWallpaper("set");
+  el("phone-wallpaper-reset").onclick = () => changeWallpaper("reset");
+
+  function updatePhoneClock() {
+    const date = new Date();
+    el("phone-clock").textContent = [date.getHours(), date.getMinutes()]
+      .map(value => String(value).padStart(2, "0")).join(":");
+  }
+  updatePhoneClock();
+  setInterval(updatePhoneClock, 1000);
+
   function renderPhone(data, error = "") {
+    void syncWallpaper();
+    renderPocket(data);
     const vid = el("video-url");
     if(data && (phoneData?.review_scope!==data.review_scope||phoneData?.vision_scope!==data.vision_scope)){
       for(const id of ["video-review","video-link","video-mix","video-media","video-cloud"])el(id).checked=false;
@@ -3108,7 +4995,7 @@
       el("video-proof").open = false;
     }
     const queued = data?.video_active || data?.video_queue;
-    vid.disabled = phoneBusy || !data?.enabled || !!queued || data.attempts >= (data.film?.daily||2) || !("video_queue" in data);
+    vid.disabled = phoneBusy || !data?.enabled || !!queued || (data.film?.used??data.attempts) >= (data.film?.daily||2) || !("video_queue" in data);
     const auto = el("video-auto");
     auto.disabled = vid.disabled || !data?.video_discovery;
     if (queued) auto.checked = queued === "auto-bili";
@@ -3148,7 +5035,7 @@
     el("video-cancel").disabled = phoneBusy || !queued;
     el("video-state").textContent = queued
       ? (data.video_active ? "进行中 · " : "等待空闲时段 · ") + (queued === "auto-bili" ? "自主选片" : queued)
-      : data?.attempts >= (data?.film?.daily||2) ? "今日额度已用完" : "未安排试播";
+      : (data?.film?.used??data?.attempts) >= (data?.film?.daily||2) ? "今日额度已用完" : "未安排试播";
     const rec = data?.video_record;
     el("video-record").hidden = !rec;
     el("video-feedback").hidden = !rec?.feedback;
@@ -3174,15 +5061,19 @@
       interest.value = data?.interests || "";
       delete interest.dataset.dirty;
     }
+    const changedMaterials=phoneData?.version!==data?.version;
     phoneData = data;
+    renderNotice(data);
+    setupMaterials(data);
+    if(materialsBox.open && changedMaterials && !phoneBusy)loadMaterials(materialPage);
     if (!data) resetDevices();
     renderShelf(data);
     renderPc(data);
     renderInvites(data);
     el("phone-name").textContent = (el("character").selectedOptions[0]?.text || selectedId) + "的手机";
-    const intentLabel = {read:"想读点东西",video:"想看视频",game:"想玩游戏",invite:"想约伙伴"}[data?.leisure_choice];
+    const intentLabel = {read:"想读点东西",video:"想看视频",trip:"想比较旅行计划",write:"想写专栏",study:"想练习改稿",mix:"想调一段雨声",game:"想玩游戏",invite:"想约伙伴",group:"在同城小群聊天",group_game:"组织联机游戏",group_movie:"组织共同观影"}[data?.leisure_choice];
     el("phone-status").textContent = error || ((intentLabel ? "自主选择 · "+intentLabel+" ｜ " : "") + (data?.status || "正在读取设备"));
-    el("phone-time").textContent = data?.video_active ? "最多 90 秒" : data?.active ? "本次还剩 " + Math.ceil(data.remaining / 60) + " 分钟" : "";
+    el("phone-time").textContent = data?.video_active ? "最多 "+(data.active_seconds||data?.film?.seconds||90)+" 秒" : data?.active ? "本次还剩 " + Math.ceil(data.remaining / 60) + " 分钟" : "";
     el("phone-window").textContent = data?.free_seconds ? "当前空闲还剩 " + Math.ceil(data.free_seconds / 60) + " 分钟" : "";
     el("phone-note").textContent = error;
     el("phone-mode").textContent = queued ? "视频 · 单次授权" : data?.online_access ? "网页阅读 · 已授权" : "离线模式";
@@ -3197,9 +5088,10 @@
     interest.disabled = el("save-interest").disabled = picker.disabled;
     el("phone-reflect").disabled = !data?.online_access || !data?.read_scope || phoneBusy;
     el("phone-reflect").checked = !!data?.reflect;
-    el("phone-budget").textContent = "今日已尝试 " + (data?.attempts || 0) + " / "+(data?.film?.daily||2);
+    el("phone-budget").textContent = (data?.film?.custom?"今日视频已尝试 ":"今日共用次数已用 ") + (data?.film?.used??data?.attempts??0) + " / "+(data?.film?.daily||2);
+    renderVideoBudget(data);
     renderFilmBook(data);
-    el("phone-guard").textContent = data?.starpost_guard ? "已关联星邮状态，忙碌时暂缓阅读。" : "未关联星邮。若另有 B 站浏览任务，建议先配置星邮目录。";
+    showPostStatus(data?.starpost_status);
     const article = data?.article;
     el("reading-card").hidden = !article;
     el("reading-why").textContent = article?.query ? "搜索「" + article.query + "」 · " + article.why : "";
@@ -3227,6 +5119,14 @@
   let selectedGame=null, pendingAccess=null;
   const pages={phone:"home",tv:"room",pc:"library"}, offsets={};
   const icons={
+    alerts:"M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3ZM10 21h4",
+    virtual:"M3 4h18v13H9l-5 4v-4H3ZM8 10h.1M12 10h.1M16 10h.1",
+    real:"M7 2h10v20H7ZM11 19h2M10 6h4",
+    starpost:"M2 10 22 2l-7 20-4-8-9-4Zm9 4L22 2",
+    album:"M3 3h18v18H3ZM3 17l6-6 5 5 3-3 4 4M15 8h.1",
+    notes:"M5 3h14v18H5ZM9 8h6M9 12h6M9 16h3",
+    echo:"M12 21 3 12C-2 4 8 0 12 7c4-7 14-3 9 5Z",
+    overview:"M3 3h7v7H3ZM14 3h7v7h-7ZM3 14h7v7H3ZM14 14h7v7h-7Z",
     phone:"M6 2h12v20H6zM11 18h2",tv:"M2 4h20v14H2zM8 22h8",pc:"M4 4h16v13H4zM2 20h20",
     read:"M12 6Q7 3 2 5v14q5-2 10 1 5-3 10-1V5Q17 3 12 6v14",
     video:"M3 6h18v15H3zM8 2l4 4 4-4M8 12v2m8-2v2",shelf:"M12 2l3 6 7 1-5 5 1 7-6-3-6 3 1-7-5-5 7-1z",
@@ -3234,14 +5134,52 @@
     invite:"M2 5h20v15H2zM2 6l10 8L22 6",diary:"M6 3h14v18H6zM3 7h5m-5 5h5m-5 5h5M12 8h4",
     home:"M2 11l10-9 10 9M5 9v12h5v-7h4v7h5V9",room:"M3 4h18v16H3zM10 9v6l5-3z",
     library:"M7 6h10q4 0 5 12-1 4-6-2H8q-5 6-6 2Q3 6 7 6M6 11h4M8 9v4m7-1h.2m2-2h.2",
+    novel:"M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2ZM8 7h8M8 11h8M8 15h5",
+    memo:"M6 3h12v18l-6-3-6 3ZM9 8h6M9 12h4",
+    commute:"M5 6h14v10H5ZM5 12h14M8 16v3M16 16v3M8 9h.1M16 9h.1",
+    music:"M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+    takeout:"M4 11h16M6 11v2a6 6 0 0 0 12 0v-2M5 19h14M9 5c0 1.5 1 2 1 3M14 4c0 1.5 1 2 1 3",
+    market:"M6 8h12l1 12H5L6 8ZM9 8V6a3 3 0 0 1 6 0v2M9 12a3 3 0 0 0 6 0",
     history:"M3 20h18M5 16v-5m7 5V4m7 12V8",prefs:"M3 7h7m4 0h7M3 17h12m4 0h2M10 5h4v4h-4zM15 15h4v4h-4z"
   };
-  const names={home:"首页",read:"阅读",video:"视频",me:"我",shelf:"收藏",invite:"邀约",diary:"手记",room:"放映室",tv:"电视",pc:"电脑",library:"游戏库",history:"战绩",prefs:"偏好"};
+  const names={alerts:"通知",virtual:"虚拟 QQ",real:"真实 QQ",starpost:"星邮",album:"相册",notes:"记事本",echo:"心情",overview:"概览",home:"首页",read:"阅读",video:"视频",me:"我",shelf:"收藏",invite:"邀约",diary:"手记",room:"放映室",tv:"电视",pc:"电脑",library:"桌面",history:"战绩",prefs:"偏好",novel:"口袋小说",memo:"随手记",commute:"实况通勤",music:"听歌练歌",takeout:"外卖",market:"市集"};
+  const phoneApps={virtual:"消息",read:"阅读",video:"视频",music:"音乐",takeout:"外卖",market:"市集",notes:"笔记",album:"相册",overview:"今日",me:"设置"};
+  const phoneTabs={
+    virtual:{virtual:"虚拟 QQ",real:"真实 QQ",starpost:"星邮",invite:"邀约",alerts:"通知"},
+    read:{novel:"口袋小说",read:"网页阅读",shelf:"收藏"},
+    video:{video:"B 站",douyin:"抖音"},
+    notes:{memo:"随手记与摘抄",notes:"城市记事本",diary:"观影手记"},
+    overview:{commute:"实况与通勤",overview:"今日概览",echo:"心情"}
+  };
+  function appFor(pane){
+    return Object.keys(phoneTabs).find(app=>Object.hasOwn(phoneTabs[app],pane))||pane;
+  }
+  function renderPhoneTabs(pane,screen){
+    const bar=el("phone-subtabs"), app=appFor(pane);
+    bar.replaceChildren();
+    bar.hidden=!screen||!phoneTabs[app];
+    if(!screen)return;
+    el("phone-title").textContent=phoneApps[app]||names[pane];
+    for(const [key,label] of Object.entries(phoneTabs[app]||{})){
+      const button=phoneEl("button","",label);
+      button.type="button";
+      button.dataset.pane=key;
+      button.setAttribute("aria-pressed",String(key===pane));
+      button.onclick=()=>launch(key);
+      bar.append(button);
+    }
+  }
   function glyph(key){
-    return '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[key]+'"/></svg>';
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    const path=document.createElementNS(svg.namespaceURI,"path");
+    for(const [name,value] of Object.entries({"aria-hidden":"true",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":1.7,"stroke-linejoin":"round","stroke-linecap":"round"}))
+      svg.setAttribute(name,value);
+    path.setAttribute("d",icons[key]);
+    svg.append(path);
+    return svg;
   }
   function deviceSummary(data){
-    const n=data?.attempts;
+    const n=data?.film?.used??data?.attempts;
     return {status:!data?"未知":!data.enabled?"未启用":data.online_access?"已授权":"未授权",
       quota:Number.isInteger(n)&&n>=0?Math.max(0,(data?.film?.daily||2)-n)+" 次":"未知"};
   }
@@ -3252,11 +5190,11 @@
     el("desk-message").textContent=error ||
       (["invite","diary"].includes(pane)&&el("invite-box").hidden?"伙伴邀约与手记暂不可用，请检查数字生活开关。":
        pane==="shelf"&&!data?.shelf?"暂无收藏数据。":
-       pane==="read"&&!data?.online_access?"网页阅读未授权，可在「我」中开启。":
-       pane==="video"&&!data?.enabled?"请先在「我」中启用数字生活。":"");
+       pane==="read"&&!data?.online_access?"网页阅读未授权，可在「设置」中开启。":
+       pane==="video"&&!data?.enabled?"请先在「设置」中启用数字生活。":"");
     bay.querySelectorAll("button[data-app]").forEach(b=>{
       const k=b.dataset.app;
-      b.setAttribute("aria-pressed",String(k===pane));
+      b.setAttribute("aria-pressed",String(k===(bay.dataset.device==="phone"?appFor(pane):pane)));
       b.disabled=k==="pc"&&!data?.pc;
       const state=!data?.enabled?"关":k==="read"&&!data.online_access?"待确认":
         k==="video"&&!data.video_active&&!data.video_queue?"待确认":
@@ -3266,14 +5204,64 @@
       b.title=b.closest("#desk-apps")&&bay.dataset.device==="phone"?b.textContent+" · "+state:b.textContent;
     });
   }
+  const desktopWindows={work:"shift-card",column:"column-card",trip:"trip-desk",games:"game-area",stocks:"pc-stocks-box",files:"material-box"};
+  const shortcuts=el("desktop-shortcuts");
+  for(const b of shortcuts.children){
+    const k=b.dataset.window;
+    b.prepend(glyph(({work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album"})[k]));
+    b.onclick=()=>{
+      const dest=el(desktopWindows[k]);
+      if(dest.hidden)return showToast("此功能暂不可用，请检查设备权限");
+      openPane("library");
+      bay.dataset.window=k;
+      if(dest.tagName==="DETAILS")dest.open=true;
+      if(k==="games"){loadPcStore(true);loadPcLobby(true);}
+      if(k==="stocks")loadPcStocks(true);
+      el("desktop-close").hidden=false;
+      el("desktop-caption").textContent=b.textContent;
+      el("desktop-close").focus({preventScroll:true});
+    };
+  }
+  el("desktop-close").onclick=()=>{
+    const prev=bay.dataset.window;
+    openPane("library");
+    shortcuts.querySelector('[data-window="'+prev+'"]')?.focus({preventScroll:true});
+  };
   function openPane(key){
+    bay.dataset.window="";
+    el("desktop-close").hidden=true;
+    el("desktop-caption").textContent="";
+    const phone=bay.dataset.device==="phone";
+    const screen=phone && key!=="home";
+    const dest={starpost:"post-friends",real:"real-qq",virtual:"pocket-inbox",album:"city-album",notes:"pocket-book",echo:"echo-box",novel:"pocket-novel",memo:"pocket-memo",commute:"pocket-commute",music:"pocket-music",takeout:"pocket-takeout",market:"pocket-market"}[key];
+    const view=phone && (dest||key==="overview")?"home":key;
+    closeExternalViews();
+    el("phone-nav").hidden=!screen;
+    renderPhoneTabs(key,screen);
+    if(screen&&key==="douyin")loadDouyin();
+    else stopDouyinPoll();
+    if(phone){
+      const notices=el("notice-center");
+      notices.open=key==="alerts";
+      for(const item of el("city-pocket").children){
+        item.classList.toggle("app-away",item.id!==dest&&!(key==="virtual"&&item.id==="pocket-group"));
+        item.open=item.id===dest&&!item.hidden&&!el("city-pocket").hidden;
+      }
+      el("material-box").classList.toggle("app-away",key!=="overview");
+    }else el("material-box").classList.remove("app-away");
+    if(key!=="overview")closeMaterials();
     pages[bay.dataset.device]=bay.dataset.pane=key;
-    bay.querySelectorAll("[data-view]").forEach(n=>n.classList.toggle("bay-away",!n.dataset.view.split(" ").includes(key)));
-    if(key==="video")el("video-trial").open=true;
+    bay.querySelectorAll("[data-view]").forEach(n=>n.classList.toggle("bay-away",!n.dataset.view.split(" ").includes(view)));
+    if(key==="library")tripBox.open=false;
+    if(key==="video"){
+      if(el("video-trial").open)biliMode("read");
+      else el("video-trial").open=true;
+    }
     if(key==="shelf")el("life-shelf").open=true;
     el("bay-body").scrollTop=0;
     updateDesk();
   }
+  el("phone-back").onclick=()=>openPane("home");
   function launch(key){
     if(key==="tv"||key==="pc")return showDevice(key==="pc",key==="tv");
     const data=phoneData;
@@ -3282,7 +5270,7 @@
       const web=data.enabled;
       pendingAccess={key,web,cid:selectedId,version:phoneVersion};
       el("permit-title").textContent=web?"允许真实网页阅读？":"启用数字生活？";
-      el("permit-info").textContent=web?"空闲时会访问公开站点，站点可见网络出口。兴趣探索只向中文维基发送预设主题词。与视频共用档位额度，网页每天最多两次。":"仅为当前伙伴开启数字生活。网页阅读和视频需要另行授权。";
+      el("permit-info").textContent=web?"空闲时会访问公开站点，站点可见网络出口。兴趣探索只向中文维基发送预设主题词。使用预设档位时与视频共用额度，网页每天最多两次。":"仅为当前伙伴开启数字生活。网页阅读和视频需要另行授权。";
       el("permit-label").textContent=web?"允许这位伙伴阅读网页":"启用这位伙伴的数字生活";
       el("permit-toggle").checked=false;
       el("permit-yes").disabled=true;
@@ -3308,8 +5296,12 @@
     for(const k of keys){
       const b=document.createElement("button");
       b.type="button";b.dataset.app=k;
-      b.innerHTML="<i>"+glyph(k)+"</i>"+(id==="desk-apps"&&k==="me"?"权限":names[k]);
-      b.onclick=()=>launch(k);
+      const symbol=document.createElement("i");
+      symbol.append(glyph(k));
+      const phone=bay.dataset.device==="phone";
+      b.textContent=phone&&phoneApps[k]||names[k];
+      b.prepend(symbol);
+      b.onclick=()=>launch(phone&&phoneTabs[k]?Object.keys(phoneTabs[k])[0]:k);
       nav.append(b);
     }
   }
@@ -3389,6 +5381,9 @@ function renderPort(root,pc,send,busy){
   check();
 }
   function resetDevices(){
+    portfolioRequest++;
+    library.open=false;
+    el("portfolio-items").replaceChildren();
     el("pc-port").open=false;
     el("pc-port").querySelector("textarea").value="";
     if(sheet.open)sheet.close();
@@ -3402,21 +5397,31 @@ function renderPort(root,pc,send,busy){
   function showDevice(pc,tv=false){
     const device=tv?"tv":pc?"pc":"phone";
     offsets[bay.dataset.device]=el("bay-body").scrollTop;
+    closeMaterials();
+    if(device!=="phone")closeExternalViews();
+    const notice=el("notice-center");
+    notice.open=false;
+    if(device==="phone"){
+      el("bay-body").prepend(notice);
+      if(bay.dataset.device!=="phone")pages.phone="home";
+    }else document.querySelector(".device-toolbar").append(notice);
     bay.dataset.device=device;
+    setupMaterials(phoneData);
     for(const key of Object.keys(pages))el("show-"+key).setAttribute("aria-pressed",String(device===key));
     el("phone-scene").hidden=pc||tv;
     el("pc-desk").hidden=!pc;
     el("device-home").hidden=pc;
     el("bay-brand").textContent=tv?"客厅影院":"";
-    menu("desk-apps",tv?["room","invite","diary"]:pc?[]:["read","video","shelf","me","invite","diary","tv","pc"]);
-    menu("bay-dock",pc?["library","history","prefs","room","invite","diary"]:tv?[]:["home","video","read","me"]);
+    menu("desk-apps",tv?["room","invite","diary"]:pc?[]:Object.keys(phoneApps));
+    menu("bay-dock",pc?["library","history","prefs","room","invite","diary"]:tv?[]:["home","virtual","read","me"]);
+    renderNotice(phoneData);
     renderInvites(phoneData);
     openPane(pages[device]);
     el("bay-body").scrollTop=offsets[device]||0;
   }
   for(const key of Object.keys(pages)){
     const b=el("show-"+key);
-    b.insertAdjacentHTML("afterbegin",glyph(key));
+    b.prepend(glyph(key));
     b.onclick=()=>showDevice(key==="pc",key==="tv");
   }
   for(const id of ["device-switch","desk-apps","bay-dock"]){
@@ -3431,6 +5436,19 @@ function renderPort(root,pc,send,busy){
   }
   showDevice(false);
 
+  el("column-on").onchange=e=>syncPhone(e.target.checked?"column_on":"column_off");
+  el("writing-mode").onchange=e=>{
+    const on=e.target.checked;
+    if (on && !confirm("仅为当前伙伴开启 AI 创作？每天最多额外请求一次自主娱乐模型。会发送性格与兴趣标签、灵感类别、混音参数、待改原稿或上次学到的方法。不上传照片、聊天和笔记。已发出的请求不能撤回。")) {
+      e.target.checked=false;
+      return;
+    }
+    syncPhone(on?"writing_on":"writing_off",on?phoneData.writing.scope:null);
+  };
+  el("column-clear").onclick=()=>{if(confirm("清除当前伙伴的草稿、全部作品集、创作偏好和学到的方法，并关闭 AI 创作和作品交流（已分享的消息仍保留）？此操作无法撤销。"))syncPhone("column_reset");};
+  el("desk-theme").onchange=e=>syncPhone("desk_theme",e.target.value);
+  el("desk-mix").onchange=e=>syncPhone(e.target.checked?"mix_on":"mix_off");
+  el("desk-clear").onclick=()=>{if(confirm("停止当前混音并清除这位伙伴的草稿？"))syncPhone("mix_reset");};
   el("pc-power").onchange = e => syncPhone(e.target.checked ? "pc_on":"pc_off");
   el("pc-link").onchange = e => syncPhone(e.target.checked ? "pc_link":"pc_unlink");
   el("pc-fav").onchange = e => syncPhone("pc_auto",e.target.value);
@@ -3649,7 +5667,7 @@ function renderPort(root,pc,send,busy){
       const status={pending:"等待回应",accepted:c.game==="video"?"已接受，试播需另行授权":"已约好，等双方在家空闲至少 7 分钟",started:"已一起开局，进度分别保存",finishing:"一方已完成，等待另一方结算",completed:"双方已完成本局，战绩分别保存",interrupted:"结伴中断，按个人偏好续玩或暂停",declined:"已婉拒",cancelled:"已取消",watched:"对方分享的视频双方都已试播"};
       if(c.screen) Object.assign(status,{
         pending:"同屏邀请 · 对方需单独同意。双方各用一次额度，不上传画面。若双方配置模型接话，会向各自模型发送短字幕与上句评论",
-        accepted:"等待双方在线、空闲且有额度，最长静音试播 90 秒",
+        accepted:"等待双方在线、空闲且有额度，按双方较短上限静音试播",
         screening:"共同观影中 · 任一方停止即结束",
         ended_early:"本次未核实共同播放，未生成共同经历",
         together:"共同看过 "+Number(c.seconds || 0).toFixed(1)+" 秒 · "+(c.segments||[]).map(([a,b])=>a.toFixed(1)+"–"+b.toFixed(1)+" 秒").join("、")
@@ -3693,13 +5711,939 @@ function renderPort(root,pc,send,busy){
     button("发出邀请",send);
   }
 
+  let tripRequest=0, tripKey="";
+  const tripBox=el("trip-desk");
+  tripBox.ontoggle=()=>{if(tripBox.open) loadTrips();else tripRequest++;};
+  el("trip-refresh").onclick=()=>loadTrips();
+  el("trip-on").onchange=e=>syncPhone(e.target.checked?"trip_desk_on":"trip_desk_off");
+  el("trip-clear").onclick=()=>{if(confirm("清除这位伙伴的目的地对比记录？不影响旅行金和正式行程。"))syncPhone("trip_desk_clear");};
+
+  async function loadTrips(){
+    const n=++tripRequest, cid=selectedId, target=window.cityLifeV2Target();
+    const cards=el("trip-cards"), budget=el("trip-budget"), advice=el("trip-advice");
+    const current=()=>n===tripRequest && cid===selectedId && target===window.cityLifeV2Target();
+    const money=x=>"¥"+Number(x.toFixed(2)).toLocaleString("zh-CN");
+    const time=s=>s.slice(5,10)+" "+s.slice(11,16);
+    function add(parent,tag,text,cls=""){
+      const node=document.createElement(tag);
+      node.textContent=text;
+      node.className=cls;
+      parent.append(node);
+      return node;
+    }
+    cards.replaceChildren();
+    advice.textContent="";
+    budget.textContent="正在核对储蓄与日程…";
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/trip-desk",{
+        target,method:"POST",body:JSON.stringify({character_id:cid})
+      });
+      if(!current() || data.character_id!==cid) return;
+      budget.textContent=(data.planned?data.planned+" 选的两地":"当前预估")+" · 旅行金 "+money(data.saved)+" · 自由余额 "+money(data.free)+" · 预留生活费 "+money(data.reserve);
+      const possible=[];
+      for(const item of data.rows){
+        const card=add(cards,"div","","route-card");
+        add(card,"strong",item.name+"　"+item.attraction);
+        add(card,"small",item.target?"当前储蓄目标":"备选目的地");
+        for(const r of item.routes){
+          const mode=r.mode==="train"?"火车":"飞机";
+          const line=add(card,"div","","route-choice");
+          const minutes=Math.round(r.hours*60);
+          const duration=(minutes>=60?Math.floor(minutes/60)+"小时":"")+(minutes%60?minutes%60+"分":"");
+          add(line,"b",mode+"往返 "+money(r.fare)+" · 单程 "+duration);
+          add(line,"span",r.slot?time(r.slot.start)+" → "+time(r.slot.end):"未来七天未找到合适空档");
+          const bar=add(line,"progress","");
+          bar.max=r.fare;
+          bar.value=Math.min(data.saved,r.fare);
+          bar.setAttribute("aria-label",item.name+mode+"票价储蓄进度");
+          add(line,"span",r.savings_gap?"旅行金还差 "+money(r.savings_gap):"旅行金可覆盖票价");
+          add(line,"span",r.payment_gap?"加上自由余额仍差 "+money(r.payment_gap):"可用预算已够",r.payment_gap?"route-gap":"route-ok");
+          if(r.ready) possible.push(item.name+"（"+mode+"）");
+        }
+      }
+      advice.textContent=data.debt?"有贷款未还清，暂不能自主购票。":
+        possible.length?"可考虑 "+possible.join("、")+"。":
+        "暂时没有同时满足时间和预算的路线。";
+    }catch(err){
+      if(current()){cards.replaceChildren();budget.textContent="暂时无法读取旅行计划，请重新估算。";}
+    }
+  }
+
+  let portfolioRequest=0, portfolioPage=0, portfolioKey="";
+  const library=el("portfolio-box");
+  async function openPortfolio(page) {
+    const request=++portfolioRequest, cid=phoneData?.character_id;
+    const target=window.cityLifeV2Target(), list=el("portfolio-items");
+    const tip=el("portfolio-index"), prev=el("portfolio-prev"), next=el("portfolio-next");
+    prev.disabled=next.disabled=true;
+    list.replaceChildren();
+    tip.textContent="正在翻页…";
+    const current=()=>request===portfolioRequest && phoneData?.character_id===cid &&
+      cid===selectedId && target===window.cityLifeV2Target() && library.open;
+    try {
+      const result=await window.cityLifeV2Fetch("/api/v2/materials",{
+        target,method:"POST",body:JSON.stringify({character_id:cid,source:"portfolio",page})
+      });
+      if(!current() || result.character_id!==cid || result.source!=="portfolio")return;
+      portfolioPage=page;
+      const pages=Math.max(1,Math.ceil(result.total/12));
+      tip.textContent=(page+1)+" / "+pages+" 页";
+      prev.disabled=page===0;
+      next.disabled=page+1>=pages;
+      for(const work of result.items) {
+        const entry=document.createElement("details");
+        const line=(tag,text)=>{
+          const part=document.createElement(tag);
+          part.textContent=text;
+          entry.append(part);
+        };
+        line("summary",work.edited+"　"+work.title);
+        line("small",(work.ai?"AI 原稿":"本地练笔")+" · "+work.source+
+          (work.autonomous===false?" · 指定素材":""));
+        line("p","原稿　"+work.original);
+        line("p","改稿　"+work.revision);
+        if(work.applied)line("p","沿用　"+work.applied+"　「"+work.evidence+"」");
+        line("p",work.skill+" · "+work.feedback);
+        if(work.rule)line("p","学到　"+work.rule);
+        list.append(entry);
+      }
+    } catch {
+      if(current())tip.textContent="读取失败，请收起后重试";
+    }
+  }
+  library.ontoggle=()=>{if(library.open)openPortfolio(0);else portfolioRequest++;};
+  el("portfolio-prev").onclick=()=>openPortfolio(portfolioPage-1);
+  el("portfolio-next").onclick=()=>openPortfolio(portfolioPage+1);
+
+  function renderColumn(data) {
+    const log=data.column, box=el("column-card"), pages=el("column-pages");
+    const check=el("column-on"), clear=el("column-clear");
+    check.disabled=clear.disabled=phoneBusy || !data.enabled || !log;
+    if (!phoneBusy) check.checked=!!log?.enabled;
+    clear.hidden=!(log?.pending || log?.material || log?.practice);
+    box.hidden=!log;
+    if (!log) {pages.replaceChildren();return;}
+    const pending=log.pending, ai=data.writing||{}, toggle=el("writing-mode");
+    toggle.disabled=phoneBusy || (!ai.enabled && (!log.enabled || !data.online_access || !ai.scope));
+    if (!phoneBusy) toggle.checked=!!ai.enabled;
+    el("writing-state").textContent=ai.ready?(ai.used?"本日创作额度已用，明天再练习":"每天最多额外调用一次，作品仅保存在本地"):
+      ai.enabled?"模型已变化，请关闭后重新授权":pending?.ai?"原稿保留中，重新授权后才能改稿":"需开启专栏、联网并配置自主娱乐模型";
+    el("column-stat").textContent=(log.enabled?(ai.ready?"AI 创作":ai.enabled||pending?.ai?"AI 暂停":"本地练笔"):"已关闭")+" · 已改 "+log.practice+" 篇";
+    const activity=ai.busy?(pending?"正在改稿并总结方法":"正在创作原稿"):ai.ready?(pending?"准备改稿":"整理灵感"):pending?"练习"+pending.skill+"描写":"起草中";
+    const next=pending?.ai&&!ai.ready?"原稿保留，等待重新授权":ai.ready&&pending?"下次自主改稿":pending?"下次练习"+pending.skill+"描写":log.material?"下次继续起草":"等下一个灵感";
+    const line=log.active?activity:log.pause?log.pause+" · "+next:next;
+    el("column-progress").textContent=(!log.enabled?"在偏好中开启自主练笔":line)+
+      (log.progress?" · 已记录 "+log.progress+" / 180 秒":"")+(log.material?" · "+log.material.source:"");
+    const growth=log.growth||{}, total=growth.total||0;
+    const label=rows=>(rows||[]).map(([name,n])=>name+" "+n+" 次").join("、");
+    el("column-growth").textContent="近期自主选题　"+(label(growth.topics)||"等待自主作品")+
+      "　｜　技法复用　"+(label(growth.techniques)||"等待下一篇实践");
+    const nextKey=JSON.stringify([data.character_id,total,log.entries.at(-1)?.edited]);
+    if(portfolioKey!==nextKey) {
+      portfolioKey=nextKey;
+      portfolioRequest++;
+      library.open=false;
+      el("portfolio-items").replaceChildren();
+    }
+    library.hidden=!total;
+    el("portfolio-title").textContent="作品集 · "+total+" 篇（最多 120 篇）";
+    const key=JSON.stringify([data.character_id,pending,log.entries]);
+    if (pages.columnKey===key) return;
+    pages.columnKey=key;
+    pages.replaceChildren();
+    function add(parent,tag,text) {
+      const n=document.createElement(tag);
+      n.textContent=text;
+      parent.append(n);
+      return n;
+    }
+    const rows=[...log.entries].reverse();
+    if (pending) rows.unshift(pending);
+    rows.forEach((work,i)=>{
+      const part=add(pages,"details","");
+      part.open=i===0;
+      add(part,"summary","《"+work.title+"》　"+(work.edited?"修订于 "+work.edited:"原稿已存"));
+      add(part,"small",work.day+" 起稿 · "+work.source+(work.ai?" · AI 原创":" · 本地练笔"));
+      add(part,"p","原稿　"+work.original);
+      if (work.applied) {
+        add(part,"p","沿用的方法　"+work.applied);
+        add(part,"p","这次用在　「"+work.evidence+"」");
+      }
+      if (work.edited) {
+        add(part,"p","改稿　"+work.revision).className="column-edit";
+        const tip=add(part,"details","");
+        tip.open=!window.matchMedia("(max-width: 630px)").matches;
+        add(tip,"summary","这次改到哪 · "+work.skill);
+        if (work.ai_edit) add(tip,"p","「"+work.before+"」 → 「"+work.after+"」");
+        add(tip,"span",work.feedback);
+        if (work.rule) add(tip,"p","下次试试　"+work.rule).className="column-edit";
+      }
+    });
+  }
+
+  el("shift-mode").onchange=e=>{
+    const role=phoneData?.workplace;
+    if(role?.supported) syncPhone("work_mode",{job:role.job,mode:e.target.value});
+  };
+  function renderShift(work) {
+    const card=el("shift-card"),select=el("shift-mode");
+    card.hidden=!work;
+    if(!work)return;
+    const s=work.shift;
+    card.dataset.working=work.occupied?"yes":"no";
+    el("shift-mark").textContent=s?"今日班次 · 已排定":"今日班次";
+    el("shift-title").textContent=s?(s.remote?"居家办公":"到岗办公")+"　"+s.start+" – "+s.end:"暂未排班";
+    el("shift-state").textContent=s?s.job+" · "+s.phase+(work.occupied?" · 卧室电脑占用中":s.remote&&s.phase==="待上班"?" · 上班时占用电脑":""):"以生成的城市剧本为准";
+    el("shift-job").textContent=work.title+" · 下次排班";
+    select.disabled=phoneBusy || !work.supported;
+    select.hidden=!work.supported;
+    if(!phoneBusy)select.value=work.mode;
+    el("shift-note").textContent=work.supported?"生成新班次时生效，已排班次保持不变。":"此岗位暂不支持居家办公。";
+  }
+
+  const pcStoreState={key:"",tab:"store",genre:"all",packsOpen:false,busy:false,data:null,readReq:0,writeToken:0};
+  function pcStoreCurrentKey(){
+    const target=window.cityLifeV2Target();
+    return target&&selectedId?selectedId+"|"+target.serverId:"";
+  }
+  async function loadPcStore(force=false){
+    const box=el("pc-steam-box"); if(!box||!selectedId)return;
+    const target=window.cityLifeV2Target(); if(!target)return;
+    const key=selectedId+"|"+target.serverId;
+    if(!force&&pcStoreState.key===key&&pcStoreState.busy)return;
+    const req=++pcStoreState.readReq;
+    if(!force&&pcStoreState.key===key&&pcStoreState.data){renderPcStore(pcStoreState.data,"");return;}
+    if(pcStoreState.key!==key){
+      pcStoreState.key=key; pcStoreState.data=null; pcStoreState.busy=false; pcStoreState.writeToken++;
+      box.replaceChildren(phoneEl("p","tm-empty","正在加载单机商城…"));
+    }
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/store?character_id="+encodeURIComponent(selectedId),{target});
+      if(req!==pcStoreState.readReq||pcStoreState.busy||pcStoreCurrentKey()!==key)return;
+      pcStoreState.key=key; pcStoreState.data=data;
+      renderPcStore(data,"");
+    }catch(err){
+      if(req===pcStoreState.readReq&&!pcStoreState.busy&&pcStoreCurrentKey()===key&&!pcStoreState.data){
+        box.replaceChildren(phoneEl("p","tm-empty",err?.message||"单机游戏商城加载失败"));
+      }
+    }
+  }
+  async function writePcStore(payload,status,feedback){
+    const target=window.cityLifeV2Target(); if(!target||!selectedId||pcStoreState.busy)return;
+    const cid=selectedId, key=cid+"|"+target.serverId, wt=++pcStoreState.writeToken;
+    pcStoreState.busy=true;
+    const box=el("pc-steam-box");
+    if(box)for(const c of box.querySelectorAll("button,input,textarea,select"))c.disabled=true;
+    if(status)status.textContent="正在处理…";
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/store",{
+        target,method:"POST",body:JSON.stringify({character_id:cid,...payload})
+      });
+      if(wt!==pcStoreState.writeToken||pcStoreCurrentKey()!==key)return;
+      pcStoreState.key=key;
+      pcStoreState.data=data;
+      renderPcStore(data,feedback(data.result||{}));
+    }catch(err){
+      if(wt===pcStoreState.writeToken&&pcStoreCurrentKey()===key){
+        const msg=err?.message||"操作失败，请重试";
+        if(status)status.textContent=msg;
+        if(msg.includes("价格已变动"))loadPcStore(true);
+      }
+    }finally{
+      if(wt===pcStoreState.writeToken){
+        pcStoreState.busy=false;
+        if(pcStoreCurrentKey()===key){
+          const cur=el("pc-steam-box");
+          if(cur)for(const c of cur.querySelectorAll("button,input,textarea,select"))c.disabled=c.dataset.locked==="1";
+        }
+      }
+    }
+  }
+  function renderPcStorePacks(box,data,status){
+    const packs=data?.game_packs||[];
+    const det=document.createElement("details");
+    det.className="market-packs-box pc-packs-box";
+    if(pcStoreState.packsOpen)det.open=true;
+    det.addEventListener("toggle",()=>{pcStoreState.packsOpen=det.open;});
+    det.append(phoneEl("summary","",`开放 JSON 游戏包（已装 ${packs.length} 包）`));
+    const inner=phoneEl("div","market-packs-inner");
+    for(const pk of packs){
+      const card=phoneEl("div","market-pack-card");
+      const head=phoneEl("div","market-sec-head");
+      head.append(
+        phoneEl("strong","",`${pk.name} v${pk.version}（${pk.game_count} 款）`),
+        paneButton("移除",()=>writePcStore({action:"remove_pack",pack_id:pk.pack_id},status,()=>`已移除游戏包「${pk.name}」`))
+      );
+      card.append(head,phoneEl("small","market-source-meta",`来源：${pk.source||"本地 JSON"} · 导入于 ${String(pk.imported_at||"").slice(0,16).replace("T"," ")}`));
+      inner.append(card);
+    }
+    const jsonArea=paneField(inner,'粘贴 JSON 游戏包（含 pack_id, name, version, games）',true);
+    jsonArea.classList.add("pc-pack-input");
+    const fileInput=document.createElement("input");
+    fileInput.type="file";fileInput.accept=".json,application/json";fileInput.className="market-img-input";
+    fileInput.setAttribute("aria-label","选择本地 JSON 游戏包文件");
+    fileInput.addEventListener("change",async()=>{
+      const f=fileInput.files?.[0];
+      if(!f)return;
+      if(f.size>200000){status.textContent="游戏包 JSON 不能超过 200 KB";return;}
+      jsonArea.value=await f.text();
+    });
+    const acts=phoneEl("div","tm-actions");
+    acts.append(
+      paneButton("导入 / 更新游戏包",()=>{
+        const raw=jsonArea.value.trim();
+        if(!raw){status.textContent="请先粘贴或选择 JSON 游戏包";return;}
+        pcStoreState.packsOpen=true;
+        writePcStore({action:"import_pack",pack_json:raw},status,()=>"已导入/更新 JSON 游戏包");
+      },"pc-store-buy-btn"),
+      paneButton("填入示例游戏包",()=>{
+        jsonArea.value=JSON.stringify({
+          pack_id:"cozy_indie_demo",name:"星湾独立游戏包",version:"1.0.0",source:"本地示例 JSON",
+          games:[{title:"海风灯塔手记",genre:"解谜",price:36,summary:"在退潮的海湾修复百年灯塔。"}]
+        },null,2);
+      })
+    );
+    inner.append(fileInput,acts);
+    det.append(inner);
+    box.append(det);
+  }
+
+  function renderPcStore(data,message=""){
+    const box=el("pc-steam-box"); if(!box)return;
+    box.replaceChildren();
+    const avail=Number(data?.available_balance??0).toFixed(2);
+    const total=Number(data?.wallet_balance??avail).toFixed(2);
+    const head=phoneEl("div","pc-store-head");
+    head.append(
+      phoneEl("strong","",`星汽单机商城 & 个人库 · 可用闲钱 ¥${avail}`),
+      phoneEl("small","",`钱包余额 ¥${total}（已保护保底金与储蓄心愿）· 买断制虚拟单机，不启动真实程序`)
+    );
+    const status=phoneEl("p","tm-status",message);
+    status.setAttribute("role","status");
+    box.append(head,status);
+    if((data?.sale_alerts||[]).length){
+      const names=data.sale_alerts.map(a=>`《${a.title}》-${a.discount_pct}% ¥${Number(a.final_price).toFixed(0)}`).join("、");
+      box.append(phoneEl("div","pc-sale-alert",`愿望单特惠提醒：${names}`));
+    }
+    const tabs=phoneEl("div","pc-store-tabs");
+    const tabList=[
+      ["store",`单机商城（${(data?.catalog||[]).length}）`],
+      ["library",`个人游戏库（${(data?.library||[]).length}）`],
+      ["wishlist",`愿望单（${(data?.wishlist||[]).length}）`],
+    ];
+    for(const [tk,tl] of tabList){
+      const tb=paneButton(tl,()=>{pcStoreState.tab=tk;renderPcStore(data,"");});
+      tb.setAttribute("aria-pressed",String(pcStoreState.tab===tk));
+      tabs.append(tb);
+    }
+    box.append(tabs);
+    const availNum=Number(data?.available_balance??0);
+    if(pcStoreState.tab==="library"){
+      const libGrid=phoneEl("div","pc-store-grid");
+      for(const g of (data?.library||[])){
+        const card=phoneEl("article","pc-store-card");
+        card.append(
+          phoneEl("div","tm-badges",g.free_builtin?"免费经典":"已买断 · "+g.genre),
+          phoneEl("strong","",g.title),
+          phoneEl("small","",`已玩 ${g.playtime_min||0} 分钟 · 进度 ${g.progress_pct||0}% · 最高 ${g.best_score||0} 分`),
+          phoneEl("small","market-source-meta",g.rating?`我的评价：${"★".repeat(g.rating)} ${g.review||""}`:"还没写过个人短评")
+        );
+        const playBtn=paneButton("开玩 30 分钟",()=>writePcStore({action:"play",game_id:g.game_id,minutes:30},status,r=>`刚玩完《${g.title}》：${r?.session?.highlight||"进度已保存"}`),"pc-store-buy-btn");
+        const revDet=document.createElement("details");
+        revDet.className="pc-review-box";
+        revDet.append(phoneEl("summary","",g.rating?"修改短评":"写个人短评"));
+        const revForm=phoneEl("div","pc-review-form");
+        const sel=document.createElement("select"); sel.className="pane-field"; sel.setAttribute("aria-label","游戏评分");
+        for(let s=5;s>=1;s--){const o=document.createElement("option");o.value=String(s);o.textContent=`${s} 星`;if(g.rating===s)o.selected=true;sel.append(o);}
+        const inp=paneField(revForm,"一句个人短评（选填）"); inp.value=g.review||"";
+        revForm.prepend(sel);
+        revForm.append(paneButton("保存短评",()=>writePcStore({action:"review",game_id:g.game_id,rating:Number(sel.value),review:inp.value.trim()},status,()=>`已保存《${g.title}》的个人短评`)));
+        revDet.append(revForm);
+        card.append(playBtn,revDet);
+        libGrid.append(card);
+      }
+      box.append(libGrid);
+    }else if(pcStoreState.tab==="wishlist"){
+      const wGrid=phoneEl("div","pc-store-grid");
+      for(const g of (data?.wishlist||[])){
+        const card=phoneEl("article","pc-store-card");
+        const badges=phoneEl("div","tm-badges");
+        badges.append(phoneEl("span","tm-badge",g.genre));
+        if(g.on_sale)badges.append(phoneEl("span","pc-discount-badge",`-${g.discount_pct}%${g.is_historic_low?" 史低":""}`));
+        const priceLine=phoneEl("div");
+        if(!g.price_known){priceLine.append(phoneEl("small","","未定价（暂不可购买）"));}
+        else if(g.on_sale){priceLine.append(phoneEl("span","pc-price-old",`¥${g.original_price}`),phoneEl("span","pc-price-now",`¥${g.final_price}`));}
+        else{priceLine.append(phoneEl("span","pc-price-now",`¥${g.final_price}`));}
+        const acts=phoneEl("div","tm-actions");
+        const buyBtn=paneButton(`买断入库 ¥${g.final_price}`,()=>writePcStore({action:"buy",game_id:g.game_id,expected_price:Number(g.final_price||0)},status,()=>`已买断《${g.title}》并加入个人库！`),"pc-store-buy-btn");
+        if(!g.price_known||availNum<Number(g.final_price||0)){buyBtn.disabled=true;buyBtn.dataset.locked="1";}
+        acts.append(buyBtn,paneButton("移出愿望单",()=>writePcStore({action:"toggle_wishlist",game_id:g.game_id},status,()=>`已移出愿望单《${g.title}》`)));
+        card.append(badges,phoneEl("strong","",g.title),phoneEl("small","",g.summary||""),priceLine,acts);
+        wGrid.append(card);
+      }
+      if(!wGrid.childElementCount)wGrid.append(phoneEl("p","tm-empty","愿望单还空着，去「单机商城」挑几款心仪的游戏吧。"));
+      box.append(wGrid);
+    }else{
+      const genres=["all","sale",...new Set((data?.catalog||[]).map(g=>g.genre))];
+      const fBar=phoneEl("div","tm-actions");
+      for(const gn of genres){
+        const lb=gn==="all"?"全部":gn==="sale"?"本周特惠":gn;
+        const fb=paneButton(lb,()=>{pcStoreState.genre=gn;renderPcStore(data,"");});
+        fb.setAttribute("aria-pressed",String(pcStoreState.genre===gn));
+        fBar.append(fb);
+      }
+      box.append(fBar);
+      const sGrid=phoneEl("div","pc-store-grid");
+      const list=(data?.catalog||[]).filter(g=>pcStoreState.genre==="all"?true:pcStoreState.genre==="sale"?g.on_sale:g.genre===pcStoreState.genre);
+      for(const g of list){
+        const unpriced=!g.price_known&&!g.free_builtin;
+        const card=phoneEl("article","pc-store-card"+(unpriced?" pc-store-card-unpriced":""));
+        const badges=phoneEl("div","tm-badges");
+        badges.append(phoneEl("span","tm-badge",g.genre));
+        if(g.on_sale)badges.append(phoneEl("span","pc-discount-badge",`-${g.discount_pct}%${g.is_historic_low?" 史低":""}`));
+        if(g.owned)badges.append(phoneEl("span","tm-badge","已在库中"));
+        const priceLine=phoneEl("div");
+        if(g.free_builtin||g.final_price===0&&g.price_known){priceLine.append(phoneEl("span","pc-price-now","免费"));}
+        else if(unpriced){priceLine.append(phoneEl("small","","未定价（暂不可购）"));}
+        else if(g.on_sale){priceLine.append(phoneEl("span","pc-price-old",`¥${g.original_price}`),phoneEl("span","pc-price-now",`¥${g.final_price}`));}
+        else{priceLine.append(phoneEl("span","pc-price-now",`¥${g.final_price}`));}
+        const acts=phoneEl("div","tm-actions");
+        if(g.owned){
+          acts.append(paneButton("去个人库开玩",()=>{pcStoreState.tab="library";renderPcStore(data,"");}));
+        }else{
+          const buyBtn=paneButton(unpriced?"未定价":`买断 ¥${g.final_price}`,()=>writePcStore({action:"buy",game_id:g.game_id,expected_price:Number(g.final_price||0)},status,()=>`已买断《${g.title}》并加入个人库！`),"pc-store-buy-btn");
+          if(unpriced||availNum<Number(g.final_price||0)){buyBtn.disabled=true;buyBtn.dataset.locked="1";}
+          const wBtn=paneButton(g.wishlisted?"移出愿望单":"加愿望单",()=>writePcStore({action:"toggle_wishlist",game_id:g.game_id},status,r=>r?.wishlisted?`已加入愿望单《${g.title}》`:`已移出愿望单《${g.title}》`));
+          acts.append(buyBtn,wBtn);
+        }
+        card.append(badges,phoneEl("strong","",g.title),phoneEl("small","",g.summary||""),priceLine,acts);
+        sGrid.append(card);
+      }
+      box.append(sGrid);
+    }
+    renderPcStorePacks(box,data,status);
+  }
+
+  const pcLobbyState={key:"",tab:"online",busy:false,data:null,readReq:0,writeToken:0,squad:{}};
+  async function loadPcLobby(force=false){
+    const box=el("pc-lobby-box"); if(!box||!selectedId)return;
+    const target=window.cityLifeV2Target(); if(!target)return;
+    const key=selectedId+"|"+target.serverId;
+    if(!force&&pcLobbyState.key===key&&pcLobbyState.busy)return;
+    const req=++pcLobbyState.readReq;
+    if(!force&&pcLobbyState.key===key&&pcLobbyState.data){renderPcLobby(pcLobbyState.data,"");return;}
+    if(pcLobbyState.key!==key){
+      pcLobbyState.key=key; pcLobbyState.data=null; pcLobbyState.busy=false; pcLobbyState.writeToken++; pcLobbyState.squad={};
+      box.replaceChildren(phoneEl("p","tm-empty","正在加载联机大厅…"));
+    }
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/lobby?character_id="+encodeURIComponent(selectedId),{target});
+      if(req!==pcLobbyState.readReq||pcLobbyState.busy||pcStoreCurrentKey()!==key)return;
+      pcLobbyState.key=key; pcLobbyState.data=data;
+      renderPcLobby(data,"");
+    }catch(err){
+      if(req===pcLobbyState.readReq&&!pcLobbyState.busy&&pcStoreCurrentKey()===key&&!pcLobbyState.data){
+        box.replaceChildren(phoneEl("p","tm-empty",err?.message||"联机大厅加载失败"));
+      }
+    }
+  }
+  async function writePcLobby(payload,status,feedback){
+    const target=window.cityLifeV2Target(); if(!target||!selectedId||pcLobbyState.busy)return;
+    const cid=selectedId, key=cid+"|"+target.serverId, wt=++pcLobbyState.writeToken;
+    pcLobbyState.busy=true;
+    const box=el("pc-lobby-box");
+    if(box)for(const c of box.querySelectorAll("button,input,textarea,select"))c.disabled=true;
+    if(status)status.textContent="正在处理…";
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/lobby",{
+        target,method:"POST",body:JSON.stringify({character_id:cid,...payload})
+      });
+      if(wt!==pcLobbyState.writeToken||pcStoreCurrentKey()!==key)return;
+      pcLobbyState.key=key; pcLobbyState.data=data;
+      renderPcLobby(data,feedback(data.result||{}));
+    }catch(err){
+      if(wt===pcLobbyState.writeToken&&pcStoreCurrentKey()===key&&status){
+        status.textContent=err?.message||"操作失败，请重试";
+      }
+    }finally{
+      if(wt===pcLobbyState.writeToken){
+        pcLobbyState.busy=false;
+        if(pcStoreCurrentKey()===key){
+          const cur=el("pc-lobby-box");
+          if(cur)for(const c of cur.querySelectorAll("button,input,textarea,select"))c.disabled=c.dataset.locked==="1";
+        }
+      }
+    }
+  }
+  function renderPcLobbySharing(box,data,status){
+    const sec=phoneEl("div","tm-section pc-share-sec");
+    sec.append(phoneEl("strong","","家庭共享借玩（只借限时游玩许可 · 存档与钱包完全独立）"));
+    // Incoming borrowed games
+    const inc=data?.incoming_shares||[];
+    if(inc.length){
+      sec.append(phoneEl("small","market-source-meta",`室友借给我的游戏（${inc.length}）`));
+      const iGrid=phoneEl("div","pc-store-grid");
+      for(const sh of inc){
+        const sv=sh.my_save||{};
+        const card=phoneEl("article","pc-store-card");
+        const bInp=document.createElement("input");
+        bInp.className="pane-field"; bInp.maxLength=120; bInp.placeholder="给原主留一句试玩吐槽（选填）";
+        const acts=phoneEl("div","tm-actions");
+        acts.append(
+          paneButton("试玩 30 分钟",()=>writePcLobby({action:"play_borrowed",share_id:sh.share_id,minutes:30,banter:bInp.value.trim()},status,r=>`已试玩借来的《${sh.title}》（独立存档进度 ${r?.save?.progress_pct||0}%）`),"pc-lobby-btn"),
+          paneButton("归还",()=>writePcLobby({action:"return_share",share_id:sh.share_id},status,()=>`已归还《${sh.title}》给 ${sh.owner_name}`))
+        );
+        card.append(
+          phoneEl("span","market-ttl-badge",`剩 ${sh.days_left||7} 天`),
+          phoneEl("strong","",sh.title),
+          phoneEl("small","market-source-meta",`原主：${sh.owner_name} · 我的独立存档已玩 ${sv.playtime_min||0} 分钟（${sv.progress_pct||0}%）`),
+          bInp, acts
+        );
+        iGrid.append(card);
+      }
+      sec.append(iGrid);
+    }
+    // Lend my paid games
+    const lendable=data?.lendable_games||[];
+    const mates=data?.roommates||[];
+    if(lendable.length&&mates.length){
+      const form=phoneEl("div","tm-actions");
+      const gSel=document.createElement("select"); gSel.className="pane-field"; gSel.setAttribute("aria-label","选择要借出的已买断单机");
+      for(const g of lendable){const o=document.createElement("option");o.value=g.game_id;o.textContent=g.title+(g.currently_lent?"（已借出）":"");gSel.append(o);}
+      const mSel=document.createElement("select"); mSel.className="pane-field"; mSel.setAttribute("aria-label","选择借给哪位室友");
+      for(const m of mates){const o=document.createElement("option");o.value=m.character_id;o.textContent=m.display_name;mSel.append(o);}
+      sec.append(gSel,mSel);
+      form.append(paneButton("借给室友玩 7 天",()=>writePcLobby({action:"lend_game",game_id:gSel.value,to_cid:mSel.value,days:7},status,r=>`已将《${r?.title||""}》借给 ${r?.borrower_name||"室友"} 7 天（仅游玩许可）`),"pc-lobby-btn"));
+      sec.append(form);
+    }else{
+      sec.append(phoneEl("p","tm-empty","先在上方「星汽单机商城」买断一款付费单机，就可以借给同城室友试玩啦。"));
+    }
+    const out=data?.outgoing_shares||[];
+    if(out.length){
+      sec.append(phoneEl("small","market-source-meta",`我借出的游戏（${out.length}）`));
+      for(const sh of out){
+        const row=phoneEl("div","tm-order-row");
+        row.append(
+          phoneEl("span","",`《${sh.title}》→ ${sh.borrower_name}（剩 ${sh.days_left||7} 天）${sh.banter?" · 吐槽："+sh.banter:""}`),
+          paneButton("收回许可",()=>writePcLobby({action:"return_share",share_id:sh.share_id},status,()=>`已收回《${sh.title}》的借玩许可`))
+        );
+        sec.append(row);
+      }
+    }
+    box.append(sec);
+  }
+  function renderPcLobby(data,message=""){
+    const box=el("pc-lobby-box"); if(!box)return;
+    box.replaceChildren();
+    if(pcLobbyState.tab==="share"&&!data?.has_roommates)pcLobbyState.tab="online";
+    const head=phoneEl("div","pc-lobby-head");
+    head.append(
+      phoneEl("strong","","星云联机大厅（网游区）& 家庭共享"),
+      phoneEl("small","","全部网游免费入库、零自动氪金 · 多宠可组队开黑，单宠自动由本地 NPC 补位")
+    );
+    const status=phoneEl("p","tm-status",message);
+    status.setAttribute("role","status");
+    box.append(head,status);
+    const tabs=phoneEl("div","pc-store-tabs");
+    const tabList=[
+      ["online",`网游大厅（${(data?.online_catalog||[]).length}）`],
+      ["history",`开黑战报（${(data?.match_history||[]).length}）`],
+    ];
+    if(data?.has_roommates){
+      const shCnt=(data?.incoming_shares?.length||0)+(data?.outgoing_shares?.length||0);
+      tabList.push(["share",`家庭共享（${shCnt}）`]);
+    }
+    for(const [tk,tl] of tabList){
+      const tb=paneButton(tl,()=>{pcLobbyState.tab=tk;renderPcLobby(data,"");});
+      tb.setAttribute("aria-pressed",String(pcLobbyState.tab===tk));
+      tabs.append(tb);
+    }
+    box.append(tabs);
+    if(pcLobbyState.tab==="share"&&data?.has_roommates){
+      renderPcLobbySharing(box,data,status);
+      return;
+    }
+    if(pcLobbyState.tab==="history"){
+      const hist=data?.match_history||[];
+      if(!hist.length){
+        box.append(phoneEl("p","tm-empty","还没有开黑战报，去「网游大厅」组一局吧！"));
+      }else{
+        for(const m of hist.slice().reverse()){
+          const card=phoneEl("article","pc-store-card");
+          const badges=phoneEl("div","tm-badges");
+          badges.append(phoneEl("span","tm-badge",m.mode||"联机"),phoneEl("span","tm-badge",m.won?"胜利":"惜败"));
+          if(m.mvp)badges.append(phoneEl("span","pc-discount-badge","MVP"));
+          card.append(badges,phoneEl("strong","",`${m.title} · ${m.role||""}（${m.score||0} 分）`),phoneEl("small","",m.summary||""),phoneEl("p","market-reason-hl",m.banter||""));
+          box.append(card);
+        }
+      }
+      return;
+    }
+    // Online catalog tab
+    const invites=data?.squad_invites||[];
+    if(data?.has_roommates&&invites.length){
+      const invSec=phoneEl("div","tm-section");
+      invSec.append(phoneEl("strong","",`开黑邀约（${invites.length}）`));
+      for(const inv of invites){
+        const row=phoneEl("div","tm-order-row");
+        const stZh=inv.status==="accepted"?"已接受":inv.status==="declined"?"已婉拒":"待回应";
+        row.append(phoneEl("span","",`${inv.from_name} → ${inv.to_name} · 《${inv.title}》（${stZh}）`));
+        if(inv.to_cid===selectedId&&inv.status==="pending"){
+          const ia=phoneEl("div","tm-actions");
+          ia.append(
+            paneButton("接受开黑",()=>writePcLobby({action:"respond_invite",invite_id:inv.invite_id,accept:true},status,()=>`已接受 ${inv.from_name} 的《${inv.title}》开黑邀约`),"pc-lobby-btn"),
+            paneButton("婉拒",()=>writePcLobby({action:"respond_invite",invite_id:inv.invite_id,accept:false},status,()=>`已婉拒《${inv.title}》开黑邀约`))
+          );
+          row.append(ia);
+        }
+        invSec.append(row);
+      }
+      box.append(invSec);
+    }
+    if(data?.has_roommates&&(data?.roommates||[]).length){
+      const sq=phoneEl("div","pc-squad-bar");
+      sq.append(phoneEl("span","","邀约/组队室友："));
+      for(const m of data.roommates){
+        const lb=document.createElement("label");
+        const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=Boolean(pcLobbyState.squad[m.character_id]);
+        cb.addEventListener("change",()=>{pcLobbyState.squad[m.character_id]=cb.checked;renderPcLobby(data,"");});
+        lb.append(cb,document.createTextNode(m.display_name));
+        sq.append(lb);
+      }
+      box.append(sq);
+    }else{
+      box.append(phoneEl("small","market-source-meta","当前单宠模式：开局将由明确标注的「本地 NPC」队友补位。"));
+    }
+    const grid=phoneEl("div","pc-store-grid");
+    for(const g of (data?.online_catalog||[])){
+      const card=phoneEl("article","pc-store-card");
+      const badges=phoneEl("div","tm-badges");
+      badges.append(phoneEl("span","tm-badge",g.genre),phoneEl("span","pc-discount-badge","免费"));
+      if(g.installed)badges.append(phoneEl("span","tm-badge","已入库"));
+      const acts=phoneEl("div","tm-actions");
+      const getSquad=()=>Object.keys(pcLobbyState.squad).filter(k=>pcLobbyState.squad[k]);
+      const sqList=getSquad();
+      const acceptedSet=new Set(invites.filter(i=>i.game_id===g.game_id&&i.status==="accepted").map(i=>i.from_cid===selectedId?i.to_cid:i.from_cid));
+      const allReady=sqList.length>0&&sqList.every(id=>acceptedSet.has(id));
+      acts.append(
+        paneButton(allReady?"开黑一局（已约好）":sqList.length?"发邀约给室友":"单人匹配一局",()=>{
+          const cur=getSquad();
+          if(cur.length&&!cur.every(id=>acceptedSet.has(id))){
+            const pendingId=cur.find(id=>!acceptedSet.has(id));
+            writePcLobby({action:"send_invite",game_id:g.game_id,to_cid:pendingId},status,r=>`已向 ${r?.to_name||"室友"} 发送《${g.title}》开黑邀约，待对方接受`);
+          }else{
+            writePcLobby({action:"play_match",game_id:g.game_id,squad_cids:cur},status,r=>r?.match?.summary||`完成一局《${g.title}》`);
+          }
+        },"pc-lobby-btn"),
+        paneButton(g.installed?"卸载":"免费入库",()=>writePcLobby({action:"toggle_install",game_id:g.game_id},status,r=>r?.installed?`已免费入库《${g.title}》`:`已卸载《${g.title}》`))
+      );
+      card.append(badges,phoneEl("strong","",g.title),phoneEl("small","",g.summary||""),phoneEl("small","market-source-meta",`已打 ${g.matches||0} 局 · 胜 ${g.wins||0} 局${g.role_tag?" · 上局 "+g.role_tag:""}`),acts);
+      grid.append(card);
+    }
+    box.append(grid);
+  }
+
+  const pcStocksState={key:"",tab:"quotes",busy:false,data:null,readReq:0,writeToken:0};
+  async function loadPcStocks(force=false){
+    const box=el("pc-stocks-box"); if(!box||!selectedId)return;
+    const target=window.cityLifeV2Target(); if(!target)return;
+    const key=selectedId+"|"+target.serverId;
+    if(pcStocksState.key===key&&pcStocksState.busy)return;
+    const req=++pcStocksState.readReq;
+    if(!force&&pcStocksState.key===key&&pcStocksState.data){renderPcStocks(pcStocksState.data,"");return;}
+    if(pcStocksState.key!==key){
+      pcStocksState.key=key; pcStocksState.data=null; pcStocksState.busy=false; pcStocksState.writeToken++;
+      box.replaceChildren(phoneEl("p","tm-empty","正在加载虚拟证券…"));
+    }
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/stocks?character_id="+encodeURIComponent(selectedId),{target});
+      if(req!==pcStocksState.readReq||pcStocksState.busy||pcStoreCurrentKey()!==key)return;
+      pcStocksState.key=key; pcStocksState.data=data;
+      renderPcStocks(data,"");
+    }catch(err){
+      if(req===pcStocksState.readReq&&!pcStocksState.busy&&pcStoreCurrentKey()===key&&!pcStocksState.data){
+        box.replaceChildren(phoneEl("p","tm-empty",err?.message||"虚拟证券加载失败"));
+      }
+    }
+  }
+  async function writePcStocks(payload,status,feedback){
+    const target=window.cityLifeV2Target(); if(!target||!selectedId||pcStocksState.busy)return;
+    const cid=selectedId, key=cid+"|"+target.serverId, wt=++pcStocksState.writeToken;
+    pcStocksState.readReq++;
+    pcStocksState.busy=true;
+    let shouldReload=false;
+    const box=el("pc-stocks-box");
+    if(box)for(const c of box.querySelectorAll("button,input,textarea,select"))c.disabled=true;
+    if(status)status.textContent=payload.action==="refresh_quotes"?"正在拉取公开行情…":"正在提交委托…";
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/stocks",{
+        target,method:"POST",body:JSON.stringify({character_id:cid,...payload})
+      });
+      if(wt!==pcStocksState.writeToken||pcStoreCurrentKey()!==key)return;
+      pcStocksState.key=key; pcStocksState.data=data;
+      renderPcStocks(data,feedback(data.result||{}));
+    }catch(err){
+      if(wt===pcStocksState.writeToken&&pcStoreCurrentKey()===key&&status){
+        const msg=err?.message||"操作失败，请重试";
+        status.textContent=msg;
+        if(msg.includes("行情已变动"))shouldReload=true;
+      }
+    }finally{
+      if(wt===pcStocksState.writeToken){
+        pcStocksState.busy=false;
+        if(pcStoreCurrentKey()===key){
+          const cur=el("pc-stocks-box");
+          if(cur)for(const c of cur.querySelectorAll("button,input,textarea,select"))c.disabled=c.dataset.locked==="1";
+          if(shouldReload)loadPcStocks(true);
+        }
+      }
+    }
+  }
+  function renderPcStocks(data,message=""){
+    const box=el("pc-stocks-box"); if(!box)return;
+    box.replaceChildren();
+    const risk=data?.risk||{};
+    const avail=Number(data?.available_balance??0).toFixed(2);
+    const maxBuy=Number(risk.max_single_buy??0).toFixed(2);
+    const head=phoneEl("div","pc-stocks-head");
+    const hTop=phoneEl("div","market-sec-head");
+    hTop.append(
+      phoneEl("strong","","星市虚拟证券（模拟盘 · 非实盘）"),
+      paneButton("刷新公开行情",()=>writePcStocks({action:"refresh_quotes"},status,r=>r?.updated?`已刷新 ${r.count} 项公开免登录行情`:(r?.reason||"今日行情未更新")),"pc-stock-buy-btn")
+    );
+    head.append(
+      hTop,
+      phoneEl("small","",`可用闲钱 ¥${avail} · 本次单笔上限 ¥${maxBuy}（单笔 ≤20%，总仓 ≤35%，无杠杆）`),
+      phoneEl("small","",data?.quote_status||"今日行情未更新")
+    );
+    const status=phoneEl("p","tm-status",message);
+    status.setAttribute("role","status");
+    box.append(head,status);
+    if(data?.mood_note)box.append(phoneEl("p","market-reason-hl",data.mood_note));
+    if(risk.loss_locked){
+      box.append(phoneEl("div","pc-loss-banner",`已触及今日亏损红线（-¥${Number(risk.daily_loss_limit||20).toFixed(0)}），自动停手禁买，仅允许减仓止损。`));
+    }
+    const tabs=phoneEl("div","pc-store-tabs");
+    const tabList=[
+      ["quotes",`公开行情（${(data?.quotes||[]).length}）`],
+      ["positions",`我的持仓（${(data?.positions||[]).length}）`],
+      ["orders",`委托记录（${(data?.orders||[]).length}）`],
+    ];
+    for(const [tk,tl] of tabList){
+      const tb=paneButton(tl,()=>{pcStocksState.tab=tk;renderPcStocks(data,"");});
+      tb.setAttribute("aria-pressed",String(pcStocksState.tab===tk));
+      tabs.append(tb);
+    }
+    box.append(tabs);
+    if(pcStocksState.tab==="positions"){
+      const posList=data?.positions||[];
+      if(!posList.length){
+        box.append(phoneEl("p","tm-empty","当前空仓，开启联网并刷新公开行情后可用闲钱小额体验。"));
+        return;
+      }
+      const pGrid=phoneEl("div","pc-store-grid");
+      for(const p of posList){
+        const card=phoneEl("article","pc-store-card");
+        const pnl=Number(p.unrealized_pnl||0);
+        const cls=pnl>=0?"pc-chg-up":"pc-chg-down";
+        const badges=phoneEl("div","tm-badges");
+        badges.append(
+          phoneEl("span","tm-badge",p.symbol),
+          phoneEl("span","tm-badge "+cls,p.price_fresh?`浮盈 ${pnl>=0?"+":""}¥${pnl.toFixed(2)} (${Number(p.unrealized_pnl_pct||0).toFixed(2)}%)`:"行情未更新")
+        );
+        const acts=phoneEl("div","tm-actions");
+        for(const [pct,lbl] of [[50,"卖出 50%"],[100,"全部清仓"]]){
+          const sb=paneButton(lbl,()=>writePcStocks({action:"sell",symbol:p.symbol,sell_pct:pct,expected_price:Number(p.current_price||0),client_order_id:"s_"+Date.now()+"_"+Math.random().toString(36).slice(2,8)},status,r=>`已卖出《${p.name}》回款 ¥${Number(r?.amount||0).toFixed(2)}（盈亏 ${Number(r?.realized_pnl||0)>=0?"+":""}${Number(r?.realized_pnl||0).toFixed(2)}）`),"pc-stock-sell-btn");
+          if(!p.price_fresh){sb.disabled=true;sb.dataset.locked="1";}
+          acts.append(sb);
+        }
+        card.append(badges,phoneEl("strong","",p.name),phoneEl("small","",`持仓 ${p.shares} 份 · 成本 ¥${p.cost_basis} · 市值 ¥${p.market_value}`),acts);
+        pGrid.append(card);
+      }
+      box.append(pGrid);
+      return;
+    }
+    if(pcStocksState.tab==="orders"){
+      const orders=data?.orders||[];
+      if(!orders.length){box.append(phoneEl("p","tm-empty","暂无模拟委托记录。"));return;}
+      for(const o of orders.slice().reverse()){
+        const row=phoneEl("div","tm-order-row");
+        const side=o.side==="buy"?"买入":"卖出";
+        const pnlTxt=o.side==="sell"?` · 盈亏 ${Number(o.realized_pnl||0)>=0?"+":""}¥${Number(o.realized_pnl||0).toFixed(2)}`:"";
+        row.append(phoneEl("span","",`${side} ${o.name}（¥${o.price} × ${o.shares}）`),phoneEl("small","",`¥${o.amount}${pnlTxt} · ${o.trade_date||""}`));
+        box.append(row);
+      }
+      return;
+    }
+    // Quotes tab
+    const qGrid=phoneEl("div","pc-store-grid");
+    const maxBuyNum=Number(risk.max_single_buy??0);
+    for(const q of (data?.quotes||[])){
+      const card=phoneEl("article","pc-store-card"+(!q.fresh?" pc-store-card-unpriced":""));
+      const chg=Number(q.change_pct||0);
+      const badges=phoneEl("div","tm-badges");
+      badges.append(phoneEl("span","tm-badge",q.sector||"标的"));
+      if(q.fresh){
+        badges.append(phoneEl("span","tm-badge "+(chg>=0?"pc-chg-up":"pc-chg-down"),`${chg>=0?"+":""}${chg.toFixed(2)}%`));
+      }else{
+        badges.append(phoneEl("span","tm-badge","今日行情未更新"));
+      }
+      card.append(
+        badges,
+        phoneEl("strong","",`${q.name}（${q.symbol}）`),
+        phoneEl("small","",q.fresh?`现价 ¥${Number(q.price).toFixed(2)} · 交易日 ${q.trade_date||""}`:"离线或未刷新，暂停成交")
+      );
+      if(q.tradable){
+        const acts=phoneEl("div","tm-actions");
+        const amtInp=document.createElement("input");
+        amtInp.type="number"; amtInp.min="10"; amtInp.max="100000"; amtInp.step="10"; amtInp.className="pc-stock-amt";
+        amtInp.setAttribute("aria-label",`${q.name}模拟买入金额`);
+        amtInp.value=String(maxBuyNum>=20?Math.min(50,Math.floor(maxBuyNum)):20);
+        const canBuy=Boolean(q.fresh&&!risk.loss_locked&&maxBuyNum>=10);
+        const buyBtn=paneButton("模拟买入",()=>{
+          const val=Number(amtInp.value||0);
+          if(!Number.isFinite(val)||val<10){status.textContent="单笔模拟买入不少于 ¥10";return;}
+          writePcStocks({action:"buy",symbol:q.symbol,amount:val,expected_price:Number(q.price||0),client_order_id:"b_"+Date.now()+"_"+Math.random().toString(36).slice(2,8)},status,r=>`已模拟买入《${q.name}》¥${Number(r?.amount||0).toFixed(2)}（${r?.shares} 份）`);
+        },"pc-stock-buy-btn");
+        if(!canBuy){buyBtn.disabled=true;buyBtn.dataset.locked="1";}
+        acts.append(amtInp,buyBtn);
+        card.append(acts);
+      }else{
+        card.append(phoneEl("small","market-source-meta","大盘走势参考，不参与成交"));
+      }
+      qGrid.append(card);
+    }
+    box.append(qGrid);
+  }
+
+  const pcAutoState={key:"",busy:false,data:null,readReq:0,writeToken:0};
+  const pcAutoFlags=[
+    ["store_play_auto","空闲时自主玩个人库单机并写短评（每日 1 次）"],
+    ["store_browse_auto","空闲时自主逛单机商城加愿望单（绝不花钱，每日 1 次）"],
+    ["store_buy_auto","允许趁打折或闲钱充裕时自主买断愿望单游戏（严守保底与心愿，每日 1 款）"],
+    ["lobby_auto","空闲时自主开黑/借玩单机/单人匹配免费网游（每日 1 次）"],
+    ["stocks_auto","联网时允许按风控红线自主小额模拟炒股（默认关，每日 1 笔）"],
+  ];
+  async function loadPcAutonomy(force=false){
+    const box=el("pc-autonomy-box"); if(!box||!selectedId)return;
+    const target=window.cityLifeV2Target(); if(!target)return;
+    const key=selectedId+"|"+target.serverId;
+    if(pcAutoState.key===key&&pcAutoState.busy)return;
+    const req=++pcAutoState.readReq;
+    if(!force&&pcAutoState.key===key&&pcAutoState.data){renderPcAutonomy(pcAutoState.data,"");return;}
+    if(pcAutoState.key!==key){
+      pcAutoState.key=key; pcAutoState.data=null; pcAutoState.busy=false; pcAutoState.writeToken++;
+      box.replaceChildren(phoneEl("p","tm-empty","正在加载电脑自主设置…"));
+    }
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/autonomy?character_id="+encodeURIComponent(selectedId),{target});
+      if(req!==pcAutoState.readReq||pcAutoState.busy||pcStoreCurrentKey()!==key)return;
+      pcAutoState.key=key; pcAutoState.data=data;
+      renderPcAutonomy(data,"");
+    }catch(err){
+      if(req===pcAutoState.readReq&&!pcAutoState.busy&&pcStoreCurrentKey()===key&&!pcAutoState.data){
+        box.replaceChildren(phoneEl("p","tm-empty",err?.message||"电脑自主设置加载失败"));
+      }
+    }
+  }
+  async function writePcAutonomy(payload,status,feedback){
+    const target=window.cityLifeV2Target(); if(!target||!selectedId||pcAutoState.busy)return;
+    const cid=selectedId, key=cid+"|"+target.serverId, wt=++pcAutoState.writeToken;
+    pcAutoState.readReq++;
+    pcAutoState.busy=true;
+    const box=el("pc-autonomy-box");
+    if(box)for(const c of box.querySelectorAll("button,input"))c.disabled=true;
+    if(status)status.textContent=payload.action==="run_now"?"正在让伙伴自主使用电脑…":"正在保存开关…";
+    let failedRollback=false;
+    try{
+      const data=await window.cityLifeV2Fetch("/api/v2/pc/autonomy",{
+        target,method:"POST",body:JSON.stringify({character_id:cid,...payload})
+      });
+      if(wt!==pcAutoState.writeToken||pcStoreCurrentKey()!==key)return;
+      pcAutoState.key=key; pcAutoState.data=data;
+      renderPcAutonomy(data,feedback(data.result||{}));
+      if(payload.action==="run_now"){loadPcStore(true);loadPcLobby(true);loadPcStocks(true);}
+    }catch(err){
+      if(wt===pcAutoState.writeToken&&pcStoreCurrentKey()===key){
+        const msg=err?.message||"操作失败，请重试";
+        if(pcAutoState.data)renderPcAutonomy(pcAutoState.data,msg);
+        else if(status)status.textContent=msg;
+        failedRollback=true;
+      }
+    }finally{
+      if(wt===pcAutoState.writeToken){
+        pcAutoState.busy=false;
+        if(pcStoreCurrentKey()===key){
+          const cur=el("pc-autonomy-box");
+          if(cur)for(const c of cur.querySelectorAll("button,input"))c.disabled=c.dataset.locked==="1";
+          if(failedRollback)loadPcAutonomy(true);
+        }
+      }
+    }
+  }
+  function renderPcAutonomy(data,message=""){
+    const box=el("pc-autonomy-box"); if(!box)return;
+    box.replaceChildren();
+    box.append(phoneEl("strong","","卧室电脑 2.0 自主行为开关（睡觉期间自动暂停）"));
+    const status=phoneEl("p","tm-status",message||(data?.last_summary?`最近动态：${data.last_summary}`:""));
+    status.setAttribute("role","status");
+    for(const [flag,label] of pcAutoFlags){
+      const lb=document.createElement("label");
+      const cb=document.createElement("input"); cb.type="checkbox"; cb.checked=data?.[flag]===true; cb.name=flag;
+      cb.addEventListener("change",()=>writePcAutonomy({action:"update",[flag]:cb.checked},status,()=>"已更新电脑自主开关"));
+      lb.append(cb,document.createTextNode(label));
+      box.append(lb);
+    }
+    const acts=phoneEl("div","tm-actions");
+    acts.append(paneButton("现在自主使用一次电脑",()=>writePcAutonomy({action:"run_now",kind:"auto"},status,r=>r?.acted?(r.summary||"伙伴完成了一次电脑自主活动"):(r?.reason||"今日暂无可执行的电脑自主活动")),"pc-lobby-btn"));
+    box.append(acts,status);
+  }
+
   function renderPc(data) {
     const pc=data?.pc;
     el("show-pc").disabled=!pc;
     const grid=el("pc-library"), history=el("pc-history"), fav=el("pc-fav");
     grid.replaceChildren();
     history.replaceChildren();
+    const tk=data?[selectedId,window.cityLifeV2Target()?.serverId,data.trip_saved,data.trip_enabled,data.material_refs?.trip?.id].join("|"):"";
+    if(tk!==tripKey){
+      tripKey=tk;
+      tripRequest++;
+      tripBox.open=false;
+      el("trip-cards").replaceChildren();
+      el("trip-budget").textContent=el("trip-advice").textContent="";
+    }
     if (!pc) {showDevice(false);return;}
+    loadPcStore(false);
+    loadPcLobby(false);
+    loadPcStocks(false);
+    loadPcAutonomy(false);
+    tripBox.hidden=!("trip_enabled" in data);
+    el("trip-label").textContent=data.trip_planning?"正在查路线":data.trip_saved?"上次对比 "+data.trip_saved:"对比两地预算与空档";
+    el("trip-on").disabled=phoneBusy || !data.enabled || tripBox.hidden;
+    if(!phoneBusy) el("trip-on").checked=!!data.trip_enabled;
+    el("trip-clear").hidden=!data.trip_saved;
+    el("trip-clear").disabled=phoneBusy || !data.enabled;
+    renderShift(data.workplace);
+    renderColumn(data);
+    const desk=data.desktop;
+    el("desk-sky").hidden=el("desk-tracks").hidden=!desk;
+    el("desk-theme").disabled=el("desk-mix").disabled=phoneBusy || !desk || !data.enabled;
+    el("desk-clear").hidden=!desk || !(desk.active || desk.draft || desk.progress);
+    el("desk-clear").disabled=phoneBusy || !data.enabled;
+    if (!phoneBusy) el("desk-mix").checked=!!desk?.enabled;
+    if (!phoneBusy) el("desk-theme").value=desk?.theme || "auto";
+    if (desk) {
+      const g=desk.garden, p=g?.pending, done=g?.last_delivery, d=desk.draft;
+      const sound=d ? "雨声 "+d.rain_volume+"% · 合成器 "+d.synth_volume+"%" : "";
+      const latest=d && (!g || d.day>g.day);
+      el("desk-sky").dataset.tone=desk.wallpaper;
+      el("desk-date").textContent=latest ? d.day+"　/　混音草稿" : g ? g.day+"　/　花房手记" : "星海湾　/　我的角落";
+      el("desk-head").textContent=latest ? "《"+d.name+"》" : done ? done.customer+"的花束已送出" : p ? p.customer+"在等一束花" : "窗边留了一点空闲";
+      el("desk-line").textContent=latest ? "第 "+d.sessions+" 次调音已保存" : done ? "补齐了最后一枝"+done.flower+"。" : p ? "还差一枝"+p.flower+"，下次再来。" : "玩过的花房和调过的雨声会留在这里。";
+      el("desk-garden").textContent=p ? (done?done.customer+"的花已送出 · ":"")+p.customer+"还缺一枝"+p.flower : "完成一局，遇见第一位客人";
+      el("desk-sound").textContent=(desk.active?"调音中 · ":desk.progress?"已暂停 · ":"")+(desk.progress?desk.progress+" / 180 秒 · ":"")+(d?sound:desk.enabled?"等待灵感":"可在偏好中开启")+(d&&!desk.enabled?" · 已关闭":"");
+    }
     const title=k=>pc.games.find(g=>g.key===k)?.title || "";
     const disabled=phoneBusy || !data.enabled || !pc.enabled;
     el("pc-title").textContent=(el("character").selectedOptions[0]?.text || selectedId)+"的电脑";
@@ -3708,12 +6652,12 @@ function renderPort(root,pc,send,busy){
     el("pc-power").disabled=phoneBusy || !data.enabled;
     el("pc-link").checked=pc.link;
     el("pc-link").disabled=fav.disabled=disabled;
-    el("pc-status").textContent=!data.enabled ? "请先在手机页启用数字生活" : !pc.enabled ? "模拟游戏已关闭" :
+    el("pc-status").textContent=data.workplace?.occupied ? "居家办公中 · 休闲活动等下班后再安排" : !data.enabled ? "请先在手机页启用数字生活" : data.trip_planning ? "正在比较旅行方案" : data.column?.active ? (data.column.pending?"正在练习改稿":"正在起草专栏") : desk?.active ? "正在调试雨声" : !pc.enabled ? "模拟游戏已关闭" :
       pc.active ? "正在模拟 · "+title(pc.active) : data.active ? "正在使用手机" : "游戏库 · 休闲模拟";
     el("pc-count").textContent="今日开玩 "+pc.starts+" / 2";
     el("pc-note").textContent=pc.queue ? "下次预约 · "+title(pc.queue) : "没有预约时，伙伴可以按兴趣自行选择。";
     el("pc-cancel").hidden=!pc.queue;
-    el("pc-stop").hidden=!pc.active;
+    el("pc-stop").hidden=!pc.active && !desk?.active && !data.column?.active && !data.trip_planning;
     for (const id of ["pc-reset","pc-cancel","pc-stop"]) el(id).disabled=phoneBusy;
     function node(parent,tag,text) {
       const n=document.createElement(tag);
@@ -3730,7 +6674,10 @@ function renderPort(root,pc,send,busy){
       const art=node(card,"button","");
       art.type="button";
       art.className="pc-art";
-      art.innerHTML='<svg viewBox="0 0 300 135" aria-hidden="true">'+pcArt[g.key]+'</svg>';
+      if(Object.hasOwn(pcArt,g.key)){
+        const svg=new DOMParser().parseFromString('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 300 135" aria-hidden="true">'+pcArt[g.key]+'</svg>',"image/svg+xml");
+        art.append(document.importNode(svg.documentElement,true));
+      }
       node(art,"strong",g.title);
       const body=document.createElement("div");
       const close=node(body,"button","收起详情");
@@ -3831,13 +6778,40 @@ function renderPort(root,pc,send,busy){
     page=Math.min(pages-1,Math.max(0,page));
     return {items:list.slice(page*8,page*8+8),page,pages};
   }
+  function renderVideoBudget(data){
+    const f=data?.film, box=el("video-budget"), seconds=el("video-seconds"), daily=el("video-daily");
+    const tag=JSON.stringify([data?.character_id,f?.profile,f?.custom,f?.seconds,f?.daily]);
+    if(box.dataset.current!==tag){
+      seconds.value=f?.seconds??90;
+      daily.value=f?.daily??2;
+      box.dataset.current=tag;
+    }
+    const busy=!!(data?.video_active||data?.video_queue);
+    box.disabled=phoneBusy||!data?.enabled||!Number.isInteger(f?.seconds)||busy;
+    seconds.disabled=daily.disabled=el("video-budget-save").disabled=box.disabled;
+    el("video-budget-reset").disabled=box.disabled||!f?.custom;
+    el("video-budget-state").textContent=!Number.isInteger(f?.seconds)?"请确认城市服务已更新":
+      (f.custom?"自定义 · 今日视频 ":"预设 · 今日共用 ")+f.used+" / "+f.daily+" 次 · 单次 "+f.seconds+" 秒"+
+      (busy?"。取消或结束试播后可修改。":"");
+  }
+  el("video-budget-save").onclick=()=>{
+    const seconds=el("video-seconds"), daily=el("video-daily");
+    if(seconds.reportValidity()&&daily.reportValidity()&&confirm("保存此伙伴的观看上限？已用次数保留，不会开启联网或发起试播。")){
+      syncPhone("video_limits",{seconds:seconds.valueAsNumber,daily:daily.valueAsNumber});
+    }
+  };
+  el("video-budget-reset").onclick=()=>{
+    if(phoneData?.film&&confirm("恢复之前的档位和单次 90 秒上限？今日已用次数保留，网页与视频重新共用额度。")){
+      syncPhone("video_profile",phoneData.film.profile);
+    }
+  };
   function renderFilmBook(data){
     const root=el('film-book');if(!root)return;
     const f=data?.film;
     if(filmOwner!==data?.character_id){filmTab='all';filmPage=0;filmOwner=data?.character_id}
     const rows=f?.entries||[],list=pageFilms(rows,filmTab,filmPage);
     filmPage=list.page;
-    const tag=JSON.stringify([filmOwner,f?.enabled,f?.profile,f?.source,f?.learning,data?.enabled,data?.attempts,
+    const tag=JSON.stringify([filmOwner,f?.enabled,f?.profile,f?.custom,f?.seconds,f?.daily,f?.used,f?.source,f?.learning,data?.enabled,data?.attempts,
       !!(data?.video_active||data?.video_queue),filmTab,list,rows.length,rows.filter(x=>x.favorite).length,rows.filter(x=>x.rating).length]);
     if(root._tag===tag)return;
     root._tag=tag;root.replaceChildren();if(!f)return;
@@ -3845,13 +6819,14 @@ function renderPort(root,pc,send,busy){
     const button=(label,fn,node=root)=>{const b=add('button',label,node);b.type='button';b.onclick=()=>{if(data.character_id===selectedId)fn()};return b};
     const locked=!!(data.video_active||data.video_queue);
     const bar=()=>{const b=add('div','');b.className='fb-row';return b};
-    const quota=add('strong','今日剩余 '+Math.max(0,f.daily-(data.attempts||0))+' / '+f.daily+' 次');
-    quota.className='fb-quota';quota.dataset.low=String(f.daily-(data.attempts||0)<=1);
+    const remaining=Math.max(0,f.daily-(f.used??data.attempts??0));
+    const quota=add('strong',(f.custom?'今日视频剩余 ':'今日共用剩余 ')+remaining+' / '+f.daily+' 次');
+    quota.className='fb-quota';quota.dataset.low=String(remaining<=1);
     const modes=bar();
     for(const [id,name] of [['eco','节能 3 分钟'],['standard','标准 15 分钟'],['immersive','沉浸 60 分钟']]){
-      button(name,()=>{if(confirm('变更每天尝试上限？当日已用次数保留，原有联网和模型授权不变。'))syncPhone('video_profile',id)},modes).disabled=locked||!data.enabled||f.profile===id;
+      button(name,()=>{if(confirm('变更每天尝试上限？当日已用次数保留，原有联网和模型授权不变。'))syncPhone('video_profile',id)},modes).disabled=locked||!data.enabled||(!f.custom&&f.profile===id);
     }
-    add('p','每条最多 90 秒，网页每天最多两次。手记只在本机保存，实播满 6 秒收录。');
+    add('p','当前每条最多 '+(f.seconds||90)+' 秒，网页每天最多两次。切换预设后每条恢复 90 秒。手记只在本机保存，实播满 6 秒收录。');
     button(f.enabled?'暂停手记':'开启手记',()=>syncPhone(f.enabled?'journal_off':'journal_on')).disabled=!f.enabled&&!data.enabled;
     add('small','自动选片来源');const feeds=bar();
     for(const [id,label] of [['search','兴趣搜索'],['home','公开首页'],['popular','热门'],['related','相关推荐']]){
@@ -3884,7 +6859,7 @@ function renderPort(root,pc,send,busy){
         showDevice(false);openPane('video');
         for(const id of ['video-auto','video-review','video-link','video-mix','video-media','video-cloud'])el(id).checked=false;
         const input=el('video-url');input.value=key;input.dispatchEvent(new Event('input'));renderPhone(phoneData);input.focus();
-      },card).disabled=locked||!data.enabled||data.attempts>=f.daily;
+      },card).disabled=locked||!data.enabled||remaining===0;
       button('分享草稿',()=>{
         card.querySelector('textarea[readonly]')?.remove();
         const field=add('textarea','',card);field.readOnly=true;field.setAttribute('aria-label','本地草稿，未发送');
@@ -3902,6 +6877,7 @@ function renderPort(root,pc,send,busy){
     }
   }
   async function syncPhone(action = "read", shelfArg = null) {
+    void syncWallpaper();
     const target = window.cityLifeV2Target(), cid = selectedId;
     if (phoneBusy) return;
     const writing = action !== "read";
@@ -3951,7 +6927,20 @@ function renderPort(root,pc,send,busy){
         showToast("兴趣已保存，下次探索生效");
       }
       phoneTarget = target;
+      if(action==="note_add") el("pocket-input").value="";
+      if(action==="forget"){
+        paneOwner=null;
+        stopDouyinPoll();
+        el("douyin-box").replaceChildren();
+        if(bay.dataset.pane==="douyin")loadDouyin();
+      }
       renderPhone(data);
+      if(identityJump===selectedId&&data.character_id===selectedId){
+        identityJump=null;
+        showDevice(false);openPane("video");
+        requestAnimationFrame(()=>el("bili-mode").scrollIntoView({block:"center"}));
+      }else if(action!=="read"&&el("video-trial").open&&bay.dataset.pane==="video")biliMode("read");
+      if(gallery.open&&["note_add","note_delete","journal_clear","journal_delete","journal_off"].includes(action))loadAlbum(albumPage);
       if (["ideas_on","ideas_off","save_web","save_video","unsave","rest_topic","resume_topic","forget","disable","enable"].includes(action)) {
         refresh();
       }
@@ -3998,6 +6987,12 @@ function renderPort(root,pc,send,busy){
   el("phone-refresh").addEventListener("click", () => syncPhone());
 
   function setTab(name) {
+    if(name!=="digital"){
+      if(bay.dataset.device==="phone")openPane("home");
+      closeExternalViews();
+      el("notice-center").open=false;
+    }
+    if(name!=="digital" && materialsBox.open)closeMaterials();
     document.querySelectorAll(".tab").forEach((tab) => { const active = tab.dataset.tab === name; tab.classList.toggle("is-active", active); tab.setAttribute("aria-selected", String(active)); });
     document.querySelectorAll(".tab-panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; panel.classList.toggle("is-active", !panel.hidden); });
     if (name === "digital" || name === "settings") syncPhone();
@@ -4006,6 +7001,7 @@ function renderPort(root,pc,send,busy){
       loadPlaces().catch(error => { el("places-message").textContent = error.message; });
     }
     if (name === "map") requestAnimationFrame(resize);
+    else layers.release();
     if (["owner", "economy", "transports"].includes(name)) loadManagement(name);
   }
 
@@ -4016,6 +7012,7 @@ function renderPort(root,pc,send,busy){
     el("toggle-window").setAttribute("aria-expanded", String(!collapsed));
     try { localStorage.setItem("city-life-collapsed", String(collapsed)); } catch (_error) { /* private browsing */ }
     if (!collapsed) requestAnimationFrame(resize);
+    else layers.release();
   }
 
   el("toggle-window").addEventListener("click", () => setCollapsed(!el("widget-content").hidden));
@@ -4029,7 +7026,7 @@ function renderPort(root,pc,send,busy){
     selectedPoiId = null;
     economyData = null;
     careerData = null;
-    renderEconomy();
+    walletPanel.reset();
     renderCareerPanel();
     managementVersion++;
     weekRequestVersion++;
@@ -4046,6 +7043,7 @@ function renderPort(root,pc,send,busy){
   el("character").addEventListener("change", (event) => switchCharacter(event.target.value));
   el("engine-url").addEventListener("change", async () => {
     window.cityLifeV2Reset();
+    phoneVersion++; phoneBusy=false; phoneTarget=null; renderPhone(null);
     world.reset();
     homePanel.replaceChildren();
     el("place-create").reset();
@@ -4055,15 +7053,19 @@ function renderPort(root,pc,send,busy){
     connectionVersion++;
     resolvedDestination = null;
     ownerSchedule = economyData = careerData = transportData = null;
+    el("festival-form").hidden=true;
+    el("festival-rows").replaceChildren();
+    planRetries.clear();
+    renderPlanRetries();
     el("unlocked-transports").replaceChildren();
     managementVersion++;
-    renderEconomy();
+    walletPanel.reset();
     renderCareerPanel();
     await refresh();
     const active = document.querySelector(".tab.is-active")?.dataset.tab;
     if (["owner", "transports"].includes(active)) loadManagement(active);
   });
-  el("refresh").addEventListener("click", refresh);
+  el("refresh").addEventListener("click", () => refresh(true));
   el("recenter").addEventListener("click", () => { cancelAnimationFrame(zoomFrame); animateZoom.target = null; Object.assign(camera, {zoom: 1, x: 0, y: 0}); draw(); el("map-tip").hidden = true; });
   el("zoom-in").addEventListener("click", () => animateZoom(camera.zoom * 1.3, canvas.clientWidth / 2, canvas.clientHeight / 2));
   el("zoom-out").addEventListener("click", () => animateZoom(camera.zoom / 1.3, canvas.clientWidth / 2, canvas.clientHeight / 2));
@@ -4093,14 +7095,19 @@ function renderPort(root,pc,send,busy){
     const dragged = gesture.dragged || Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > 5;
     gesture = null; canvas.classList.remove("is-dragging");
     if (canvas.hasPointerCapture(event.pointerId)) canvas.releasePointerCapture(event.pointerId);
-    if (dragged) return;
+    if (dragged) { draw(); return; }
     const {x, y, hit} = hitAt(event), p = projection();
     const nx = (x - p.x) / p.s, ny = (y - p.y) / p.s;
     if (hit && !hit.isShop) { selectedPoiId = hit.poi.poi_id; openPoiDialog(hit.poi.norm_x, hit.poi.norm_y, hit.poi); }
     else if (el("add-poi-toggle").checked && nx >= 0 && nx <= 1000 && ny >= 0 && ny <= 1000) openPoiDialog(nx, ny);
     else { selectedPoiId = hit?.poi.shop_id || null; draw(); }
   });
-  const cancelGesture = () => { gesture = null; canvas.classList.remove("is-dragging"); };
+  const cancelGesture = () => {
+    const moving = gesture?.dragged;
+    gesture = null;
+    canvas.classList.remove("is-dragging");
+    if (moving) draw();
+  };
   canvas.addEventListener("pointercancel", cancelGesture);
   canvas.addEventListener("lostpointercapture", cancelGesture);
   canvas.addEventListener("pointerleave", () => { hoveredPoiId = null; el("map-tip").hidden = true; draw(); });
@@ -4131,7 +7138,11 @@ function renderPort(root,pc,send,busy){
         const summary = res?.summary;
         if (!summary) throw new Error("没有数据");
         el("week-range").textContent = `${summary.week_start} — ${summary.week_end}`;
-        el("week-content").innerHTML = summary.card_html || "";
+        el("week-content").replaceChildren(
+          albumNode("strong",companionName(summary.character_id)+" · 本周足迹"),
+          albumNode("p","新地方 "+summary.stats.new_spots+" 个 · 常去 "+(summary.stats.top_poi||"暂无")),
+          ...(summary.highlights||[]).map(line=>albumNode("p",line)),
+          albumNode("small",(summary.places||[]).slice(0,8).join(" · ")));
         el("week-hint").textContent =
           `去过 ${summary.stats.places} 个地方 · 花了 ¥${summary.stats.spend} · 碰面 ${summary.stats.meetups} 次`;
       })
@@ -4151,6 +7162,42 @@ function renderPort(root,pc,send,busy){
   });
   el("save-profiles")?.addEventListener("click", saveSettings);
   el("save-settings").addEventListener("click", saveSettings);
+  const eventRows=el("festival-rows");
+  function addFestival(item={}) {
+    if(eventRows.childElementCount>=64)return showToast("最多添加 64 个节日或生日");
+    const row=document.createElement("div");
+    row.className="festival-item";
+    row.replaceChildren(el("static-row").content.cloneNode(true));
+    for(const field of row.querySelectorAll("[name]"))if(item[field.name]) field.value=item[field.name];
+    row.querySelector("button").onclick=()=>row.remove();
+    eventRows.append(row);
+  }
+  function showFestivals(settings) {
+    el("festival-form").hidden=false;
+    el("festival-enabled").checked=settings.enabled;
+    el("festival-builtins").checked=settings.builtins;
+    el("festival-presets").textContent=settings.preset.join("　");
+    el("festival-result").textContent="";
+    eventRows.replaceChildren();
+    settings.events.forEach(addFestival);
+  }
+  el("festival-add").onclick=()=>addFestival();
+  el("festival-form").onsubmit=async event=>{
+    event.preventDefault();
+    const version=connectionVersion, status=el("festival-result"), fields=el("festival-fields");
+    if(fields.disabled)return;
+    const events=Array.from(eventRows.children,row=>Object.fromEntries(
+      Array.from(row.querySelectorAll("[name]"),f=>[f.name,f.value.trim()])));
+    fields.disabled=true;
+    status.textContent="正在保存…";
+    try{
+      const result=await postJson("/festivals",{events,enabled:el("festival-enabled").checked,builtins:el("festival-builtins").checked});
+      if(version!==connectionVersion)return;
+      showFestivals(result.festivals);
+      status.textContent="已保存，下一次生成或审阅时生效。";
+    }catch(error){if(version===connectionVersion)status.textContent="保存失败，请核对月日和名称。"+error.message;}
+    finally{fields.disabled=false;}
+  };
   el("schedule-kind").addEventListener("change", renderSchedule);
   el("add-schedule").addEventListener("click", () => { if (!ownerSchedule) return; const rows = ownerSchedule[el("schedule-kind").value]; rows.push({start: rows.at(-1)?.end === "24:00" ? "00:00" : rows.at(-1)?.end || "09:00", end: "24:00", status: "free", poi_id: ""}); renderSchedule(); });
   el("save-schedule").addEventListener("click", () => saveManagement("owner", "/owner_schedule", {owner_schedule: ownerSchedule}));
@@ -4321,12 +7368,30 @@ function renderPort(root,pc,send,busy){
   if (typeof ResizeObserver === 'function' && canvas.parentElement) {
     new ResizeObserver(() => requestAnimationFrame(resize)).observe(canvas.parentElement);
   }
-  refresh();
-  refreshTimer = window.setInterval(refresh, 15000);
-  window.setInterval(updateTripCountdown, 1000);
-  if (!matchMedia("(prefers-reduced-motion: reduce)").matches) {
-    const animate = () => { draw(); animation = requestAnimationFrame(animate); };
-    animation = requestAnimationFrame(animate);
+  refresh().then(()=>{
+    if(!location.hash.startsWith("#bili="))return;
+    const cid=new URLSearchParams(location.hash.slice(1)).get("bili");
+    if(!cid||!Array.from(el("character").options).some(o=>o.value===cid))return showToast("未找到对应伙伴，请手动选择");
+    identityJump=cid;
+    switchCharacter(cid);
+    setCollapsed(false);
+    setTab("digital");
+  });
+  function pausePanel() {
+    timers.splice(0).forEach(id => clearInterval(id));
+    layers.release();
+    cancelAnimationFrame(zoomFrame);
+    animateZoom.target = null;
   }
-  window.addEventListener("pagehide", () => { clearInterval(refreshTimer); cancelAnimationFrame(animation); cancelAnimationFrame(zoomFrame); }, {once: true});
+  function resumePanel(sync = true) {
+    if (document.hidden || timers.length) return;
+    if (sync) { resize(); void refresh(); }
+    timers.push(setInterval(()=>{ if (!el("refresh").disabled) void refresh(); },15000),
+      setInterval(updateTripCountdown,1000), setInterval(pollBili,2500),
+      setInterval(()=>{ if (el("real-qq").open) refreshQQ(); },5000));
+  }
+  document.addEventListener("visibilitychange",()=>document.hidden ? pausePanel() : resumePanel());
+  window.addEventListener("pagehide",pausePanel);
+  window.addEventListener("pageshow",()=>resumePanel());
+  resumePanel(false);
 })();

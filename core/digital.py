@@ -5,7 +5,8 @@ from .transit import compute_transit_state
 from .web_reader import PAGES, QUERIES
 from .video import canonical, merge
 from .discover import AUTO, SEARCH
-from . import video_feedback, shelf, day_ideas, pc_games, invites, screening
+from . import phone_autonomy, pc_autonomy, pocket_life
+from . import video_feedback, shelf, day_ideas, pc_games, workplace, starpost_status, letters, materials, portfolio, column_ai, pc_scheduler, column, desktop, invites, screening
 
 LINK = ("video_link","video_auto_link")
 QUEUE = ("video_once","video_review","video_auto","video_auto_review",*LINK)
@@ -15,13 +16,14 @@ ANALYZE = ("video_review","video_auto_review",*LINK)
 from . import film_book
 
 def timeout(task):
-    if task.get("video") and task.get("review_pid") and (task.get("local_media") or task.get("cloud_frame")):
-        return 265 if task["video"] == AUTO else 240
-    if task.get("video") == AUTO:
-        return 165 if task.get("review_pid") else 130
+    if not task.get("video"):
+        return 50 if task.get("reflect") else 25
+    overhead=15 + (25 if task["video"]==AUTO else 0)
     if task.get("review_pid"):
-        return 140
-    return 105 if task.get("video") else (50 if task.get("reflect") else 25)
+        overhead+=35
+        if task.get("local_media") or task.get("cloud_frame"):
+            overhead+=100
+    return film_book.duration(task)+overhead
 
 
 def video_result(result, task, answer, stamp):
@@ -35,7 +37,7 @@ def video_result(result, task, answer, stamp):
     prior = result.get("video_record", {})
     old = prior.get("ranges", []) if prior.get("key") == key else []
     ranges = merge(answer.get("ranges", []))
-    if sum(b-a for a,b in ranges) > 90.01 or answer.get("error"):
+    if sum(b-a for a,b in ranges) > film_book.duration(task)+.01 or answer.get("error"):
         ranges = []
     result["video_record"] = dict(key=key, at=stamp, ranges=merge(old + ranges)[-256:],
         last=ranges, error=None if ranges else answer.get("error") or "无可验证播放区间")
@@ -148,7 +150,7 @@ def peer_fresh(view, now):
     return not hasattr(view, "_digital_heartbeat") or _fresh(view._digital_heartbeat, now.timestamp())
 
 
-def window(engine, cid, now):
+def window(engine, cid, now, *, existing=None):
     view = engine._local_peer_views.get(cid, engine)
     if not peer_fresh(view, now):
         return None, "等待角色重新上线"
@@ -156,7 +158,16 @@ def window(engine, cid, now):
         return None, "等待角色在线并开启日常生活与自主行动"
     if not engine.get_panel_settings().get("enable_ai_autonomy", True):
         return None, "城市自主行动已关闭"
+    if hasattr(engine, "is_character_sleeping") and engine.is_character_sleeping(cid, now):
+        return None, "正在卧室睡觉休息"
     plan, b, _ = engine.get_current_block(cid, now)
+    if workplace.active(plan,now,engine.tz_name):
+        return None,"居家办公中，卧室电脑已占用"
+    status=starpost_status.snapshot(engine,cid)
+    if starpost_status.blocked(status):
+        if not (existing and b and existing.get("block_key")==json.dumps([plan.date,b.block_id,b.start_at])
+                and existing.get("session")==engine.digital_session and existing.get("ends_at",0)>now.timestamp()):
+            return None,"星邮正在使用设备，稍后再安排"
     span = None
     if b and getattr(b,"free_time",None) is not None:
         from .free_time import bounds, overlaps
@@ -196,7 +207,11 @@ def window(engine, cid, now):
 
 
 def device(engine, cid, now, action="read", expected=None, *, topic=None, delivery=None, local_media=False, cloud_frame=False, combined=False,model_scope=None):
+    if action in pocket_life.ACTIONS:
+        pocket_life.edit(engine,cid,action,topic,int(now.timestamp()),expected)
+        action, topic, expected = "read", None, None
     notifications = []
+    phone_tick = []
     intent = None
     deciding = action == "tick" and cid in getattr(engine, "leisure_ai_ids", ())
     if deciding:
@@ -210,17 +225,25 @@ def device(engine, cid, now, action="read", expected=None, *, topic=None, delive
         if deciding:
             from .leisure_ai import suggest
             intent, now = suggest(engine, cid, now)
-        result = _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_frame,combined,notifications,model_scope,intent)
+        result = _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_frame,combined,notifications,model_scope,intent,phone_tick)
     finally:
         if deciding:
             with engine._mutation_thread_lock:
                 pending.discard(cid)
+    if phone_tick:
+        block, state = phone_tick[0]
+        phone_autonomy.auto_tick(engine, cid, now, block, state)
+        pc_autonomy.auto_tick(engine, cid, now, block, state)
     for record in notifications:
-        pc_games.notify(engine,cid,record)
+        if isinstance(record,tuple) and len(record)==4 and record[1] in ("circle","review"):
+            from . import digital_echo
+            digital_echo.deliver(engine,record)
+        else:
+            pc_games.notify(engine,cid,record)
     return result
 
 
-def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_frame,combined,notifications,model_scope,intent=None):
+def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_frame,combined,notifications,model_scope,intent,phone_tick):
     if type(combined) is not bool or (combined and (cloud_frame or local_media)):
         raise ValueError("conflicting video modes")
     if combined:
@@ -234,7 +257,7 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
         raise ValueError("invalid frame option")
     if type(local_media) is not bool or (local_media and action not in ANALYZE):
         raise ValueError("invalid media option")
-    if not isinstance(cid, str) or not cid.strip() or action not in ("read", "tick", "enable", "disable", "stop", "online", "offline", "topic", "forget", "finish", "interests", "reflect_on", "reflect_off", "video_once", "video_review", "video_auto", "video_auto_review", *LINK, *film_book.ACTIONS, *shelf.ACTIONS, *pc_games.ACTIONS, *invites.ACTIONS, "video_cancel"):
+    if not isinstance(cid, str) or not cid.strip() or action not in ("read", "tick", "enable", "disable", "stop", "online", "offline", "topic", "forget", "finish", "interests", "reflect_on", "reflect_off", "video_once", "video_review", "video_auto", "video_auto_review", *LINK, *film_book.ACTIONS, *shelf.ACTIONS, "work_mode", *letters.ACTIONS,*materials.ACTIONS,*column_ai.ACTIONS,*pc_scheduler.ACTIONS, *invites.ACTIONS, "video_cancel"):
         raise ValueError("invalid device request")
     key = "digital:v1:" + cid
     stamp = int(now.timestamp())
@@ -260,7 +283,7 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
         if action in ANALYZE and not pid:
             raise ValueError("no video model")
         if action in QUEUE:
-            if state.get("day") == now.date().isoformat() and state.get("attempts",0) >= film_book.limit(state):
+            if state.get("day") == now.date().isoformat() and film_book.used(state) >= film_book.limit(state):
                 raise ValueError("daily limit")
             if not state.get("enabled") or state.get("video_queue") or (state.get("task") or {}).get("video"):
                 raise ValueError("not available")
@@ -284,10 +307,10 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
             raise ValueError("offline")
         block, reason = None, "数字生活已关闭"
         if action not in ("disable","offline","forget","stop","reflect_off") and (state.get("enabled") or action == "enable"):
-            block, reason = window(engine, cid, now)
+            block, reason = window(engine, cid, now,existing=state.get("task"))
         choice = ""
         if intent:
-            snapshot, slot, identity, choice = intent
+            snapshot, slot, identity, choice, extra = intent
             if (state != snapshot or block != slot or not routes
                     or routes.identity("leisure") != identity
                     or cid not in getattr(engine, "leisure_ai_ids", ())):
@@ -309,7 +332,12 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
             result = transition(current, stamp, block, base)
             film_book.update(result,action,topic)
             shelf.update(result,action,topic,stamp,now.date().isoformat())
-            pc_games.update(result,action,topic,stamp)
+            materials.update(engine,cid,result,action,topic)
+            if action=="work_mode":
+                workplace.configure(engine,cid,result,topic)
+            pc_scheduler.update(result,action,topic,stamp)
+            column_ai.configure(engine,cid,result,action,topic)
+            letters.configure(engine,cid,result,action,topic)
             from . import watch_diary
             watch_diary.trim(result,stamp,action in ("forget","offline","disable"))
             video_feedback.trim(result,stamp,action in ("forget","offline","disable"))
@@ -364,7 +392,7 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
                     if not delivery or old["token"] != delivery[0] or old["leader"]!=cid or reader.closed:
                         return
                     pending=screening.settle(engine,db,cid,result,old,now,delivery[1] if task else None)
-                elif (not task or task.get("screen")!=old["screen"] or stamp-old["started_at"]>=105
+                elif (not task or task.get("screen")!=old["screen"] or stamp-old["started_at"]>=timeout(old)
                       or action in ("video_cancel","stop","forget","offline","disable")
                       or action=="pc_off" and (state.get("invite") or {}).get("room")=="pc" and state["invite"]["sender"]==cid
                       or action=="invite_mode" and topic=="off"
@@ -392,15 +420,40 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
                 if task.get("video") or task["activity"] == "failed":
                     task = result["task"] = None
             fresh = action == "tick" and task and (not old or task["block_key"] != old["block_key"])
+            organized=None
             if fresh and choice:
+                if choice in ("group_game","group_movie"):
+                    from . import pocket_group
+                    organized=pocket_group.organize(engine,db,cid,result,now,extra or {})
+                    choice="invite" if organized else "rest"
+                elif choice=="group":
+                    from . import pocket_group
+                    if not extra or not pocket_group.settle(engine,db,cid,result,now,extra):
+                        choice="rest"
+                    else:
+                        from . import digital_echo
+                        notifications.extend(digital_echo.group(db,now))
+                elif choice=="letter" and extra:
+                    if not letters.settle(engine,db,cid,result,now,extra):
+                        choice="rest"
+                elif extra and extra.get("read_only"):
+                    if letters.reviewed(engine,db,cid,result,now,extra) and extra.get("reading"):
+                        from . import digital_echo
+                        job=digital_echo.reserve(db,cid,result,"review",extra["source"],now)
+                        if job:
+                            notifications.append(job)
+                elif intent and extra:
+                    from .pocket_ai import settle
+                    settle(engine,db,cid,result,now,extra)
                 result["last_leisure"] = {"at": stamp, "activity": choice, "slot": block["key"]}
-                if choice == "rest":
+                if choice in ("rest","letter","group"):
                     result["task"] = task = None
                     fresh = False
             if action in ("offline","disable","forget"):
                 result.pop("last_leisure",None)
+                result.pop("bili_personal",None)
             invites.update(engine,db,cid,result,action,topic,now,stamp,block,
-                           fresh and choice in ("","invite"))
+                           fresh and choice in ("","invite"),**({"group":organized} if organized else {}))
             task=result["task"]
             if fresh and not task.get("joint"):
                 if choice in ("", "invite"):
@@ -408,29 +461,35 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
                 offer=result.get("invite") or {}
                 if not launch and offer.get("automatic") and offer["status"]=="accepted":
                     result.pop("invite",None)
+            if organized:
+                if pocket_group.announce(db,cid,result,organized,stamp):
+                    result["last_leisure"]["activity"]=organized["kind"]
+                elif not launch and not task.get("joint"):
+                    result["last_leisure"]["activity"]="rest"
+                    result["task"]=task=None
+                    fresh=False
             if fresh and not launch and not task.get("joint"):
                 result.pop("deferred",None)
-                if not choice:
-                    day_ideas.begin(engine,cid,result,now,block,task,current)
-                    pc_games.begin(engine,cid,result,task,now)
-                elif choice == "game":
-                    pc_games.begin(engine,cid,result,task,now,chosen=True)
-                if choice in ("","read","video") and not task.get("game") and not task.get("life_kind") and (result.get("video_queue") or result.get("online")) and task["ends_at"] - stamp > (50 if result.get("reflect") else 20):
+                if result.get("mail_mode") and not result.get("auto_mail") and not result.get("invite") and not result.get("video_queue"):
+                    pocket_life.chat(engine,db,cid,result,now)
+                pc_scheduler.begin(engine,cid,result,task,now,choice,block,current)
+                if choice in ("","read","video") and not pc_scheduler.owner(task) and not task.get("life_kind") and (result.get("video_queue") or result.get("online")) and task["ends_at"] - stamp > (50 if result.get("reflect") else 20):
                     reader.prepare(engine, cid, result, now)
                     if task.get("token"):
                         if not task.get("video"):
                             result.pop("article", None)
+                        if task.get("video") and result.get("bili_personal"):
+                            task["bili_personal"]=True
                         launch = task
-            finished_joint = False
-            if action=="tick" and task and task.get("game"):
-                before_rounds = result["pc"]["saves"][task["game"]]["rounds"]
-                notice=pc_games.advance(result,task,stamp)
-                finished_joint = bool(task.get("joint") and result["pc"]["saves"][task["game"]]["rounds"] > before_rounds)
+            finished_joint=False
+            if action=="tick" and task:
+                finished_joint,notice=pc_scheduler.advance(result,cid,stamp,now)
                 if notice:
                     notifications.append(notice)
                 task=result["task"]
-                if not task:
-                    reason="模拟游戏已结束，等待下次空闲"
+            if action!="read":
+                column.interrupted(result,old,action)
+                portfolio.sync(db,cid,state,result,action)
             if task and task.get("token") and not launch and stamp - task["started_at"] >= timeout(task):
                 if task.get("video"):
                     video_result(result,task,{"error":"试播超时"},stamp)
@@ -440,12 +499,56 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
             if action != "read":
                 invites.settle_joint(engine,db,cid,result,old,stamp,finished_joint)
                 task=result["task"]
+            if action in ("disable","offline","forget"):
+                for flag in ("auto_mail","auto_note","pocket_scope","group_epoch"):
+                    result.pop(flag,None)
+            if action == "forget":
+                from . import novel, memo
+                novel.clear_all(db, cid)
+                memo.clear_all(db, cid)
+                phone_autonomy.clear_all(db, cid)
+                pc_autonomy.clear_all(db, cid)
+                from . import music_room, douyin_video
+                old_audio = [s['audio_file'] for s in music_room.view(db, cid)['sessions']
+                             if s.get('is_real_singing') is True and s.get('audio_file')]
+                music_room.clear_all(db, cid)
+                douyin_video.clear_all(db, cid)
+                from . import takeout_market, game_store, game_lobby, paper_trade
+                takeout_market.clear_all_db(db, cid)
+                game_store.clear_preferences_db(db, cid)
+                game_lobby.clear_lobby_db(db, cid)
+                paper_trade.clear_preferences_db(db, cid)
+            if action == "disable":
+                result.pop("mail_mode",None)
+                result.pop("multi_chat",None)
+            if action != "read":
+                pocket_life.invitation(db,cid,state.get("invite"),result.get("invite"),stamp)
+                from .pocket_threads import completed
+                completed(db,cid,result,state.get("invite"),stamp)
+            mailbox=None
+            if action not in ("tick","finish"):
+                mailbox=pocket_life.panel(db,cid,result,routes.identity("leisure") if routes else "",now.date().isoformat())
             social=invites.view(engine,db,cid,result,stamp) if action not in ("tick","finish") else None
             if action != "read" and result != state:
                 result["version"] = state.get("version", 0) + 1
                 db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
                            (key, json.dumps(result, ensure_ascii=False)))
+        from . import douyin_browse
+        if action in ("forget", "stop", "offline", "disable"):
+            douyin_browse.cancel_browse(engine, cid, forget=action == "forget")
+            phone_autonomy.cancel_active(engine, cid, forget=action == "forget")
+        elif action == "tick" and block and not task:
+            douyin_browse.auto_tick(engine, cid, now, block, result)
+            phone_tick.append((block, result))
+        if action == "forget":
+            if old_audio:
+                from .song_engine import remove_song_files
+                remove_song_files(engine.data_dir, cid, old_audio)
+            from . import takeout_market
+            takeout_market.clear_all_files(engine.data_dir, cid)
         if action != "read":
+            if action=="tick" and task and task.get("writing_job") and not (old or {}).get("writing_job"):
+                column_ai.launch(engine,cid,dict(task),now)
             if old and old.get("token") and not (task and task.get("token") == old.get("token")):
                 if action=="cinema_leave":
                     reader.quiet_token=old["token"]
@@ -455,7 +558,7 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
             if launch:
                 reader.launch(engine,cid,launch)
         if task:
-            reason = {"video":"试播与整理观后感" if task.get("review_pid") else "正在静音试播 B 站视频","reading":"正在打开网页","article":"阅读网页片段"}.get(task["activity"], "整理虚拟相册")
+            reason = {"trip_plan":"卧室电脑 · 比较旅行方案","write":"卧室电脑 · 起草城市专栏","study":"卧室电脑 · 练习改稿","rain_mix":"卧室电脑 · 调试雨声与合成器","video":"试播与整理观后感" if task.get("review_pid") else "正在静音试播 B 站视频","reading":"正在打开网页","article":"阅读网页片段"}.get(task["activity"], "整理虚拟相册")
             if task.get("idea") in day_ideas.IDEAS and task["activity"]=="organize_phone_album":
                 from .life_ideas import ACTIONS
                 key = task["idea"]
@@ -479,6 +582,8 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
         last = result.get("last_leisure") or {}
         if not block or last.get("slot") != block["key"]:
             last = {}
+        if last.get("activity")=="letter" and not task and result.get("work_day")==str(now.date()):
+            reason="自主选择 · 虚拟 QQ 作品交流"
         if last.get("activity") == "rest" and not task:
             reason = "自主选择 · 休息一会儿"
         article = result.get("article")
@@ -488,9 +593,12 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
             return pending
         view = engine._local_peer_views.get(cid,engine)
         routed = cid in getattr(engine,"leisure_ai_ids",())
-        return dict(leisure_selected=routed, leisure_model_ready=bool(routed and routes and routes.identity("leisure")),
+        work=workplace.view(engine,cid,result,now) if action!="tick" else None
+        if work and work["occupied"]:
+            reason="居家办公中，卧室电脑已占用"
+        return dict(work_share=letters.panel(engine,cid,result,now) if action!="tick" else None,writing=column_ai.view(engine,cid,result,now) if action!="tick" else None,starpost_status=starpost_status.snapshot(engine,cid) if action!="tick" else None,material_auto=bool(result.get("material_auto")),material_refs=result.get("materials",{}),workplace=work,trip_planning=bool((task or {}).get("planning")),trip_enabled=bool(result.get("trip_desk",{}).get("enabled")),trip_saved=result.get("trip_desk",{}).get("saved"),leisure_selected=routed, leisure_model_ready=bool(routed and routes and routes.identity("leisure")),
                     leisure_peer_fresh=bool((not view.social_cid or view.social_cid==cid) and peer_fresh(view,now)),
-                    leisure_choice=last.get("activity",""),review_scope=pid,vision_scope=vision_scope,read_scope=read_scope,film=film_book.view(result),social=social,pc=pc_games.view(result,now),shelf=shelf.view(result,stamp),character_id=cid, enabled=result["enabled"], online_access=result.get("online", False),
+                    leisure_choice=last.get("activity",""),review_scope=pid,vision_scope=vision_scope,read_scope=read_scope,active_seconds=film_book.duration(task) if task and task.get("video") else None,film=film_book.view(result,now.date().isoformat()),social=social,pocket=mailbox,column=column.view(result),desktop=desktop.view(result,cid),pc=pc_games.view(result,now),shelf=shelf.view(result,stamp),character_id=cid, enabled=result["enabled"], online_access=result.get("online", False),
                     combined=bool(result.get("combined") or (task or {}).get("combined")),
                     cloud_ready=bool(cloud_ready and pid),
                     cloud_frame=bool(result.get("cloud_frame") or (task or {}).get("cloud_frame")),

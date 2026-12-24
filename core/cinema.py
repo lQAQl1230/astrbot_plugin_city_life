@@ -71,7 +71,7 @@ def opt(state,room):
             and state.get("cinema") in (room,"both"))
 
 
-def proposal(engine,db,cid,state,now,block):
+def proposal(engine,db,cid,state,now,block,members=None):
     from .digital import window
     stamp=int(now.timestamp())
     day=now.date().isoformat()
@@ -110,13 +110,14 @@ def proposal(engine,db,cid,state,now,block):
             continue
         for profile in host.storage.list_profiles():
             k=profile.character_id
-            if k==cid:
+            if k==cid or (members and k not in members):
                 continue
             peer=invites.load(db,k)
             if invites.occupied(peer,stamp) or not accepts(k,peer,room):
                 continue
             slot,_=window(host,k,now)
-            if (not invites.overlap(block,slot,stamp,106)
+            from .film_book import seconds
+            if (not invites.overlap(block,slot,stamp,16+min(seconds(state),seconds(peer)))
                     or slot["key"] in peer.get("used_blocks",[])):
                 continue
             candidate=dict(card,members=card["members"]+[k])

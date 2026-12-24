@@ -1,4 +1,4 @@
-"""One anonymous, muted Bilibili trial. Never derive content from metadata."""
+"""One muted Bilibili trial, guest by default. Never derive content from metadata."""
 import re
 import time
 from urllib.parse import urlsplit, parse_qs
@@ -140,7 +140,7 @@ def measure(page, key, blocked, stop, deadline, check_slot=None, collect=False, 
                 capture(page,evidence,sample["pos"])
         else:
             tracker.feed(t,0,False,None)
-        page.wait_for_timeout(500)
+        page.wait_for_timeout(min(500,max(0,int((deadline-t)*1000))))
     if stop() or blocked:
         return {"error":"试播中止"}
     if not tracker.ranges:
@@ -153,30 +153,45 @@ def measure(page, key, blocked, stop, deadline, check_slot=None, collect=False, 
     return result
 
 
-def play(key, stop, seconds=90, check_slot=None, collect=False, extended=False, on_watch=None):
+def play(key, stop, seconds=90, check_slot=None, collect=False, extended=False, on_watch=None, profile=None):
     if canonical(key) != key:
         raise ValueError("invalid video")
     target = "https://www.bilibili.com/video/" + key.replace("?", "/?")
     def visit(page, blocked, deadline):
         return measure(page,key,blocked,stop,deadline,check_slot,collect,extended,on_watch)
-    return _session(target,stop,seconds,visit)
+    return _session(target,stop,seconds,visit,profile) if profile is not None else _session(target,stop,seconds,visit)
 
 
-def _session(target, stop, seconds, visit):
+def verify_login(page,signals,stop,blocked,deadline):
+    until=min(deadline,time.monotonic()+8)
+    while not signals and not stop() and not blocked and time.monotonic()<until:
+        page.wait_for_timeout(200)
+    return bool(signals and signals[-1] is True and not stop() and not blocked)
+
+
+def _session(target, stop, seconds, visit,profile=None):
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
         return {"error":"未安装可选组件 Playwright"}
     blocked = []
     started = time.monotonic()
-    deadline = started + min(90, seconds)
+    deadline = started + min(300, seconds)
     try:
         with sync_playwright() as pw:
-            browser = pw.chromium.launch(channel="msedge",headless=True,chromium_sandbox=True,
+            flags=dict(channel="msedge",headless=True,chromium_sandbox=True,
                 timeout=8000,args=["--mute-audio","--disable-background-networking","--disable-sync"])
+            settings=dict(service_workers="block",accept_downloads=False)
+            if profile is not None:
+                if not profile.is_dir():
+                    return {"error":"个人浏览器不存在，请重新登录"}
+                browser=pw.chromium.launch_persistent_context(str(profile),**settings,**flags)
+            else:
+                browser=pw.chromium.launch(**flags)
             try:
-                ctx = browser.new_context(service_workers="block",accept_downloads=False)
-                page = ctx.new_page()
+                ctx=browser if profile is not None else browser.new_context(**settings)
+                page=ctx.pages[0] if profile is not None and ctx.pages else ctx.new_page()
+                signals=[]
                 cdp = ctx.new_cdp_session(page)
                 main = cdp.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
                 def guard(event):
@@ -193,6 +208,13 @@ def _session(target, stop, seconds, visit):
                         else:
                             cdp.send("Fetch.failRequest",{"requestId":event["requestId"],"errorReason":"BlockedByClient"})
                 def response(r):
+                    if profile is not None and urlsplit(r.url).path=="/x/web-interface/nav":
+                        from .bili_mode import login_status
+                        signal=login_status(r)
+                        if signal is not None:
+                            signals.append(signal)
+                            if not signal:
+                                blocked.append("B 站登录已失效，请重新登录")
                     if r.status in (412,429) or (r.request.resource_type=="document" and r.status>=300):
                         blocked.append("站点拒绝访问或限制请求，已停止")
                 cdp.on("Fetch.requestPaused",guard)
@@ -203,7 +225,12 @@ def _session(target, stop, seconds, visit):
                 page.on("response",response)
                 if stop():
                     return {"error":"已取消"}
-                page.goto(target,wait_until="commit",timeout=10000)
+                remaining=int((deadline-time.monotonic())*1000)
+                if remaining<1:
+                    return {"error":"启动浏览器已用完本次时长"}
+                page.goto(target,wait_until="commit",timeout=min(10000,remaining))
+                if profile is not None and not verify_login(page,signals,stop,blocked,deadline):
+                    return {"error":blocked[0] if blocked else "无法确认 B 站登录，已停止个人试播"}
                 return visit(page,blocked,deadline)
             finally:
                 browser.close()

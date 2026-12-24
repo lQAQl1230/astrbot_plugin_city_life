@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from contextlib import nullcontext
 import hashlib
 import json
 import re
@@ -160,7 +161,7 @@ class MemoryManager:
         event_type: str,
         summary: str,
         poi_id: str = "",
-        dedup_key: str = "",
+        dedup_key: str = "", *, transaction=None,
     ) -> tuple[bool, str]:
         """校验长期记忆类别；引擎生成的突发事件使用经验类别。"""
         is_unexpected_event = (category, event_type) == ("experience", "unexpected_event")
@@ -178,7 +179,7 @@ class MemoryManager:
             dedup_key.strip() if dedup_key.strip() else normalized_summary,
         )
         now_iso = now_in_tz(self.tz_name).isoformat()
-        with self.storage._connect(immediate=True) as conn:
+        with (nullcontext(transaction) if transaction is not None else self.storage._connect(immediate=True)) as conn:
             cur = conn.execute(
                 """
                 INSERT OR IGNORE INTO long_term_memories

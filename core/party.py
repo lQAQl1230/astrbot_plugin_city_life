@@ -106,12 +106,13 @@ def respond(engine,db,cid,state,card,action,arg,stamp):
 
 def overlay(db, states, stamp):
     """Room membership is a view only. Never rewrite normal home positions."""
+    from .film_book import duration
     for k,view in states.items():
         s=invites.load(db,k)
         card=invites.active(s,stamp) or {}
         task=s.get("task") or {}
         if (not card.get("members") or card.get("status")!="screening"
-                or task.get("screen")!=card["id"] or stamp>=task["started_at"]+105):
+                or task.get("screen")!=card["id"] or stamp>=task["started_at"]+duration(task)+15):
             continue
         tv=card["room"]=="tv"
         view.update(is_home=True,scope="public" if tv else "private",zone_id=venue(card),

@@ -1,4 +1,8 @@
 {
+  "real_qq_mode": {
+    "description": "真实 QQ 只读入口，off 关闭，status 仅连接状态，preview 显示新私聊摘要。仅供本人本机使用，其他可访问本机面板的人也可能看到。修改后重载插件。",
+    "type": "string", "options": ["off","status","preview"], "default": "off"
+  },
   "city_script_route": {
     "description": "剧本、复审、生活决策及城市文字 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
     "type": "string",
@@ -136,7 +140,7 @@
     "default": ""
   },
   "starpost_directory": {
-    "description": "可选的本机星邮桥接目录。填写后按角色检查 B 站忙碌状态，状态缺失时暂缓阅读。留空表示未关联星邮。",
+    "description": "可选的本机星邮桥接目录。请在共享城市主端配置。按角色检测 Windows 星邮会话占用和旧 B 站任务，忙碌时暂缓新活动。旧 B 站状态缺失时暂缓阅读。留空不启用避让。",
     "type": "string",
     "default": ""
   },
@@ -172,7 +176,7 @@
     "_special": "select_provider"
   },
   "leisure_ai_ids": {
-    "description": "自主娱乐角色 ID（主端配置，英文逗号分隔，留空关闭）。仅联网空闲时向娱乐云模型发送性格摘要、兴趣、情绪倾向、城市记忆分类和近期活动统计，每只每天最多 2 次。不会授予播放或邀约权限。",
+    "description": "自主娱乐角色 ID（主端配置，英文逗号分隔，留空关闭）。仅联网空闲时向娱乐云模型发送性格摘要、兴趣、情绪倾向、城市记忆分类和近期活动统计，每只每天最多 2 次。手机另开 AI 私聊后，还会发送伙伴代号、关系档位和来信话题标签，多轮模式还包括共同经历类别。AI 记事与私聊共用娱乐请求，不传笔记或私信原文。不会授予播放或邀约权限。",
     "type": "string",
     "default": ""
   },
@@ -378,6 +382,31 @@
       "anima",
       "sdxl"
     ]
+  },
+  "acestep_url": {
+    "description": "本机 ACE-Step 1.5 REST API 地址，例如 http://127.0.0.1:8001。仅支持回环 HTTP，留空关闭真唱。",
+    "type": "string",
+    "default": ""
+  },
+  "acestep_model": {
+    "description": "本机 ACE-Step 模型名。",
+    "type": "string",
+    "default": "acestep-v15-turbo"
+  },
+  "applio_python": {
+    "description": "可选的本机 Applio 虚拟环境 python.exe 路径。",
+    "type": "string",
+    "default": ""
+  },
+  "applio_dir": {
+    "description": "可选的本机 Applio 目录，需包含 core.py。",
+    "type": "string",
+    "default": ""
+  },
+  "song_voice_models_json": {
+    "description": "可选的角色 RVC 音色映射 JSON，例如 {\"hajimi\":{\"pth_path\":\"...\",\"index_path\":\"...\"}}。",
+    "type": "string",
+    "default": ""
   },
   "comfy_url": {
     "description": "本地 ComfyUI 服务地址（例如 http://127.0.0.1:8188）",

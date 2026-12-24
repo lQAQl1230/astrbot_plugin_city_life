@@ -5,10 +5,12 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f6ef">
   <title>城市生活控制台</title>
-  <link rel="stylesheet" href="style.css?v=4.0.0">
+  <link rel="stylesheet" href="style.css?v=4.6.0-b2">
   <script src="api.js?v=20261219i" defer></script>
   <script src="realworld_map.js?v=20261219i" defer></script>
-  <script src="app.js?v=4.0.0" defer></script>
+  <script src="wallet.js?v=4.6.0-b2" defer></script>
+  <script src="map_layers.js?v=4.6.0-b2" defer></script>
+  <script src="app.js?v=4.6.0-b3" defer></script>
 </head>
 <body>
   <main class="app-shell">
@@ -93,17 +95,49 @@
       </section>
 
       <section id="tab-digital" class="tab-panel" role="tabpanel" aria-labelledby="digital-tab" hidden>
+        <div class="device-toolbar">
         <nav id="device-switch" aria-label="我的设备">
           <button id="show-phone" aria-pressed="true" type="button">虚拟手机</button>
           <button id="show-tv" type="button" aria-pressed="false">客厅电视</button>
           <button id="show-pc" aria-pressed="false" type="button" disabled>卧室电脑</button>
         </nav>
         
+        <details id="notice-center" hidden>
+          <summary>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 17h16l-2-4V9a6 6 0 0 0-12 0v4zM10 20q2 2 4 0"/></svg>
+            <strong>通知中心</strong>
+            <span id="notice-owner"></span>
+            <span id="notice-total" role="status"></span>
+          </summary>
+          <div id="notice-layout">
+          <nav id="notice-links" aria-label="消息与待办">
+            <button type="button" id="notice-private"><strong>虚拟私信</strong><span></span></button>
+            <button type="button" id="notice-circle"><strong>同城小群</strong><span></span></button>
+            <button type="button" id="notice-invite"><strong>伙伴邀约</strong><span></span></button>
+            <button type="button" id="notice-post"><strong>星邮好友</strong><span></span></button>
+            <button type="button" id="notice-qq"><strong>真实 QQ</strong><span></span></button>
+            <button type="button" id="notice-notes"><strong>城市记事本</strong><span></span></button>
+          </nav>
+          <aside id="notice-overview">
+            <small>设备动态</small>
+            <strong id="notice-now"></strong>
+            <p id="notice-note"></p>
+            <small>未读仅统计虚拟私信和群聊。星邮显示本次手动同步结果，真实 QQ 仅在打开时预览。</small>
+          </aside>
+          </div>
+        </details>
+        </div>
         <div id="bay" data-device="phone" data-pane="home">
           <aside id="device-home">
             <div class="bay-sky">
-              <small id="phone-mode"></small><h2 id="phone-name"></h2>
-              <svg viewBox="0 0 360 118" aria-hidden="true">
+              <time id="phone-clock"></time>
+              <div class="phone-identity"><h2 id="phone-name"></h2><small id="phone-mode"></small></div>
+              <span class="phone-indicators" aria-hidden="true">
+                <svg width="16" height="12" viewBox="0 0 16 12" fill="currentColor"><path d="M0 8h3v4H0zM4 6h3v6H4zM8 3h3v9H8zM12 0h3v12h-3z"/></svg>
+                <span>5G</span>
+                <svg width="22" height="12" viewBox="0 0 22 12" fill="currentColor"><rect x="1" y="1" width="18" height="10" rx="3" fill="none" stroke="currentColor"/><rect x="3" y="3" width="14" height="6" rx="1"/><path d="M20 4h2v4h-2z"/></svg>
+              </span>
+              <svg preserveAspectRatio="xMidYMax slice" viewBox="0 0 360 118" aria-hidden="true">
                 <circle cx="273" cy="46" r="42" fill="#ffd9a6" opacity=".12"/>
                 <circle cx="273" cy="46" r="30" fill="#ffe4bf"/>
                 <path fill="#6579b5" d="M0 78Q60 16 128 62T238 69L360 43V118H0Z"/>
@@ -117,19 +151,153 @@
             <nav id="desk-apps" aria-label="设备应用"></nav>
             <small class="bay-key"><b>●</b> 开启　 <b>●</b> 待确认　 <b>●</b> 关闭</small>
           </aside>
+          <div id="phone-nav" hidden><button type="button" id="phone-back">‹ 首页</button><strong id="phone-title"></strong></div>
+          <div id="phone-subtabs" hidden></div>
           <div id="bay-body">
+            <div id="desktop-bar"><strong id="desktop-caption"></strong><button id="desktop-close" type="button" hidden>返回桌面 ×</button></div>
             <p id="desk-message" role="status"></p>
+            <details id="material-box" data-view="home library" hidden>
+              <summary><b id="material-heading">来自电脑</b>　<span>仅此伙伴 · 本机查看</span></summary>
+              <div class="material-bar">
+                <div id="material-sources">
+                  <button type="button" data-src="shelf">收藏</button>
+                  <button type="button" data-src="photos">相册</button>
+                  <button type="button" data-src="memo">随手记与摘抄</button>
+                  <button type="button" data-src="notes">私人笔记</button>
+                </div>
+                <button type="button" id="material-refresh">刷新</button>
+              </div>
+              <div id="auto-source" hidden>
+                <label><input id="material-auto" type="checkbox">自主选材</label>
+                <small>仅在本机按兴趣匹配收藏主题、照片类别和城市名。手选优先，不读取私人笔记。</small>
+              </div>
+              <div id="material-picks"></div>
+              <p role="status" id="material-tip"></p>
+              <div id="material-list"></div>
+              <div class="material-bar" id="material-pages" hidden>
+                <button type="button" id="material-prev">上一页</button><span id="material-count"></span>
+                <button type="button" id="material-next">下一页</button>
+              </div>
+              <div id="post-check" hidden>
+                <div class="material-bar"><strong>星邮 · 外部社交连接检测</strong><button type="button" id="post-probe">检测连接</button></div>
+                <span id="post-bridge" role="status"></span>
+                <small id="post-busy"></small>
+              </div>
+            </details>
             <div id="phone-scene">
               <section data-view="home">
+                <div id="city-pocket" hidden>
+                  <details id="echo-box" hidden>
+                    <summary>情绪与记忆 · 数字生活 <span id="echo-status"></span></summary>
+                    <label><input id="echo-switch" type="checkbox" disabled> 让数字生活影响心情与记忆</label>
+                    <small>完成专栏改稿、读到作品点评、参与三人以上群聊时，仅向本机情绪插件提交固定摘要。每天最多尝试两次，同类一次。游戏与视频单独设置。</small>
+                    <p id="echo-events" role="status"></p>
+                  </details>
+                  <details id="pocket-novel">
+                    <summary>口袋小说</summary>
+                    <div id="novel-shelf"></div><div id="novel-reader"></div>
+                    <input id="novel-title" aria-label="书名" maxlength="120" placeholder="书名">
+                    <textarea id="novel-text" maxlength="1000000" placeholder="粘贴有权使用的 TXT 正文"></textarea>
+                    <small>最多导入前 12 章，每章保留前 12000 字。书架共缓存 12 章，优先清理已读章节。</small>
+                    <button id="novel-import" type="button">导入 TXT</button>
+                    <p id="novel-status" role="status"></p>
+                  </details>
+                  <details id="pocket-memo">
+                    <summary>随手记与摘抄本</summary>
+                    <textarea id="memo-text" maxlength="4000" placeholder="写下灵感"></textarea>
+                    <button id="memo-add" type="button">保存</button>
+                    <p id="memo-status" role="status"></p><div id="memo-list"></div>
+                  </details>
+                  <details id="post-friends">
+                    <summary>星邮 · 外部好友 <span id="post-count"></span></summary>
+                    <div class="material-bar"><strong id="post-who"></strong><button id="post-refresh" type="button">同步好友</button></div>
+                    <small id="post-state" role="status"></small>
+                    <small>仅显示外部好友。新来信按会话提醒，首次同步不追溯。每次核对最近 15 条，手动标记只影响城市手机。</small>
+                    <div id="post-people"></div>
+                    <section id="post-thread" hidden>
+                      <div class="material-bar"><strong id="post-name"></strong><button id="post-mark" type="button">本机标为已读</button></div>
+                      <div id="post-rows"></div>
+                    </section>
+                  </details>
+                  <details id="real-qq">
+                    <summary>真实 QQ · 私聊预览 <span id="qq-state"></span></summary>
+                    <small>本机只读 · 仅展示最近 10 条新私聊，联系人按连接期间的收信顺序编号。不会标记 QQ 已读。</small>
+                    <div id="qq-items" style="overflow-wrap:anywhere;max-height:18rem;overflow:auto"></div>
+                  </details>
+                  <details id="pocket-group">
+                    <summary>虚拟 QQ · 同城小群 <span id="circle-count"></span></summary>
+                    <label><input type="checkbox" id="circle-on"> 空闲时加入同城群聊</label>
+                    <small id="circle-state"></small>
+                    <div id="circle-list" style="overflow-wrap:anywhere;max-height:18rem;overflow:auto"></div>
+                    <button type="button" id="circle-read">标记群聊已读</button>
+                  </details>
+                  <details id="pocket-inbox">
+                    <summary>虚拟 QQ <span id="pocket-badge"></span></summary>
+                    <label><input type="checkbox" id="pocket-switch"> 空闲时和同城伙伴自主聊天</label>
+                    <small id="pocket-hint"></small>
+                    <label><input type="checkbox" id="pocket-ai-mail"> 用娱乐模型自主选人、写私信</label>
+                    <small id="pocket-ai-mail-info"></small>
+                    <label><input type="checkbox" id="pocket-works"> 分享专栏与交流写作心得</label>
+                    <small id="pocket-works-info"></small>
+                    <label><input type="checkbox" id="pocket-multi"> 多轮聊天与共同经历</label>
+                    <small id="pocket-turns"></small>
+                    <details id="pocket-shared"><summary>共同经历 <span id="pocket-shared-count"></span></summary>
+                      <small>仅本城模拟。双方开启后记录共同活动。每天同一对伙伴首次有来有回时，熟悉度最多提升一次。</small>
+                      <div class="pocket-list" id="pocket-moments"></div>
+                    </details>
+                    <div class="pocket-list" id="pocket-mail"></div>
+                  </details>
+                  <details id="city-album">
+                    <summary>虚拟相册 <span id="album-count">本地留影</span></summary>
+                    <div class="album-tools">
+                      <button type="button" id="album-all" aria-pressed="true">全部</button>
+                      <button type="button" id="album-trip" aria-pressed="false">旅行</button>
+                      <button type="button" id="album-refresh">刷新</button>
+                    </div>
+                    <div class="album-tools">
+                      <input type="date" id="album-date" aria-label="查看指定日期的照片">
+                      <button type="button" id="album-recent">近 30 天</button>
+                    </div>
+                    <small>按剧本日期展示本地配图。清理原图后，相册里的照片也会消失。</small>
+                    <div id="album-list" aria-live="polite"></div>
+                    <div class="album-tools" id="album-nav" hidden>
+                      <button id="album-prev" type="button">上一页</button><small id="album-page"></small>
+                      <button id="album-next" type="button">下一页</button>
+                    </div>
+                  </details>
+                  <details id="pocket-book">
+                    <summary>城市记事本 <span id="pocket-count"></span></summary>
+                    <small>只保存在当前角色的城市存档，不转发给伙伴或模型。保留最近 50 条。</small>
+                    <label><input type="checkbox" id="pocket-ai-note"> 让伙伴自己写笔记</label>
+                    <small id="pocket-ai-note-info"></small>
+                    <textarea id="pocket-input" aria-label="新的城市笔记" rows="2" maxlength="240" placeholder="记下想看的电影、想去的地方……"></textarea>
+                    <button id="pocket-add" type="button">记下来</button>
+                    <div class="pocket-list" id="pocket-notes"></div>
+                  </details>
+                  <details id="pocket-commute"><summary>实况与通勤</summary><div id="pocket-commute-content">加载后显示天气、日程与末班车。</div></details>
+                  <details id="pocket-music"><summary>听歌与歌姬练歌房</summary><div id="pocket-music-content">歌曲与歌词草稿</div></details>
+                  <details id="pocket-takeout"><summary>周边外卖</summary><div id="pocket-takeout-content">加载周边餐厅与菜单…</div></details>
+                  <details id="pocket-market"><summary>逛街种草集市</summary><div id="pocket-market-content">加载种草单与四季图鉴…</div></details>
+                </div>
                 <small>今日概览</small>
                 <h2 id="phone-status" role="status"></h2><span id="phone-time"></span>
                 <div class="bay-stats"><div>网页阅读<strong id="bay-access"></strong></div><div>今日可用<strong id="bay-quota"></strong></div></div>
                 <small id="phone-budget"></small>
                 <details><summary>观看档位与观影手记</summary><div id="film-book"></div></details><p id="phone-window"></p>
-                <p>网页和视频共用档位额度，网页每天最多两次。空闲时也可以离线整理相册。</p>
+                <p>网页每天最多两次，使用预设档位时与视频共用次数。空闲时也可以离线整理相册。</p>
                 <p class="hint" id="phone-guard"></p>
               </section>
               <section data-view="me"><h2>设备权限</h2>
+                <details id="phone-wallpaper-box">
+                  <summary>手机壁纸</summary>
+                  <label for="phone-wallpaper-input">选择图片（PNG、JPEG 或 WebP，最多 6 MB）</label>
+                  <input type="file" id="phone-wallpaper-input" accept="image/png,image/jpeg,image/webp" disabled>
+                  <div class="phone-wallpaper-actions">
+                    <button type="button" id="phone-wallpaper-set" disabled>更换壁纸</button>
+                    <button type="button" id="phone-wallpaper-reset" disabled>恢复默认壁纸</button>
+                  </div>
+                  <small id="phone-wallpaper-status" role="status"></small>
+                </details>
 <label class="check-row"><input type="checkbox" class="phone-power" disabled>启用这位伙伴的数字生活</label>
             <label class="check-row"><input id="phone-online" type="checkbox" disabled>允许真实网页阅读</label>
             <p class="hint">每天最多尝试两次。固定页来自维基百科、NASA、Python 和 MDN。探索时只向中文维基发送预设主题词，站点可见网络出口。</p>
@@ -159,9 +327,38 @@
               <button id="phone-forget" type="button">清除记录与收藏</button>
           </section>
               </section>
-              <section data-view="video"><details id="video-trial">
+              <section data-view="douyin" id="douyin-box" aria-label="抖音"></section>
+              <section data-view="video">
+              <fieldset id="video-budget">
+                <legend>观看安排</legend>
+                <p id="video-budget-state" role="status"></p>
+                <div class="video-budget-grid">
+                  <label>单次上限（秒）<input type="number" inputmode="numeric" required min="10" max="300" step="1" id="video-seconds" disabled></label>
+                  <label>每日视频次数<input type="number" inputmode="numeric" required min="1" max="40" step="1" id="video-daily" disabled></label>
+                </div>
+                <p class="hint">单次 10–300 秒，每天 1–40 次。时长含页面加载。自定义后网页另计，每天最多两次。提高上限可能增加流量与模型费用。</p>
+                <button type="button" id="video-budget-save" disabled>保存上限</button>
+                <button type="button" id="video-budget-reset" disabled>恢复预设</button>
+              </fieldset>
+              <details id="video-trial">
               <summary>B 站 · 自主选片与试播</summary>
-              <p class="hint">单次授权，24 小时内遇到合适的空闲时段才会打开。匿名静音试播最多 90 秒，与网页共用档位额度，网页每天最多两次。站点可见网络出口。</p>
+              <section id="bili-mode">
+                <strong id="bili-title">播放身份</strong>
+                <p class="hint" id="bili-message" role="status"></p>
+                <div id="bili-local" hidden>
+                  <a id="bili-open" target="_blank" rel="noopener noreferrer" style="display:inline-block;background:#80dcff;color:#092339;padding:9px 14px;border-radius:12px;font-weight:600">打开本机登录面板 ↗</a>
+                  <p class="hint">若启动器未打开新窗口，请在本机浏览器打开以下地址。</p>
+                  <code id="bili-address" style="user-select:all;overflow-wrap:anywhere"></code>
+                </div>
+                <div id="bili-controls" style="display:flex;flex-wrap:wrap;gap:6px">
+                  <button type="button" id="bili-guest" disabled>使用游客</button>
+                  <button type="button" id="bili-login" disabled>打开独立 Edge 登录</button>
+                  <button type="button" id="bili-personal" disabled>使用个人模式</button>
+                </div>
+                <button type="button" id="bili-refresh">刷新播放身份</button>
+                <p class="hint">公开搜索使用游客模式。个人播放可能影响账号历史与推荐。仅本人在独立窗口登录，关闭窗口后再选个人模式。切回游客保留登录，退出账号请在独立窗口操作。</p>
+              </section>
+              <p class="hint">单次授权，24 小时内遇到合适的空闲时段才会打开。静音试播按上方上限执行，选片失败也计一次。站点可见网络出口。</p>
               <label class="check-row"><input id="video-auto" type="checkbox" disabled>这次让伙伴按兴趣选一条</label>
               <p class="hint" id="video-explain" hidden>用已保存的兴趣或角色简介在本机匹配主题，只发送预设搜索词。按标题和时长筛选，无法保证内容适合所有人。搜索和试播合计一次。</p>
               <label id="video-label" for="video-url">BV 号或 www.bilibili.com 视频链接</label>
@@ -208,8 +405,17 @@
             </section>
             </div>
 <section data-view="room" id="movie-room" hidden>
-          <small>家庭放映室　/　3–4 人</small>
-          <h2 id="movie-title"></h2>
+          <div class="cinema-screen">
+            <svg aria-hidden="true" viewBox="0 0 600 220" preserveAspectRatio="xMaxYMid slice">
+              <circle cx="462" cy="100" r="78" fill="#ffc997" opacity=".15"/><circle cx="462" cy="100" r="56" fill="#ffe8bb"/>
+              <path fill="#8b6d99" d="M110 167 255 89 365 156 405 130 463 157 575 82 610 90V220H110Z"/>
+              <path fill="#38446e" d="M30 174 230 131 379 172 510 148 600 101V220H30Z"/>
+              <path fill="#202c50" d="M0 190 233 155 386 187 600 145V220H0Z"/>
+              <path fill="#111f38" d="M385 220v-26h20v-15h20v10h30v-23h13v-14h12v25h25v-19h18v-9h20v-32h24v40h33v63z"/>
+              <path stroke="#ffdb99" stroke-width="3" d="M550 127h8m-8 7h8m-8 12h8m-48 20h7m-105 21h6m44-13h5m4-12h4"/>
+            </svg>
+            <small>家庭放映室　/　3–4 人</small>
+          <h2 id="movie-title"></h2></div>
           <label class="cinema-choice">自主约看
             <select id="cinema-mode" aria-label="自主约看范围">
               <option value="off">关闭 · 只手动邀请</option><option value="tv">仅客厅电视</option>
@@ -221,7 +427,7 @@
           <div id="movie-seats"></div>
           <div class="watch-chat" id="movie-chat" hidden></div>
           <div id="movie-buttons"></div>
-          <small>全员配置模型接话时会发送短字幕与上句评论给各自模型。手动邀约需逐人同意。全员在家且空闲时静音播放，最多 90 秒，每人用一次额度。四人场普通来宾可单独离席，其余三人继续静音看。停止放映会结束整场。</small>
+          <small>全员配置模型接话时会发送短字幕与上句评论给各自模型。手动邀约需逐人同意。全员在家且空闲时静音播放，时长取所有参与者上限的最小值，每人用一次额度。四人场普通来宾可单独离席，其余三人继续静音看。停止放映会结束整场。</small>
         </section>
         <section data-view="diary invite" id="invite-box" hidden>
           <div data-view="invite"><header><strong>伙伴邀约</strong><select id="invite-mode" aria-label="邀约方式"><option value="manual">手动回应</option><option value="auto">自主约局</option><option value="off">关闭邀约</option></select></header>
@@ -241,21 +447,95 @@
           </section>
         </section>
         <section data-view="library history prefs" id="pc-desk" hidden>
-          <header><div><small>星海湾　 /　游戏室</small><h2 id="pc-title">虚拟电脑</h2></div>
+          <header><div><small>星海湾　 /　卧室桌面</small><h2 id="pc-title">虚拟电脑</h2></div>
             <label><input type="checkbox" id="pc-power" disabled>允许模拟游戏</label>
           </header>
+          <section id="shift-card" data-view="library prefs" hidden aria-label="今日工作安排">
+            <div class="shift-now">
+              <span id="shift-mark">今日班次</span>
+              <strong id="shift-title"></strong>
+              <span id="shift-state" role="status"></span>
+            </div>
+            <div class="shift-next">
+              <label for="shift-mode" id="shift-job">下次排班</label>
+              <select id="shift-mode">
+                <option value="onsite">到岗办公</option>
+                <option value="hybrid">混合 · 周二、周四居家</option>
+                <option value="remote">居家办公</option>
+              </select>
+              <small id="shift-note"></small>
+            </div>
+          </section>
           <div class="pc-screen" data-view="library">
+            <div id="desk-sky" hidden>
+              <svg aria-hidden="true" viewBox="0 0 300 124" preserveAspectRatio="xMaxYMax meet">
+                <circle cx="219" cy="52" r="36" fill="#fff0bf" opacity=".94"/>
+                <path fill="#fbf3dd" opacity=".5" d="M122 49q6-10 16-8 13-24 34-4 16-2 23 12zm100 15q4-9 11-8 16-17 29 0 16-3 19 8z"/>
+                <path fill="#152f46" opacity=".31" d="M0 124Q107 54 166 84T300 59V124Z"/>
+                <path fill="#192c40" opacity=".65" d="M18 124Q74 81 136 97T300 79V124Z"/>
+                <path stroke="#ffd7a5" stroke-width="2" d="M235 109V80m14 29V75m15 34V88"/>
+                <path fill="#d67450" d="M226 102h47l-5 22h-37z"/>
+                <path fill="#ffdc93" d="M223 100h52v5h-52z"/>
+                <g fill="#fffbec" stroke="#ffe1a1" stroke-width="4"><circle cx="235" cy="80" r="6"/><circle cx="249" cy="71" r="7"/><circle cx="264" cy="85" r="6"/></g>
+              </svg>
+              <span id="desk-date"></span><strong id="desk-head"></strong><span id="desk-line"></span>
+            </div>
+            <nav id="desktop-shortcuts" aria-label="桌面应用">
+              <button type="button" data-window="work">办公</button>
+              <button type="button" data-window="column">专栏</button>
+              <button type="button" data-window="trip">旅行</button>
+              <button type="button" data-window="games">游戏</button>
+              <button type="button" data-window="stocks">证券</button>
+              <button type="button" data-window="files">素材</button>
+            </nav>
+            <div id="desk-tracks" hidden>
+              <div><b>云朵花房</b><span id="desk-garden"></span></div>
+              <div><b>雨声混音台</b><span id="desk-sound"></span></div>
+            </div>
+            <details id="trip-desk">
+              <summary>旅行计划　<span id="trip-label">对比两地预算与空档</span></summary>
+              <div class="route-bar"><span id="trip-budget" role="status"></span><button type="button" id="trip-refresh">重新估算</button></div>
+              <div id="trip-cards"></div>
+              <p id="trip-advice"></p>
+              <small>单人往返 · 停留一天 · 城市模拟票价和时间。只查未来七天的部分时段，避开已知工作、约会和旅程，实际以出发时为准。</small>
+            </details>
+            <section id="column-card" hidden aria-label="城市微专栏">
+              <div class="column-top"><b>城市微专栏</b><span id="column-stat"></span></div>
+              <div id="column-progress"></div>
+              <div id="column-growth"></div>
+              <div id="column-pages"></div>
+              <details id="portfolio-box">
+                <summary id="portfolio-title">作品集</summary>
+                <div id="portfolio-items"></div>
+                <div class="pc-line">
+                  <button type="button" id="portfolio-prev">上一页</button>
+                  <span id="portfolio-index" role="status"></span>
+                  <button type="button" id="portfolio-next">下一页</button>
+                </div>
+              </details>
+            </section>
             <div class="pc-line"><strong id="pc-status" role="status"></strong><span id="pc-count"></span></div>
-            <div id="game-area"><div id="pc-library"></div><aside id="game-detail" hidden></aside></div>
+            <div id="game-area"><div id="pc-library"></div><aside id="game-detail" hidden></aside><section id="pc-steam-box" aria-label="星汽单机商城与个人游戏库"></section><section id="pc-lobby-box" aria-label="星云网游联机大厅与家庭共享"></section></div>
+            <section id="pc-stocks-box" aria-label="星市虚拟证券模拟盘"></section>
             <div class="pc-line"><span id="pc-note"></span><button id="pc-cancel" type="button">取消预约</button>
               <button id="pc-stop" type="button">暂停并保留存档</button></div>
           </div>
           <div class="pc-controls" data-view="prefs">
+            <label>桌面壁纸<select id="desk-theme"><option value="auto">随伙伴</option><option value="forest">山林</option><option value="dusk">暮霞</option><option value="sea">海湾</option></select></label>
+            <label><input id="desk-mix" type="checkbox">允许自主混音（仅模拟）</label>
+            <button id="desk-clear" type="button">清除混音草稿</button>
+            <label><input id="column-on" type="checkbox">允许自主写专栏与练习改稿（默认本地模拟）</label>
+            <label><input id="writing-mode" type="checkbox">使用自主娱乐模型创作与学习</label>
+            <small id="writing-state" role="status"></small>
+            <button id="column-clear" type="button">清除专栏与练习</button>
+            <label><input type="checkbox" id="trip-on">允许伙伴自主比较旅行计划（不订票）</label>
+            <button type="button" id="trip-clear">清除旅行对比记录</button>
             <label>游戏偏好 <select id="pc-fav"><option value="auto">由伙伴选择</option></select></label>
             <label><input type="checkbox" id="pc-link">将新开局的胜负联动本机情绪中枢</label>
             <button id="pc-reset" type="button">清除游戏存档</button>
+            <section id="pc-autonomy-box" class="tm-section" aria-label="电脑自主行为设置"></section>
           </div>
-          <p class="hint">全部为免费模拟，不启动真实程序。预约保留 24 小时，伙伴在家有至少 7 分钟空闲时才会开局。每局累计 5 分钟，每天最多开玩两次。暂停或中断会保留上一次调度时的进度。</p>
+          <p data-view="library prefs" id="games-explainer" class="hint">全部为免费模拟，不启动真实程序。预约保留 24 小时，伙伴在家有至少 7 分钟空闲时才会开局。每局累计 5 分钟，每天最多开玩两次。暂停或中断会保留上一次调度时的进度。</p>
           <div data-view="prefs"><details id="pc-port" class="cl-card">
   <summary>存档迁移</summary>
   <p>只替换三款游戏的累计局数、胜场、最高分和偏好。历史、钱包、权限不随存档迁移。请先完成当前对局并关闭游戏。关闭模拟游戏也会关闭游戏情绪联动。新战绩或更改偏好会清除撤销记录。</p>
@@ -297,6 +577,19 @@
         </div>
       </section>
       <section id="tab-owner" class="tab-panel" role="tabpanel" hidden>
+        <form id="festival-form" class="settings-card" hidden>
+          <h2>剧本的节日依据</h2>
+          <p class="hint">同城伙伴共用。内置传统节日按农历换算（2000—2099 年）。自定义日期按公历每年重复，2 月 29 日仅在闰年生效。仅在日期匹配时把名称和灵感交给剧本模型，建议使用昵称。保存后影响之后的生成与审阅，不会立即改写日程。</p>
+          <fieldset id="festival-fields">
+            <label class="check-row"><input type="checkbox" id="festival-enabled">让节日和生日影响剧本</label>
+            <label class="check-row"><input type="checkbox" id="festival-builtins">加入城市预设节日</label>
+            <p id="festival-presets" class="hint"></p>
+            <div id="festival-rows"></div>
+            <button type="button" id="festival-add">＋添加节日或生日</button>
+            <button type="submit" class="primary">保存节日设置</button>
+          </fieldset>
+          <span id="festival-result" role="status"></span>
+        </form>
         <div class="settings-card"><h2>我的时间表</h2><p class="hint">设置老板何时工作学习、空闲或休息，地点可关联地图。时间段按先后排列，午夜结束可选 24:00。</p><p id="owner-status" role="status"></p><label>时间表<select id="schedule-kind"><option value="weekday">工作日</option><option value="weekend">周末</option><option value="today">今日覆盖</option></select></label><div id="owner-rows"></div><div><button id="add-schedule" type="button">＋添加时间段</button> <button id="save-schedule" class="primary" type="button">保存三份时间表</button></div></div>
       </section>
       <section id="tab-economy" class="tab-panel" role="tabpanel" hidden>
@@ -390,11 +683,16 @@
             </section>
           </div>
         </section>
-        <div class="settings-grid"><section class="settings-card"><h2>角色钱包</h2><p id="economy-status" role="status"></p><strong id="wallet-balance" class="balance">—</strong><label>每日零花钱（元）<input id="daily-allowance" type="number" min="0" step="0.01"></label><button id="save-allowance" type="button">保存每日零花钱</button><label>本次发放（元）<input id="allowance-amount" type="number" min="0.01" step="0.01" value="20"></label><button id="give-allowance" class="primary" type="button">发一笔零花钱</button><h3>最近收支流水</h3><ul id="wallet-ledger" class="note-list"></ul></section><section class="settings-card"><h2>礼物背包</h2><div id="gift-list"></div><h3>建筑功能 / 服务与价格</h3><p class="hint">进入“地图与自设地点”，点击地点或列表中的编辑，可设置服务标签、人均价格范围和可买礼物示例。</p><button id="edit-buildings" type="button">去地图编辑建筑</button></section>
+        <div class="settings-grid"><section class="settings-card"><h2>角色钱包</h2><p id="economy-status" role="status"></p><strong id="wallet-balance" class="balance">—</strong><label>每日零花钱（元）<input id="daily-allowance" type="number" min="0" step="0.01"></label><button id="save-allowance" type="button">保存每日零花钱</button><label>本次发放（元）<input id="allowance-amount" type="number" min="0.01" step="0.01" value="20"></label><button id="give-allowance" class="primary" type="button">赠予一笔资金</button><h3>最近收支流水</h3><ul id="wallet-ledger" class="note-list"></ul></section><section class="settings-card"><h2>礼物背包</h2><div id="gift-list"></div><h3>建筑功能 / 服务与价格</h3><p class="hint">进入“地图与自设地点”，点击地点或列表中的编辑，可设置服务标签、人均价格范围和可买礼物示例。</p><button id="edit-buildings" type="button">去地图编辑建筑</button></section>
           <section class="settings-card">
             <h2>职场打工与按周结算</h2>
             <dl id="career-summary" class="career-meta"></dl>
             <p id="last-autonomous-action" class="hint" hidden></p>
+            <details id="journey-log" hidden>
+              <summary>旅行心愿与双人约定</summary>
+              <p class="hint">空档按一天短途估算。虚拟 QQ 约定只表达意愿，订票和同行以行程为准。</p>
+              <ul id="journey-events"></ul>
+            </details>
             <button id="run-autonomy-tick" class="secondary" type="button">触发一次 AI 自主巡检</button>
             <button id="trigger-unexpected-event" class="secondary" type="button">触发突发事件</button>
             <label>长工岗位<select id="career-job-select"></select></label>
@@ -430,6 +728,8 @@
             <dl id="dream-summary" class="career-meta"></dl>
             <div class="practice-strip"><strong>练习进度</strong><progress id="practice-progress" max="50" value="0" aria-label="练习加成进度"></progress>
             <div id="practice-effect"></div><div role="status" id="practice-last"></div></div>
+          <details id="growth-log" style="min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal" hidden><summary>练习反馈与成长轨迹</summary><ul id="growth-events"></ul></details>
+          <details id="event-chain-log" style="min-width:0;max-width:100%;overflow-wrap:anywhere;white-space:normal" hidden><summary>连续事件与后续影响</summary><ul id="event-chain-events"></ul></details>
             <label>梦想赛道<select id="dream-track-select"></select></label>
             <button id="switch-dream" type="button" disabled>切换赛道</button>
             <div class="open-career-fields">
@@ -543,6 +843,18 @@
     <div id="snapshot-images"></div>
     <div class="dialog-actions"><button id="snapshot-retry" class="primary">重试</button></div>
   </dialog>
+  <template id="static-form"><input required maxlength="60" placeholder="小物名称" aria-label="小物名称"><button>添加</button></template>
+  <template id="static-wishForm"><input required maxlength="80" aria-label="心愿" placeholder="想攒钱做什么"><input type="number" min="0" step="0.01" placeholder="目标金额" aria-label="目标金额"><button>新增心愿</button></template>
+  <template id="static-arrival"><input maxlength="60" placeholder="带回的小物（选填）" aria-label="带回的小物"><select aria-label="放到哪里"></select><button>记录归家与带回小物</button></template>
+  <template id="static-placesSection"><div class="section-heading"><h2>真实世界</h2><button type="button" id="places-refresh">刷新地点</button></div>
+    <form id="place-create" class="place-form">
+      <label>地点名称<input name="name" required maxlength="120"></label>
+      <label>类型<select name="kind"><option value="resident">常居</option><option value="temp">临时</option></select></label>
+      <label>纬度（选填）<input name="lat" type="number" min="-90" max="90" step="any"></label>
+      <label>经度（选填）<input name="lon" type="number" min="-180" max="180" step="any"></label>
+      <button type="submit" class="primary">新增地点</button>
+    </form><p id="places-message" role="status" aria-live="polite"></p><div id="places-list" class="places-grid"></div></template>
+  <template id="static-row"><label>类型<select name="kind"><option value="festival">节日</option><option value="birthday">生日</option></select></label><label>月日<input name="date" required maxlength="5" placeholder="05-20" pattern="[0-9]{2}-[0-9]{2}"></label><label>名称或昵称<input name="name" required maxlength="32" placeholder="例如小禾"></label><label>剧本灵感（选填）<input name="hint" maxlength="80" placeholder="例如写一张生日卡"></label><button type="button">移除</button></template>
   <noscript>请开启浏览器 JavaScript 以查看可视化城市生活控制台。</noscript>
 </body>
 </html>
