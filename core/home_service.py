@@ -146,24 +146,38 @@ class HomeService:
         updates = []
         for cid in self._members():
             try:
-                if not self.storage.load_plan(cid, today):
-                    continue
+                has_plan = bool(self.storage.load_plan(cid, today))
                 widget = self.engine.get_structured_widget_state(cid, now)
+                sleep_st = widget.get("sleep_state") or {}
+                is_sleeping = bool(sleep_st.get("is_sleeping") or widget.get("is_sleeping"))
+                if not has_plan and not is_sleeping:
+                    continue
                 block = widget.get("active_block", widget) or {}
-                if block.get("poi_id"):
-                    updates.append((block["poi_id"] in homes, cid, block, widget.get("weather") or {}))
+                if is_sleeping:
+                    updates.append((True, cid, block, widget.get("weather") or {}, sleep_st))
+                elif block.get("poi_id"):
+                    updates.append((block["poi_id"] in homes, cid, block, widget.get("weather") or {}, sleep_st))
                 wallet = widget.get("wallet") or self.storage.get_wallet(cid)
                 wishes.sync_wallet_progress(cid, max(0, wallet["balance"]))
             except Exception:
                 logger.exception("读取行程或同步心愿失败 (%s)", cid)
         owner = OwnerObserverService(self.storage).get_owner_state()
-        scene = _owner_scene(owner, now, [cid for home, cid, *_ in updates if home])
+        awake_home = [cid for home, cid, _b, _w, slp in updates if home and not slp.get("is_sleeping")]
+        scene = _owner_scene(owner, now, awake_home)
         # Process departures before arrivals so a simultaneous swap leaves the light on.
-        for home, cid, block, weather in sorted(updates, key=lambda entry: entry[0]):
+        for home, cid, block, weather, sleep_st in sorted(updates, key=lambda entry: entry[0]):
             try:
                 activity = block.get("activity") or ""
                 interaction = None
-                if home:
+                if sleep_st.get("is_sleeping"):
+                    _, _, tasks = _corner(cid, activity, weather, now)
+                    home = True
+                    scope = "private"
+                    zone = "bedroom:" + cid
+                    door = "sleeping"
+                    default_sleep = "在卧室午休" if sleep_st.get("phase") == "nap" else "在卧室熟睡中"
+                    activity = str(sleep_st.get("detail") or default_sleep)
+                elif home:
                     zone, door, tasks = _corner(cid, activity, weather, now)
                     mood = None if door == "sleeping" else read_live_mood_bucket(self.engine, cid)
                     if mood == "low":

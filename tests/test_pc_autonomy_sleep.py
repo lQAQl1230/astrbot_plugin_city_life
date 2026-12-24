@@ -190,6 +190,30 @@ class SleepAndPcAutonomyTests(unittest.TestCase):
             pm_deltas = [row[3] for row in emitted if row[2] == "paper_market"][0]
             self.assertTrue(all(d["axis"] not in ("hurt", "anger") and d["tier"] == "low" for d in pm_deltas))
 
+    def test_shared_home_syncs_sleeping_bedrooms_even_without_today_plan(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            eng = _make_engine(tmp, ("hajimi", "dafeiyu", "gpt", "mang"))
+            from astrbot_plugin_city_life.core.home_service import HomeService
+
+            hs = HomeService(eng)
+            hs.set_member_zone("dafeiyu", scope="public", zone_id="living_room", activity="在家窝着摸鱼", door_state="open")
+            hs.set_member_zone("mang", scope="public", zone_id="balcony", activity="回来整理桌面", door_state="open")
+            with eng.storage._connect(immediate=True) as conn:
+                conn.execute("UPDATE home_zone_states SET updated_at='2026-12-24T22:00:00+08:00'")
+                conn.execute("DELETE FROM meta WHERE key LIKE 'home_manual:%'")
+
+            night_0145 = datetime(2026, 12, 25, 1, 45, tzinfo=TZ)
+            hs.sync_live_household(now_dt=night_0145)
+            with eng.storage._connect() as db:
+                states, _ = hs._house(db)
+            for cid in ("hajimi", "dafeiyu", "gpt", "mang"):
+                st = states[cid]
+                self.assertTrue(st["is_home"])
+                self.assertEqual(st["scope"], "private")
+                self.assertEqual(st["zone_id"], f"bedroom:{cid}")
+                self.assertEqual(st["door_state"], "sleeping")
+                self.assertIn("熟睡", st["activity"])
+
 
 if __name__ == "__main__":
     unittest.main()

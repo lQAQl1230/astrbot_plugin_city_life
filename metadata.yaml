@@ -2,7 +2,7 @@ name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
 desc: AI 伙伴真实城市动态生活 5.0.0 正式版：涵盖城市日程、三餐健康、职场周薪、银行理财、旅行储蓄、虚拟手机（网页阅读/B站试播/观影手记/虚拟QQ）、客厅 2–4 人同城放映，以及全新电脑 2.0（外卖与 7 天自补充市集、单机游戏商城与个人库周折扣、家庭共享与网游联机大厅显式本地 NPC 补位、免登录公开行情模拟证券与 20%/35%/当日亏损锁死护栏、明确夜间睡觉与白天午休状态），全面联动情绪与记忆 1.6.0。
 author: QAQ
-version: 5.0.0
+version: 5.0.1
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel
