@@ -1,9 +1,16 @@
 """Character-local activities for the phone's idle windows."""
 import json
-import logging
 import re
 import threading
 from datetime import datetime
+
+try:
+    from astrbot.api import logger
+except ImportError:
+    class _NullLogger:
+        def __getattr__(self, name):
+            return lambda *args, **kwargs: None
+    logger = _NullLogger()
 
 from . import douyin_browse, memo, music_room, novel, song_engine, takeout_market
 from .models import now_in_tz
@@ -21,7 +28,6 @@ PUBLIC_BOOKS = (
     ("shanhai", "山海经·南山经", "https://zh.wikisource.org/wiki/山海經/南山經"),
     ("taohua", "桃花源记", "https://zh.wikisource.org/wiki/桃花源記"),
 )
-logger = logging.getLogger(__name__)
 
 
 def view(db, cid, today=""):
