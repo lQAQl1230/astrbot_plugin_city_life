@@ -10,7 +10,9 @@
   <script src="realworld_map.js?v=20261219i" defer></script>
   <script src="wallet.js?v=4.6.0-b2" defer></script>
   <script src="map_layers.js?v=4.6.0-b2" defer></script>
-  <script src="app.js?v=4.6.0-b3" defer></script>
+  <script src="app.js?v=5.0.3" defer></script>
+  <script src="comic_ui.js?v=5.0.3" defer></script>
+  <script src="starpost_ui.js?v=5.0.3" defer></script>
 </head>
 <body>
   <main class="app-shell">
@@ -40,6 +42,7 @@
         <button class="tab" data-tab="economy" role="tab" aria-selected="false" aria-controls="tab-economy" title="钱包、打工、借贷、梦想与远行"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v10H6a3 3 0 0 1-3-3V7"/><path d="M20 12h-5a2 2 0 0 0 0 4h5"/></svg><span>生活钱包</span></button>
         <button class="tab" data-tab="transports" role="tab" aria-selected="false" aria-controls="tab-transports" title="交通方式工具设置"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 11h14M9 3v8M7 19l-2 3M17 19l2 3M8 15h1M15 15h1"/></svg><span>交通</span></button>
         <button class="tab" data-tab="places" role="tab" aria-selected="false" aria-controls="tab-places" title="真实世界地点与实景参考图"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg><span>真实世界</span></button>
+        <button class="tab" id="starpost-tab" data-tab="starpost" role="tab" aria-selected="false" aria-controls="tab-starpost" title="只给自己的星邮树洞留言板，桌宠做你的专属听众"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>星邮树洞</span></button>
       </nav>
 
       <section id="tab-map" class="tab-panel is-active" role="tabpanel" aria-labelledby="tab-map">
@@ -68,6 +71,7 @@
       </section>
 
       <section id="tab-home" class="tab-panel" role="tabpanel" aria-labelledby="home-tab" hidden></section>
+      <section id="tab-starpost" class="tab-panel" role="tabpanel" aria-labelledby="starpost-tab" hidden></section>
       <section id="tab-status" class="tab-panel" role="tabpanel" aria-labelledby="tab-status" hidden>
         <div class="status-actions"><button id="generate-plan" class="primary" type="button">生成今日剧本 / 仅刷新后续安排</button><button id="generate-tomorrow" type="button">提前准备 / 刷新明日剧本</button><label class="check-row" title="勾选后生成剧本时会同步让 ComfyUI 准备对应场景图"><input id="plan-with-images" type="checkbox">同时让 ComfyUI 准备配图</label><button id="reject-plan" type="button">驳回微调意见</button><button id="backup" type="button">立即异地备份</button><span id="plan-retries"></span><span id="action-status" class="subtle" aria-live="polite"></span></div>
         <div class="status-layout">
@@ -89,6 +93,24 @@
             </div>
             <p id="week-hint" class="hint">汇总这一周去过哪、花了多少、遇见谁。</p>
             <div id="week-content"></div>
+          </section>
+          <section id="comic-card" class="tomorrow-panel" aria-labelledby="comic-heading">
+            <div class="section-heading">
+              <h2 id="comic-heading">四格回忆漫画册</h2>
+              <div><span id="comic-quota-badge" class="subtle"></span> <button id="comic-refresh" type="button">刷新漫画册</button></div>
+            </div>
+            <p id="comic-hint" class="hint">从真实发生过的行程或记忆生成「起/承/转/合」四格分镜，支持单格重画（不重复扣周额度）、2×2/1×4 排版与高清 PNG 导出，默认私密收藏，仅在手动点击分享时发布。</p>
+            <div class="comic-toolbar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">
+              <label style="flex:1;min-width:180px">取材事件 <select id="comic-event-select" style="width:100%"></select></label>
+              <label>排版 <select id="comic-layout"><option value="2x2">2×2 经典四格</option><option value="1x4">1×4 竖版条漫</option></select></label>
+              <label>漫画画风 <select id="comic-style"><option value="cel">明亮赛璐璐四格</option><option value="ba">蔚蓝档案四格</option><option value="anime">标准日漫四格</option><option value="chibi">Q版萌系四格</option></select></label>
+              <label>气泡样式 <select id="comic-bubble"><option value="outside">框外跨边气泡（0%遮挡）</option><option value="smart_v">画内竖排避让气泡</option><option value="smart_h">画内横排避让气泡</option></select></label>
+              <label>绘制模式 <select id="comic-mode"><option value="four_panel">逐格合成（清晰中文气泡）</option><option value="cloud_direct">云端直出四格（单次调用）</option></select></label>
+              <label>生图后端 <select id="comic-backend"><option value="">跟随全局设置</option><option value="comfy">本地 ComfyUI</option><option value="cloud">云端生图 (OpenAI 兼容)</option></select></label>
+              <button id="comic-create" class="primary" type="button">生成四格分镜草稿</button>
+            </div>
+            <p id="comic-status" class="subtle" role="status" aria-live="polite"></p>
+            <div id="comic-list" style="display:grid;gap:14px;margin-top:10px"></div>
           </section>
         </div>
         <div id="feedback-dialog" class="inline-dialog" hidden><label for="feedback">微调意见</label><textarea id="feedback" maxlength="500" placeholder="例如：下午想改成室内安静活动"></textarea><div><button id="feedback-submit" class="primary" type="button">提交驳回意见</button><button id="feedback-cancel" type="button">取消</button></div></div>
@@ -573,7 +595,7 @@
             <div class="pet-config-card"><strong>伙伴 4（联动伙伴）</strong><label>显示名称<input id="name-mang" type="text" maxlength="24" value="芒"></label><label>桌宠形象<select id="sprite-mang-choice"><option value="mang_pet">Coopanion · 芒（橙发书卷少女）</option><option value="coo_pet">Coopanion · 哈基米（星璃猫娘）</option><option value="whale_pet">Coopanion · 大肥鱼（鲸鱼娘）</option><option value="dragon_pet">Coopanion · GPT（银白龙娘）</option></select></label></div>
             <button id="save-profiles" class="primary" type="button">保存伙伴与全局设置</button>
           </section>
-          <section class="settings-card"><h2>可视化与 ComfyUI 开关</h2><p class="hint">由您自主决定是否调用 ComfyUI 生图；关闭后仅运行纯文字城市生活与地图。</p><label class="check-row"><input id="enable-comfy" type="checkbox">启用 ComfyUI 场景配图调用</label><label class="check-row"><input class="phone-power" type="checkbox" disabled>当前伙伴的数字生活（联网需在手机页另开）</label><span id="phone-note" role="status"></span><label class="check-row"><input id="enable-ai-autonomy" type="checkbox" checked>允许 AI 自主决定银行借贷、面试、接零工、追梦与买票远行</label><label class="check-row"><input id="rain-to-indoor" type="checkbox">早间转雨自动改室内</label><div id="comfy-subsettings" class="comfy-subsettings"><div class="field-row"><label>自选生图开始<input id="image-window-start" type="time" value="07:00"></label><label>结束<input id="image-window-end" type="time" value="22:00"></label></div><label class="check-row"><input id="auto-fill-images" type="checkbox">允许白天缺图时立刻补画（超出设定时段也即时补生）</label><label>模型家族<select id="model-family"><option>Anima</option><option>SDXL</option></select></label></div><button id="save-settings" class="primary" type="button">保存可视化设置</button></section>
+          <section class="settings-card"><h2>可视化与双后端生图开关</h2><p class="hint">可自由选择本机 ComfyUI 或云端生图（GPT / OpenAI 兼容）；关闭后仅运行纯文字城市生活与地图。</p><label class="check-row"><input id="enable-comfy" type="checkbox">启用场景配图调用（支持本机 ComfyUI 与云端生图）</label><label class="check-row"><input class="phone-power" type="checkbox" disabled>当前伙伴的数字生活（联网需在手机页另开）</label><span id="phone-note" role="status"></span><label class="check-row"><input id="enable-ai-autonomy" type="checkbox" checked>允许 AI 自主决定银行借贷、面试、接零工、追梦与买票远行</label><label class="check-row"><input id="rain-to-indoor" type="checkbox">早间转雨自动改室内</label><div id="comfy-subsettings" class="comfy-subsettings"><label>生图后端<select id="image-backend"><option value="comfy">本机 ComfyUI（Anima / SDXL）</option><option value="cloud">云端生图（GPT / OpenAI 兼容）</option></select></label><div class="field-row"><label>自选生图开始<input id="image-window-start" type="time" value="07:00"></label><label>结束<input id="image-window-end" type="time" value="22:00"></label></div><label class="check-row"><input id="auto-fill-images" type="checkbox">允许白天缺图时立刻补画（超出设定时段也即时补生）</label><label class="check-row"><input id="enable-comp-diversity" type="checkbox" checked>启用四维多样构图引擎（景别/机位/动作/光影近 12 张去重）</label><label id="comfy-family-wrap">ComfyUI 模型家族<select id="model-family"><option>Anima</option><option>SDXL</option></select></label><div id="cloud-image-box" hidden><label>云端生图接口地址<input id="cloud-image-base" type="url" placeholder="例如 https://api.openai.com/v1 或中转 /v1"></label><label>云端生图 API Key（留空保持已保存）<input id="cloud-image-key" type="password" autocomplete="off" placeholder="sk-..."></label><small id="cloud-key-status" class="hint"></small><div class="field-row"><label>生图模型<input id="cloud-image-model" type="text" value="gpt-image-1" maxlength="64"></label><label>图片尺寸<select id="cloud-image-size"><option value="1024x1024">1024×1024（方图）</option><option value="1536x1024">1536×1024（横图）</option><option value="1024x1536">1024×1536（竖图）</option></select></label></div><label class="check-row"><input id="cloud-image-ref" type="checkbox">允许上传角色头像参考图至云端（默认关；/images/edits）</label></div><div class="field-row" style="flex-wrap:wrap;gap:6px;margin-top:6px"><label>哈基米 日配图<input id="quota-daily-hajimi" type="number" min="0" max="6" value="2"></label><label>大肥鱼 日配图<input id="quota-daily-dafeiyu" type="number" min="0" max="6" value="2"></label><label>龙娘 日配图<input id="quota-daily-gpt" type="number" min="0" max="6" value="2"></label><label>芒 日配图<input id="quota-daily-mang" type="number" min="0" max="6" value="2"></label></div><div class="field-row" style="flex-wrap:wrap;gap:6px;margin-top:4px"><label>哈基米 周漫画<input id="quota-comic-hajimi" type="number" min="0" max="7" value="2"></label><label>大肥鱼 周漫画<input id="quota-comic-dafeiyu" type="number" min="0" max="7" value="2"></label><label>龙娘 周漫画<input id="quota-comic-gpt" type="number" min="0" max="7" value="2"></label><label>芒 周漫画<input id="quota-comic-mang" type="number" min="0" max="7" value="2"></label></div></div><button id="save-settings" class="primary" type="button">保存可视化设置</button></section>
         </div>
       </section>
       <section id="tab-owner" class="tab-panel" role="tabpanel" hidden>

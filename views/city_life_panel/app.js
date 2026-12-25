@@ -2363,7 +2363,15 @@
     const enabled = Boolean(el("enable-comfy")?.checked);
     const box = el("comfy-subsettings");
     if (box) box.classList.toggle("is-disabled", !enabled);
-    ["image-window-start", "image-window-end", "auto-fill-images", "model-family"].forEach((id) => {
+    const isCloud = el("image-backend")?.value === "cloud";
+    if (el("cloud-image-box")) el("cloud-image-box").hidden = !isCloud;
+    if (el("comfy-family-wrap")) el("comfy-family-wrap").hidden = isCloud;
+    [
+      "image-backend", "image-window-start", "image-window-end", "auto-fill-images", "model-family",
+      "enable-comp-diversity", "cloud-image-base", "cloud-image-key", "cloud-image-model", "cloud-image-size", "cloud-image-ref",
+      "quota-daily-hajimi", "quota-daily-dafeiyu", "quota-daily-gpt", "quota-daily-mang",
+      "quota-comic-hajimi", "quota-comic-dafeiyu", "quota-comic-gpt", "quota-comic-mang",
+    ].forEach((id) => {
       const node = el(id);
       if (node) node.disabled = !enabled;
     });
@@ -2379,6 +2387,20 @@
     el("auto-fill-images").checked = Boolean(settingsData.auto_fill_images);
     if (el("plan-with-images")) el("plan-with-images").checked = Boolean(settingsData.prepare_images_with_plan);
     el("model-family").value = String(settingsData.model_family || "").toLowerCase() === "sdxl" ? "SDXL" : "Anima";
+    if (el("image-backend")) el("image-backend").value = settingsData.image_backend === "cloud" ? "cloud" : "comfy";
+    if (el("enable-comp-diversity")) el("enable-comp-diversity").checked = settingsData.enable_composition_diversity !== false;
+    if (el("cloud-image-base")) el("cloud-image-base").value = settingsData.cloud_image_api_base || "";
+    if (el("cloud-image-key")) el("cloud-image-key").value = "";
+    if (el("cloud-key-status")) el("cloud-key-status").textContent = settingsData.has_cloud_image_key ? "已安全保存云端生图 API Key（不回显）" : "尚未配置云端生图 API Key";
+    if (el("cloud-image-model")) el("cloud-image-model").value = settingsData.cloud_image_model || "gpt-image-1";
+    if (el("cloud-image-size")) el("cloud-image-size").value = settingsData.cloud_image_size || "1024x1024";
+    if (el("cloud-image-ref")) el("cloud-image-ref").checked = Boolean(settingsData.cloud_image_use_ref);
+    const dq = settingsData.character_daily_image_quotas || {};
+    const cq = settingsData.character_weekly_comic_quotas || {};
+    ["hajimi", "dafeiyu", "gpt", "mang"].forEach((cid) => {
+      if (el(`quota-daily-${cid}`)) el(`quota-daily-${cid}`).value = String(dq[cid] ?? 2);
+      if (el(`quota-comic-${cid}`)) el(`quota-comic-${cid}`).value = String(cq[cid] ?? 2);
+    });
     const cp = settingsData.companion_profiles || {};
     if (el("name-hajimi")) el("name-hajimi").value = cp.hajimi?.name || "哈基米";
     if (el("sprite-hajimi-choice")) el("sprite-hajimi-choice").value = PET_SPRITE_META[cp.hajimi?.sprite] ? cp.hajimi.sprite : "coo_pet";
@@ -3198,6 +3220,25 @@
       auto_fill_images: el("auto-fill-images").checked,
       prepare_images_with_plan: Boolean(el("plan-with-images")?.checked),
       model_family: el("model-family").value,
+      image_backend: el("image-backend")?.value === "cloud" ? "cloud" : "comfy",
+      enable_composition_diversity: el("enable-comp-diversity")?.checked !== false,
+      cloud_image_api_base: el("cloud-image-base")?.value.trim() || "",
+      ...(el("cloud-image-key")?.value.trim() ? {cloud_image_api_key: el("cloud-image-key").value.trim()} : {}),
+      cloud_image_model: el("cloud-image-model")?.value.trim() || "gpt-image-1",
+      cloud_image_size: el("cloud-image-size")?.value || "1024x1024",
+      cloud_image_use_ref: el("cloud-image-ref")?.checked !== false,
+      character_daily_image_quotas: {
+        hajimi: Number(el("quota-daily-hajimi")?.value ?? 2),
+        dafeiyu: Number(el("quota-daily-dafeiyu")?.value ?? 2),
+        gpt: Number(el("quota-daily-gpt")?.value ?? 2),
+        mang: Number(el("quota-daily-mang")?.value ?? 2),
+      },
+      character_weekly_comic_quotas: {
+        hajimi: Number(el("quota-comic-hajimi")?.value ?? 2),
+        dafeiyu: Number(el("quota-comic-dafeiyu")?.value ?? 2),
+        gpt: Number(el("quota-comic-gpt")?.value ?? 2),
+        mang: Number(el("quota-comic-mang")?.value ?? 2),
+      },
       companion_profiles: {
         hajimi: {name: el("name-hajimi")?.value.trim() || "哈基米", sprite: el("sprite-hajimi-choice")?.value || "coo_pet"},
         dafeiyu: {name: el("name-dafeiyu")?.value.trim() || "大肥鱼", sprite: el("sprite-dafeiyu-choice")?.value || "whale_pet"},
@@ -7157,6 +7198,7 @@ function renderPort(root,pc,send,busy){
   el("backup").addEventListener("click", backup);
   el("auto-import").addEventListener("click", autoImport);
   el("enable-comfy")?.addEventListener("change", syncComfySubsettings);
+  el("image-backend")?.addEventListener("change", syncComfySubsettings);
   el("plan-with-images")?.addEventListener("change", (event) => {
     postJson("/settings", {patch: {prepare_images_with_plan: Boolean(event.target.checked)}}).catch(() => {});
   });

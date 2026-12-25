@@ -339,6 +339,39 @@ class CityLifeHTTPServer:
                         self._send_json(200, {"ok": True, "status": engine.tea_house.status(gid)})
                     elif parsed.path == "/media":
                         self._media(qs)
+                    elif parsed.path == "/comics":
+                        from .comic_studio import list_candidate_events, list_comics, list_shared_comics
+                        from .image_quota import resolve_quota_limit
+                        cid = (qs.get("character_id") or ["hajimi"])[0]
+                        settings = engine.get_panel_settings()
+                        self._send_json(200, {
+                            "ok": True,
+                            "candidates": list_candidate_events(engine, cid),
+                            "comics": list_comics(engine, cid),
+                            "shared_feed": list_shared_comics(engine, limit=12),
+                            "weekly_limit": resolve_quota_limit(settings, cid, "comic"),
+                        })
+                    elif parsed.path == "/starpost/board":
+                        from .starpost_board import list_board
+                        tag = (qs.get("mood_tag") or [""])[0]
+                        pinned_only = (qs.get("pinned") or ["0"])[0] in ("1", "true")
+                        self._send_json(200, {"ok": True, **list_board(engine, mood_tag=tag, pinned_only=pinned_only)})
+                    elif parsed.path == "/comics/image":
+                        from .comic_studio import safe_comic_image_path
+                        cid = (qs.get("character_id") or [""])[0]
+                        cmid = (qs.get("comic_id") or [""])[0]
+                        fname = (qs.get("file") or [""])[0]
+                        target = safe_comic_image_path(engine, cid, cmid, fname)
+                        if target is None:
+                            self._send_json(404, {"ok": False, "error": "漫画图片不存在"})
+                            return
+                        raw = target.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "image/png")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.send_header("Cache-Control", "no-store")
+                        self.end_headers()
+                        self.wfile.write(raw)
                     else:
                         self._panel(parsed.path)
                 except ValueError as exc:
@@ -710,6 +743,91 @@ class CityLifeHTTPServer:
                         )
                         snap = fut.result(timeout=20)
                         self._send_json(200, {"ok": True, "weather": snap.to_dict()})
+                    elif parsed.path == "/comics":
+                        from .comic_studio import (
+                            compose_comic_image, create_draft_with_llm, delete_comic, get_comic,
+                            redraw_panel, render_comic, share_comic, update_draft,
+                        )
+                        cid = str(data.get("character_id") or "hajimi")
+                        action = str(data.get("action") or "").strip()
+                        if action == "draft":
+                            comic = self._run(create_draft_with_llm(
+                                engine, cid,
+                                event_id=str(data.get("event_id") or ""),
+                                title=str(data.get("title") or ""),
+                                summary=str(data.get("summary") or ""),
+                                layout=str(data.get("layout") or "2x2"),
+                                mode=str(data.get("mode") or "four_panel"),
+                                backend=str(data.get("backend") or ""),
+                                comic_style=str(data.get("comic_style") or "cel"),
+                                bubble_mode=str(data.get("bubble_mode") or "outside"),
+                                llm_fn=career_llm_fn,
+                            ))
+                            self._send_json(200, {"ok": True, "comic": comic})
+                        elif action == "update":
+                            comic = update_draft(engine, cid, str(data["comic_id"]), dict(data.get("patch") or data))
+                            self._send_json(200, {"ok": True, "comic": comic})
+                        elif action == "render":
+                            res = render_comic(engine, cid, str(data["comic_id"]), resume=bool(data.get("resume", True)))
+                            self._send_json(200, res)
+                        elif action == "redraw_panel":
+                            res = redraw_panel(engine, cid, str(data["comic_id"]), int(data["panel_index"]))
+                            self._send_json(200, res)
+                        elif action == "compose":
+                            compose_comic_image(engine, cid, str(data["comic_id"]))
+                            self._send_json(200, {"ok": True, "comic": get_comic(engine, cid, str(data["comic_id"]))})
+                        elif action == "share":
+                            res = share_comic(
+                                engine, cid, str(data["comic_id"]),
+                                target=str(data.get("target") or "city_feed"),
+                                note=str(data.get("note") or ""),
+                            )
+                            self._send_json(200, res)
+                        elif action == "delete":
+                            deleted = delete_comic(engine, cid, str(data["comic_id"]))
+                            self._send_json(200, {"ok": True, "deleted": deleted})
+                        else:
+                            raise ValueError("不支持的漫画操作 action")
+                    elif parsed.path == "/starpost/board":
+                        from .starpost_board import (
+                            add_owner_followup, create_post, delete_post, invite_listener_reply,
+                            list_board, save_post_to_memory, toggle_pin, unseal_capsule,
+                        )
+                        action = str(data.get("action") or "").strip()
+                        if action == "post":
+                            post = create_post(
+                                engine,
+                                content=str(data.get("content") or ""),
+                                mood_tag=str(data.get("mood_tag") or "碎碎念"),
+                                lamp_mode=bool(data.get("lamp_mode", False)),
+                                allow_idle_check=bool(data.get("allow_idle_check", True)),
+                                unlock_date=str(data.get("unlock_date") or ""),
+                                unlock_listener=str(data.get("unlock_listener") or ""),
+                                comic_ref=data.get("comic_ref") if isinstance(data.get("comic_ref"), dict) else None,
+                            )
+                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                        elif action == "invite_reply":
+                            post = self._run(invite_listener_reply(
+                                engine, str(data["post_id"]), str(data["character_id"]), llm_fn=career_llm_fn,
+                            ))
+                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                        elif action == "owner_reply":
+                            post = add_owner_followup(engine, str(data["post_id"]), str(data.get("text") or ""))
+                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                        elif action == "pin":
+                            post = toggle_pin(engine, str(data["post_id"]))
+                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                        elif action == "unseal":
+                            post = unseal_capsule(engine, str(data["post_id"]))
+                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                        elif action == "save_memory":
+                            post = save_post_to_memory(engine, str(data["post_id"]), str(data["character_id"]))
+                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                        elif action == "delete":
+                            deleted = delete_post(engine, str(data["post_id"]))
+                            self._send_json(200, {"ok": True, "deleted": deleted, **list_board(engine)})
+                        else:
+                            raise ValueError("不支持的星邮留言板操作 action")
                     elif parsed.path == "/media/ensure":
                         cid = str(data.get("character_id", "hajimi"))
                         date_val = str(data.get("date") or now_in_tz(engine.tz_name).strftime("%Y-%m-%d"))

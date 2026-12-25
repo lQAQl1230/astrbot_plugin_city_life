@@ -69,7 +69,7 @@ from .planner import (
     schedule_work_shift,
 )
 from .comfy_bridge import ComfyLifeBridge, manifest_image_map
-from .city_calendar import calendar_for, festival_settings, festival_context
+from .city_calendar import calendar_for, festival_settings, festival_context, statutory_holiday_for
 from . import events, growth
 from .storage import CityLifeStorage
 from .tea_house import TeaHouseCoordinator
@@ -152,6 +152,7 @@ class CityLifeEngine:
         self.comfy = ComfyLifeBridge(self.data_dir)
         self.comfy.scene_lookup = self.scenes.lookup
         self.comfy.outfit_lookup = self.get_comfy_outfit_for_block
+        self.comfy.secret_settings_lookup = self._private_panel_settings
 
     def configure_song_engine(self, acestep_url="", acestep_model="acestep-v15-turbo",
                               applio_python="", applio_dir="", voice_models=None):
@@ -684,6 +685,12 @@ class CityLifeEngine:
         from . import journey
         snapshot, quote, selection = {}, {}, None
         try:
+            try:
+                if not self.get_sleep_state(cid, curr).get("is_sleeping"):
+                    from .starpost_board import idle_check_owner_posts
+                    await idle_check_owner_posts(self, cid, llm_fn=llm_fn)
+            except Exception:
+                pass
             if not self.get_panel_settings()["enable_ai_autonomy"]:
                 return {"ok": True, "acted": False, "reason": "disabled"}
             with self.storage._connect() as conn:
@@ -1109,9 +1116,12 @@ class CityLifeEngine:
         career = self.storage.load_career_state(plan.character_id)
         if career or plan.character_id in self.DEFAULT_COMPANION_PROFILES:
             career = self._career(plan.character_id)
+        occ = festival_settings(self.storage.get_setting("festival_calendar", {}))
+        holiday_off = bool(occ.get("enabled", True) and occ.get("builtins", True) and occ.get("holiday_day_off", True))
         work = schedule_work_shift(
             plan, profile, career.job_id, self.tz_name,
             job=career.resolve_job(career.job_id), city_map=city_map,
+            holiday_day_off=holiday_off,
         ) if career else None
         travel = [
             block
@@ -1559,6 +1569,23 @@ class CityLifeEngine:
         settings.setdefault("prepare_images_with_plan", False)
         settings["companion_profiles"] = self._normalize_companion_profiles(settings.get("companion_profiles"))
         settings["has_amap_key"] = bool(settings.pop("amap_web_key", ""))
+        settings["has_cloud_image_key"] = bool(settings.pop("cloud_image_api_key", ""))
+        settings.setdefault("image_backend", "comfy")
+        settings.setdefault("cloud_image_api_base", "")
+        settings.setdefault("cloud_image_model", "gpt-image-1")
+        settings.setdefault("cloud_image_size", "1024x1024")
+        settings.setdefault("cloud_image_use_ref", False)
+        settings.setdefault("enable_composition_diversity", True)
+        raw_dq = settings.get("character_daily_image_quotas") if isinstance(settings.get("character_daily_image_quotas"), dict) else {}
+        raw_cq = settings.get("character_weekly_comic_quotas") if isinstance(settings.get("character_weekly_comic_quotas"), dict) else {}
+        settings["character_daily_image_quotas"] = {
+            cid: max(0, min(6, int(raw_dq.get(cid, 2))))
+            for cid in settings["companion_profiles"]
+        }
+        settings["character_weekly_comic_quotas"] = {
+            cid: max(0, min(7, int(raw_cq.get(cid, 2))))
+            for cid in settings["companion_profiles"]
+        }
         return settings
 
     def is_comfy_enabled(self) -> bool:
@@ -1583,6 +1610,9 @@ class CityLifeEngine:
             "city_name", "character_id", "joint_character_ids",
             "enable_comfy_render", "enable_ai_autonomy", "rain_to_indoor", "image_window_start",
             "image_window_end", "auto_fill_images", "prepare_images_with_plan", "companion_profiles",
+            "image_backend", "cloud_image_api_base", "cloud_image_api_key", "clear_cloud_image_key",
+            "cloud_image_model", "cloud_image_size", "cloud_image_use_ref",
+            "enable_composition_diversity", "character_daily_image_quotas", "character_weekly_comic_quotas",
         }
         if not isinstance(patch, dict) or set(patch) - allowed:
             raise ValueError("设置中包含不支持的字段")
@@ -1597,9 +1627,55 @@ class CityLifeEngine:
             *LIFE_DEFAULTS,
             "enable_comfy_render", "enable_ai_autonomy", "rain_to_indoor",
             "auto_fill_images", "prepare_images_with_plan",
+            "cloud_image_use_ref", "enable_composition_diversity",
         ):
             if bool_key in clean_patch and not isinstance(clean_patch[bool_key], bool):
                 raise ValueError(f"{bool_key} 须为布尔值")
+        if "image_backend" in clean_patch:
+            bk = str(clean_patch["image_backend"]).strip().lower()
+            if bk not in {"comfy", "cloud"}:
+                raise ValueError("生图后端须为 comfy 或 cloud")
+            clean_patch["image_backend"] = bk
+        if "cloud_image_api_base" in clean_patch:
+            cb = str(clean_patch["cloud_image_api_base"] or "").strip().rstrip("/")
+            if cb and not (cb.startswith("http://") or cb.startswith("https://")):
+                raise ValueError("云端生图接口须以 http:// 或 https:// 开头")
+            prev_base = str(self._private_panel_settings().get("cloud_image_api_base") or "").strip().rstrip("/")
+            clean_patch["cloud_image_api_base"] = cb
+            if cb != prev_base and not str(clean_patch.get("cloud_image_api_key") or "").strip():
+                clean_patch["cloud_image_api_key"] = ""
+        if clean_patch.pop("clear_cloud_image_key", False):
+            clean_patch["cloud_image_api_key"] = ""
+        elif "cloud_image_api_key" in clean_patch:
+            if not isinstance(clean_patch["cloud_image_api_key"], str):
+                raise ValueError("云端生图 API Key 须为字符串")
+            if not clean_patch["cloud_image_api_key"].strip():
+                if "cloud_image_api_base" not in clean_patch or clean_patch["cloud_image_api_base"] == str(self._private_panel_settings().get("cloud_image_api_base") or "").strip().rstrip("/"):
+                    clean_patch.pop("cloud_image_api_key")
+            else:
+                clean_patch["cloud_image_api_key"] = clean_patch["cloud_image_api_key"].strip()
+        if "cloud_image_model" in clean_patch:
+            cm = str(clean_patch["cloud_image_model"] or "").strip()
+            clean_patch["cloud_image_model"] = cm[:64] or "gpt-image-1"
+        if "cloud_image_size" in clean_patch:
+            cs = str(clean_patch["cloud_image_size"] or "").strip()
+            if cs not in {"1024x1024", "1024x1536", "1536x1024"}:
+                raise ValueError("云端生图尺寸须为 1024x1024、1024x1536 或 1536x1024")
+            clean_patch["cloud_image_size"] = cs
+        if "character_daily_image_quotas" in clean_patch:
+            dq = clean_patch["character_daily_image_quotas"]
+            if not isinstance(dq, dict):
+                raise ValueError("分角色每日配图张数须为对象")
+            clean_patch["character_daily_image_quotas"] = {
+                str(k).strip(): max(0, min(6, int(v))) for k, v in dq.items() if str(k).strip()
+            }
+        if "character_weekly_comic_quotas" in clean_patch:
+            cq = clean_patch["character_weekly_comic_quotas"]
+            if not isinstance(cq, dict):
+                raise ValueError("分角色每周漫画额度须为对象")
+            clean_patch["character_weekly_comic_quotas"] = {
+                str(k).strip(): max(0, min(7, int(v))) for k, v in cq.items() if str(k).strip()
+            }
         for time_key in ("image_window_start", "image_window_end"):
             if time_key in clean_patch:
                 t_val = str(clean_patch[time_key]).strip()
@@ -2192,20 +2268,20 @@ class CityLifeEngine:
         rendered_images = 0
         first_image_error: str | None = None
         settings = self.get_panel_settings()
-        should_prepare = (
+        master_on = bool(settings.get("enable_comfy_render", False))
+        should_prepare = master_on and (
             bool(prepare_images)
             if prepare_images is not None
-            else (bool(settings.get("enable_comfy_render", False)) and bool(settings.get("prepare_images_with_plan", False)))
+            else bool(settings.get("prepare_images_with_plan", False))
         )
         if should_prepare:
             render_settings = (
-                {**settings, "enable_comfy_render": True, "auto_fill_images": True}
+                {**settings, "auto_fill_images": True}
                 if prepare_images is True
                 else settings
             )
             w_desc = weather.summary_text()
             curr_naive = now_in_tz(self.tz_name).replace(tzinfo=None)
-            max_blocks = 1 if len(plans) > 1 else 2
             for cid, plan in plans.items():
                 try:
                     report(cid, "配图")
@@ -2218,7 +2294,7 @@ class CityLifeEngine:
                         w_desc,
                         settings=render_settings,
                         now_dt=curr_naive,
-                        max_blocks=max_blocks,
+                        max_blocks=None,
                         mood_context=mood_hints.get(cid),
                     )
                 except Exception as exc:
@@ -3155,7 +3231,12 @@ class CityLifeEngine:
         decision = {"stay": "留任", "switch": "换岗", "focus_dream": "专注梦想"}.get(
             career["last_weekly_decision"],
         )
-        if curr.weekday() < 5:
+        occ = festival_settings(self.storage.get_setting("festival_calendar", {}))
+        holiday_off = bool(occ.get("enabled", True) and occ.get("builtins", True) and occ.get("holiday_day_off", True))
+        holiday_info = statutory_holiday_for(d_str) if holiday_off else None
+        if holiday_info:
+            lines.append(f"- 法定假期：今天是 {holiday_info['label']}，正常放假不用上班（待结周薪 {career['pending_weekly_wage']:.2f} 元）")
+        elif curr.weekday() < 5:
             lines.append(f"- 工作日岗位：{career['job_name']}，待结周薪 {career['pending_weekly_wage']:.2f} 元")
         if decision:
             lines.append(f"- 上次周结选择：{decision}")

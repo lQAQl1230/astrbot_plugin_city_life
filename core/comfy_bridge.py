@@ -7,9 +7,14 @@ import os
 import tempfile
 import threading
 import urllib.request
+import uuid
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+
+from .image_backends import CloudOpenAIImageBackend, ImageGenRequest
+from .image_composition import CompositionPlanner, build_cloud_natural_prompt
+from .image_quota import ImageQuotaLedger, resolve_quota_limit
 
 try:
     from ..comfy_renderer import (
@@ -256,6 +261,11 @@ class ComfyLifeBridge:
         self.min_free_mb = min_free_mb
         self.query_fn = query_fn
         self.scene_lookup = None
+        self.secret_settings_lookup = None
+        self.cloud_http_fn = None
+        self.avatar_dir = Path(__file__).resolve().parents[1] / "views" / "city_life_panel" / "assets"
+        self.quota = ImageQuotaLedger(self.cache_dir)
+        self.composition = CompositionPlanner(self.cache_dir)
         self.last_render = {"render_status": "policy_skipped", "reason": "尚未请求生图"}
         self._render_lock = threading.Lock()
 
@@ -360,6 +370,7 @@ class ComfyLifeBridge:
         model_family: str,
         mood_context: dict[str, Any] | None = None,
         outfit_prompt: str | None = None,
+        composition: dict[str, str] | None = None,
     ) -> str:
         preset = CHARACTER_VISUAL_PRESETS.get(character_id, CHARACTER_VISUAL_PRESETS["hajimi"])
         base = preset["sdxl_prompt"] if str(model_family).lower() == "sdxl" else preset["base_prompt"]
@@ -387,9 +398,10 @@ class ComfyLifeBridge:
             outfit_prompt, _ = self._resolve_outfit(character_id, block)
         if block.get("meetup_id") and block.get("status") != "cancelled":
             base = base.replace("1girl, solo", "two companions").replace(", solo,", ", ")
-            scene += ", two companions together, candid interaction, shared activity, medium wide shot"
+            scene += ", two companions together, candid interaction, shared activity"
+        comp_prompt = str((composition or {}).get("prompt") or "").strip()
         from .wardrobe import sanitize_outfit_prompt
-        return ", ".join(part for part in (base, sanitize_outfit_prompt(outfit_prompt or ""), scene, prompt, mood_en, emotion_comfy, weather_hint) if part)
+        return ", ".join(part for part in (base, sanitize_outfit_prompt(outfit_prompt or ""), scene, prompt, comp_prompt, mood_en, emotion_comfy, weather_hint) if part)
 
 
     @staticmethod
@@ -413,6 +425,21 @@ class ComfyLifeBridge:
             return text
         return mapping.get(text, "发呆")
 
+    def _resolve_avatar_ref(self, character_id: str) -> Path | None:
+        for name in (f"pet_{character_id}_avatar.png", f"pet_{character_id}.png"):
+            p = self.avatar_dir / name
+            if p.is_file():
+                return p
+        return None
+
+    def _append_manifest_row(self, date_str: str, character_id: str, row: dict[str, Any]) -> None:
+        folder = self.cache_dir / date_str / _safe_id(character_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        manifest = folder / "manifest.json"
+        rows = read_daily_manifest(self.cache_dir, date_str, character_id)
+        rows.append(row)
+        manifest.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+
     def render_plan_blocks(
         self,
         character_id: str,
@@ -422,11 +449,18 @@ class ComfyLifeBridge:
         *,
         settings: dict[str, Any],
         now_dt: datetime | None = None,
-        max_blocks: int = 2,
+        max_blocks: int | None = None,
         mood_context: dict[str, Any] | None = None,
     ) -> int:
-        """Render missing highlight/planned blocks when enabled & permitted by schedule policy."""
+        """Render missing highlight/planned blocks respecting per-character daily quota."""
         if not bool(settings.get("enable_comfy_render", False)):
+            return 0
+        cid = _safe_id(character_id)
+        daily_cap = resolve_quota_limit(settings, cid, "daily")
+        if daily_cap <= 0:
+            return 0
+        limit = daily_cap if max_blocks is None else min(int(max_blocks), daily_cap)
+        if limit <= 0:
             return 0
         ordered = sorted(
             [b for b in blocks if b.get("status") not in {"cancelled", "completed"}],
@@ -434,13 +468,15 @@ class ComfyLifeBridge:
         )
         rendered = 0
         for blk in ordered:
-            if rendered >= max_blocks:
+            if rendered >= limit:
                 break
-            cid = _safe_id(character_id)
             bid = str(blk.get("block_id") or "")
-            if any(r.get("valid") is not False and r.get("block_id") == bid for r in read_daily_manifest(self.cache_dir, date_str, cid)):
+            if any(
+                r.get("valid") is not False and r.get("block_id") == bid and Path(str(r.get("image_path") or "")).is_file()
+                for r in read_daily_manifest(self.cache_dir, date_str, cid)
+            ):
                 continue
-            path = self.ensure_block_image(
+            res = self.ensure_block_image_result(
                 cid,
                 date_str,
                 blk,
@@ -450,6 +486,11 @@ class ComfyLifeBridge:
                 allow_render=True,
                 mood_context=mood_context,
             )
+            if res.get("render_status") == "quota_exhausted":
+                break
+            if res.get("render_status") == "render_failed":
+                raise RuntimeError(str(res.get("reason") or "生图失败"))
+            path = res.get("path")
             if path and path.is_relative_to((self.cache_dir / date_str / cid).resolve()):
                 rendered += 1
         return rendered
@@ -492,7 +533,6 @@ class ComfyLifeBridge:
             mood_raw = str(mood_context.get("hint") or "")
         mood_tag = self._normalise_mood(mood_raw)
         outfit_prompt, _ = self._resolve_outfit(cid, block)
-        folder = self.cache_dir / date_str / cid
         for row in read_daily_manifest(self.cache_dir, date_str, cid):
             if row.get("valid") is not False and row.get("block_id") == block_id:
                 p = Path(str(row.get("image_path") or ""))
@@ -508,71 +548,149 @@ class ComfyLifeBridge:
         if action != "render":
             return self.get_existing_or_fallback(cid, date_str, block_id, mood_tag), "policy_skipped", "当前不在生图时间窗"
 
-        model_family = "sdxl" if str(settings.get("model_family", "anima")).lower() == "sdxl" else "anima"
+        use_diversity = settings.get("enable_composition_diversity", True) is not False
+        backend_kind = str(settings.get("image_backend") or "comfy").strip().lower()
         start_raw = str(block.get("start_at") or f"{date_str}T09:00:00")
         start_naive = datetime.fromisoformat(start_raw).replace(tzinfo=None).isoformat()
-        positive = self._compose_prompt(
-            cid, block, weather_summary, model_family, mood_context=mood_context, outfit_prompt=outfit_prompt
-        )
 
         with self._render_lock:
-            # Re-check inside lock to avoid duplicate renders
             for row in read_daily_manifest(self.cache_dir, date_str, cid):
                 if row.get("valid") is not False and row.get("block_id") == block_id:
                     p = Path(str(row.get("image_path") or ""))
                     if p.is_file():
                         return p, "cache_hit", "复用已缓存图片"
 
-            tmp_wf = self._prepare_temp_workflow(cid, model_family)
-            comfy = ComfyProcess(self.comfy_url, request_timeout=5)
-            spawned = False
+            daily_cap = resolve_quota_limit(settings, cid, "daily")
+            ok_q, q_token, q_msg = self.quota.reserve(cid, date_str, "daily", daily_cap, source_id=block_id)
+            if not ok_q or not q_token:
+                return self.get_existing_or_fallback(cid, date_str, block_id, mood_tag), "quota_exhausted", q_msg
+
+            committed = False
             try:
-                _ollama_keepalive(self.ollama_url, self.ollama_evict_models, "0s")
+                comp = self.composition.pick(cid, block, weather_summary, seed_hint=f"{date_str}:{block_id}") if use_diversity else {}
+                if backend_kind == "cloud":
+                    priv = self.secret_settings_lookup() if callable(self.secret_settings_lookup) else {}
+                    api_base = str(settings.get("cloud_image_api_base") or priv.get("cloud_image_api_base") or "").strip()
+                    api_key = str(settings.get("cloud_image_api_key") or priv.get("cloud_image_api_key") or "").strip()
+                    cloud_model = str(settings.get("cloud_image_model") or priv.get("cloud_image_model") or "gpt-image-1").strip()
+                    cloud_size = str(settings.get("cloud_image_size") or priv.get("cloud_image_size") or "1024x1024").strip()
+                    use_ref = bool(settings.get("cloud_image_use_ref", priv.get("cloud_image_use_ref", False)))
+                    scene = str(block.get("scene_hint_en") or block.get("activity") or "cozy daily city scene").strip()
+                    mood_en = _MOOD_TAGS.get(str(block.get("mood") or "平静"), "gentle natural expression")
+                    weather_hint = _weather_visual_hint(weather_summary, block)
+                    is_meetup = bool(block.get("meetup_id") and block.get("status") != "cancelled")
+                    cloud_prompt = build_cloud_natural_prompt(
+                        cid, outfit_prompt, scene, mood_en, comp.get("prompt", ""), weather_hint, is_meetup=is_meetup
+                    )
+                    backend = CloudOpenAIImageBackend(api_base, api_key, model=cloud_model, http_fn=self.cloud_http_fn)
+                    res = backend.generate(ImageGenRequest(
+                        character_id=cid, date_str=date_str, kind="daily", source_id=block_id,
+                        prompt=cloud_prompt, size=cloud_size,
+                        reference_path=self._resolve_avatar_ref(cid) if use_ref else None,
+                        use_reference=use_ref, composition=comp,
+                    ))
+                    if not res.ok:
+                        return None, "render_failed", res.error_message
+                    folder = self.cache_dir / date_str / cid
+                    folder.mkdir(parents=True, exist_ok=True)
+                    out_path = folder / f"{_safe_id(block_id)}_cloud_{uuid.uuid4().hex[:8]}{res.ext}"
+                    out_path.write_bytes(res.image_bytes)
+                    self._append_manifest_row(date_str, cid, {
+                        "block_id": block_id, "poi_id": str(block.get("poi_id") or "city"),
+                        "view_mode": "third_person", "mood": mood_tag, "start_at": start_naive,
+                        "image_path": str(out_path), "valid": True,
+                        "backend": "cloud", "model": res.model, "source_event_id": block_id,
+                        "composition": comp,
+                    })
+                    self.quota.commit(cid, date_str, "daily", q_token, asset_id=out_path.name)
+                    committed = True
+                    try:
+                        self.composition.record_committed(cid, comp)
+                    except Exception:
+                        pass
+                    return out_path, "rendered", f"云端生图完成（{res.model}）"
+
+                model_family = "sdxl" if str(settings.get("model_family", "anima")).lower() == "sdxl" else "anima"
+                positive = self._compose_prompt(
+                    cid, block, weather_summary, model_family,
+                    mood_context=mood_context, outfit_prompt=outfit_prompt, composition=comp,
+                )
+                tmp_wf = self._prepare_temp_workflow(cid, model_family)
+                comfy = ComfyProcess(self.comfy_url, request_timeout=5)
+                spawned = False
                 try:
-                    comfy.connect_existing(timeout_sec=5)
-                except Exception:
-                    if self.python_exe and self.main_py:
-                        host_port = self.comfy_url.split("://", 1)[-1].split("/")[0]
-                        host, _, port_str = host_port.partition(":")
-                        comfy.spawn_headless(
-                            python_exe=self.python_exe,
-                            main_py=self.main_py,
-                            extra_args=self.extra_args,
-                            host=host or "127.0.0.1",
-                            port=int(port_str or 8188),
-                            timeout_sec=120,
-                        )
-                        spawned = True
-                    else:
-                        raise
-                runner = WorkflowRunner(
-                    comfy,
-                    tmp_wf,
-                    positive_node_id="67",
-                    negative_node_id="71",
-                    seed_node_id="70",
-                    cache_dir=self.cache_dir,
-                    lock_path=self.cache_dir / "city_life_vram.lock",
-                    min_free_mb=self.min_free_mb,
-                    query_fn=self.query_fn,
-                    model_family=model_family,
-                )
-                records = runner.render(
-                    date_str=date_str,
-                    character_id=cid,
-                    block_id=block_id,
-                    poi_id=str(block.get("poi_id") or "city"),
-                    view_mode="third_person",
-                    mood=mood_tag,
-                    start_at=start_naive,
-                    positive=positive,
-                    negative=DEFAULT_NEGATIVE_PROMPT,
-                )
-                if records:
-                    return Path(records[0]["image_path"]), "rendered", "生图完成"
+                    _ollama_keepalive(self.ollama_url, self.ollama_evict_models, "0s")
+                    try:
+                        comfy.connect_existing(timeout_sec=5)
+                    except Exception:
+                        if self.python_exe and self.main_py:
+                            host_port = self.comfy_url.split("://", 1)[-1].split("/")[0]
+                            host, _, port_str = host_port.partition(":")
+                            comfy.spawn_headless(
+                                python_exe=self.python_exe,
+                                main_py=self.main_py,
+                                extra_args=self.extra_args,
+                                host=host or "127.0.0.1",
+                                port=int(port_str or 8188),
+                                timeout_sec=120,
+                            )
+                            spawned = True
+                        else:
+                            raise
+                    runner = WorkflowRunner(
+                        comfy,
+                        tmp_wf,
+                        positive_node_id="67",
+                        negative_node_id="71",
+                        seed_node_id="70",
+                        cache_dir=self.cache_dir,
+                        lock_path=self.cache_dir / "city_life_vram.lock",
+                        min_free_mb=self.min_free_mb,
+                        query_fn=self.query_fn,
+                        model_family=model_family,
+                    )
+                    records = runner.render(
+                        date_str=date_str,
+                        character_id=cid,
+                        block_id=block_id,
+                        poi_id=str(block.get("poi_id") or "city"),
+                        view_mode="third_person",
+                        mood=mood_tag,
+                        start_at=start_naive,
+                        positive=positive,
+                        negative=DEFAULT_NEGATIVE_PROMPT,
+                    )
+                    if records:
+                        primary = records[0]
+                        primary_path = str(primary.get("image_path") or "")
+                        # Keep 1 canonical image per block so 1 block = 1 quota unit
+                        for extra in records[1:]:
+                            ep = Path(str(extra.get("image_path") or ""))
+                            if ep.is_file() and str(ep) != primary_path:
+                                ep.unlink(missing_ok=True)
+                        mpath = self.cache_dir / date_str / cid / "manifest.json"
+                        if mpath.is_file():
+                            extra_paths = {str(e.get("image_path") or "") for e in records[1:]}
+                            mrows = [r for r in read_daily_manifest(self.cache_dir, date_str, cid) if str(r.get("image_path") or "") not in extra_paths]
+                            for r in mrows:
+                                if str(r.get("image_path") or "") == primary_path:
+                                    r["backend"] = "comfy"
+                                    r["source_event_id"] = block_id
+                                    r["composition"] = comp
+                            mpath.write_text(json.dumps(mrows, ensure_ascii=False, indent=2), encoding="utf-8")
+                        self.quota.commit(cid, date_str, "daily", q_token, asset_id=Path(primary_path).name)
+                        committed = True
+                        try:
+                            self.composition.record_committed(cid, comp)
+                        except Exception:
+                            pass
+                        return Path(primary_path), "rendered", "本机 ComfyUI 生图完成"
+                finally:
+                    tmp_wf.unlink(missing_ok=True)
+                    if spawned:
+                        comfy.stop()
+                    _ollama_keepalive(self.ollama_url, self.ollama_evict_models, "30m")
             finally:
-                tmp_wf.unlink(missing_ok=True)
-                if spawned:
-                    comfy.stop()
-                _ollama_keepalive(self.ollama_url, self.ollama_evict_models, "30m")
-        return self.get_existing_or_fallback(cid, date_str, block_id, mood_tag), "render_failed", "工作流未返回图片"
+                if not committed:
+                    self.quota.release(cid, date_str, "daily", q_token)
+        return None, "render_failed", "工作流未返回图片"

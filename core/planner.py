@@ -92,11 +92,15 @@ def resolve_workplace_poi(
 def schedule_work_shift(
     plan: DailyPlan, profile: CharacterProfile, job_id: str, tz_name: str,
     job: Job | None = None, city_map: CityMap | None = None,
+    holiday_day_off: bool = True,
 ) -> PlanBlock | None:
-    """工作日优先从九点开始，必要时提前以保证八小时整班。"""
+    """工作日优先从九点开始，必要时提前以保证八小时整班；法定节假日正常放假不排班。"""
+    from .city_calendar import is_statutory_holiday
     job = job or JOB_CATALOG.get(job_id)
     day = parse_iso_dt(f"{plan.date}T00:00:00", tz_name)
     if not job or not job.weekly or day.weekday() >= 5:
+        return None
+    if holiday_day_off and is_statutory_holiday(day.date()):
         return None
     latest_start = min(15, profile.sleep_hour - job.hours)
     if latest_start < profile.wake_hour:

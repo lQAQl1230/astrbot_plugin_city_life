@@ -1,0 +1,124 @@
+{
+  "62": {
+    "class_type": "CLIPLoader",
+    "inputs": {
+      "clip_name": "编码器_Anima_Qwen0.6B.safetensors",
+      "type": "stable_diffusion",
+      "device": "default"
+    }
+  },
+  "63": {
+    "class_type": "VAELoader",
+    "inputs": {
+      "vae_name": "VAE_通义图像_Anima.safetensors"
+    }
+  },
+  "66": {
+    "class_type": "UNETLoader",
+    "inputs": {
+      "unet_name": "SilvermoonMix-Anima1-Evolved-V23.safetensors",
+      "weight_dtype": "default"
+    }
+  },
+  "90": {
+    "class_type": "LoraLoader",
+    "inputs": {
+      "lora_name": "角色。Gemini，Anima-v1.0.safetensors",
+      "strength_model": 0.75,
+      "strength_clip": 0.65,
+      "model": ["66", 0],
+      "clip": ["62", 0]
+    }
+  },
+  "95": {
+    "class_type": "LoraLoader",
+    "inputs": {
+      "lora_name": "style_明亮赛璐璐_Anima.safetensors",
+      "strength_model": 0.5,
+      "strength_clip": 0.4,
+      "model": ["90", 0],
+      "clip": ["90", 1]
+    }
+  },
+  "96": {
+    "class_type": "LoraLoader",
+    "inputs": {
+      "lora_name": "线条处理器，anima.safetensors",
+      "strength_model": 0.2,
+      "strength_clip": 0.15,
+      "model": ["95", 0],
+      "clip": ["95", 1]
+    }
+  },
+  "98": {
+    "class_type": "LoadImage",
+    "inputs": {
+      "image": "comic_anchor_ref.png"
+    }
+  },
+  "99": {
+    "class_type": "AnimaRefAdapter",
+    "inputs": {
+      "model": ["96", 0],
+      "vae": ["63", 0],
+      "image": ["98", 0],
+      "lora_name": "anima_ref_adapter_v2_r64.safetensors",
+      "ref_guidance": 3.5,
+      "correction": "apg",
+      "strength": 1.0,
+      "ref_end": 0.6,
+      "ref_megapixels": 0.75
+    }
+  },
+  "67": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "1girl, solo, anime cel shading, crisp lineart, best quality, masterpiece",
+      "clip": ["96", 1]
+    }
+  },
+  "71": {
+    "class_type": "CLIPTextEncode",
+    "inputs": {
+      "text": "worst quality, low quality, score_1, score_2, score_3, blurry, jpeg artifacts, extra limbs, bad anatomy, 2girls, multiple girls, 4koma, comic, manga panels, split screen, multiple views, border, speech bubble, text, watermark",
+      "clip": ["96", 1]
+    }
+  },
+  "68": {
+    "class_type": "EmptySD3LatentImage",
+    "inputs": {
+      "width": 1152,
+      "height": 864,
+      "batch_size": 1
+    }
+  },
+  "70": {
+    "class_type": "KSampler",
+    "inputs": {
+      "seed": 0,
+      "steps": 26,
+      "cfg": 4.5,
+      "sampler_name": "er_sde",
+      "scheduler": "simple",
+      "denoise": 1.0,
+      "model": ["99", 0],
+      "positive": ["67", 0],
+      "negative": ["71", 0],
+      "latent_image": ["68", 0]
+    }
+  },
+  "65": {
+    "class_type": "VAEDecode",
+    "inputs": {
+      "samples": ["70", 0],
+      "vae": ["63", 0]
+    }
+  },
+  "72": {
+    "class_type": "SaveImage",
+    "inputs": {
+      "filename_prefix": "city_life_comic_ref",
+      "images": ["65", 0]
+    }
+  }
+}

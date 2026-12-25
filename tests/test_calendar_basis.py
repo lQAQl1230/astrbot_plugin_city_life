@@ -101,3 +101,40 @@ class CalendarTests(unittest.TestCase):
             for prompt in prompts:
                 self.assertIn("小禾",prompt)
                 self.assertNotIn("闰日限定",prompt)
+
+
+class StatutoryHolidayDayOffTests(unittest.TestCase):
+    def test_statutory_holiday_ranges_and_work_shift_day_off(self):
+        from core.city_calendar import is_statutory_holiday, statutory_holiday_for
+        from core.models import CharacterProfile, DailyPlan
+        from core.planner import schedule_work_shift
+
+        # 2026: 元旦(01-01~03), 春节(02-16除夕~02-23初七), 清明(04-04~06), 劳动节(05-01~05), 端午(06-19~21), 中秋(09-25~27), 国庆(10-01~07)
+        for day, expected in [
+            ("2026-01-01", "元旦假期"),
+            ("2026-02-16", "春节假期"),
+            ("2026-02-23", "春节假期"),
+            ("2026-04-06", "清明假期"),
+            ("2026-05-01", "劳动节假期"),
+            ("2026-05-05", "劳动节假期"),
+            ("2026-06-19", "端午假期"),
+            ("2026-09-25", "中秋假期"),
+            ("2026-10-01", "国庆假期"),
+            ("2026-10-07", "国庆假期"),
+        ]:
+            info = statutory_holiday_for(day)
+            self.assertIsNotNone(info, day)
+            self.assertIn(expected, info["name"])
+            self.assertTrue(is_statutory_holiday(day))
+
+        # 普通工作日与非放假节日（如圣诞节 2026-12-25 周五）照常上班
+        self.assertFalse(is_statutory_holiday("2026-12-25"))
+        self.assertFalse(is_statutory_holiday("2026-02-24"))
+
+        prof = CharacterProfile(character_id="hajimi", display_name="哈基米", persona_summary="软萌小猫", wake_hour=7, sleep_hour=23)
+        # 国庆首日 2026-10-01 (周四) 默认放假不排班
+        self.assertIsNone(schedule_work_shift(DailyPlan(character_id="hajimi", date="2026-10-01", weather_summary="晴", blocks=[]), prof, "bookseller", "Asia/Shanghai"))
+        # 关闭 holiday_day_off 后照常排班
+        self.assertIsNotNone(schedule_work_shift(DailyPlan(character_id="hajimi", date="2026-10-01", weather_summary="晴", blocks=[]), prof, "bookseller", "Asia/Shanghai", holiday_day_off=False))
+        # 非放假节日 2026-12-25 (周五) 照常排班
+        self.assertIsNotNone(schedule_work_shift(DailyPlan(character_id="hajimi", date="2026-12-25", weather_summary="晴", blocks=[]), prof, "bookseller", "Asia/Shanghai"))
