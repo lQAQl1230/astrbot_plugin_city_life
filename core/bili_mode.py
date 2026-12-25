@@ -12,9 +12,9 @@ NAV="/x/web-interface/nav"
 
 
 def folder(engine,cid):
-    root=Path(os.environ.get("LOCALAPPDATA") or Path.home()/".local"/"share")
-    key=os.path.normcase(str(Path(engine.data_dir).resolve()))+"\0"+cid
-    return root/"CityLife"/"BiliProfiles"/hashlib.sha256(key.encode()).hexdigest()
+    base=Path(engine.data_dir).resolve()
+    key=os.path.normcase(str(base))+"\0"+cid
+    return base/"browser_profiles"/"bili"/hashlib.sha256(key.encode()).hexdigest()
 
 
 def login_status(response):

@@ -989,7 +989,8 @@ class CityLifePlugin(Star):
                     text="已开启一小时内单次分享，仅向本私聊发送新收录的高分或收藏独看视频链接。"
             else:
                 last=rec.get("key") if rec.get("last") and not rec.get("error") and 0<=now-rec.get("at",0)<86400 else ""
-                text=await asyncio.to_thread(channels.private_read,cid,mode,last)
+                cred_dir=(self.engine.data_dir / "credentials") if self.engine is not None else (Path(StarTools.get_data_dir("astrbot_plugin_city_life")) / "credentials")
+                text=await asyncio.to_thread(channels.private_read,cid,mode,last,cred_dir)
         except Exception:
             text="当前来源不可用，请稍后重试。"
         yield event.plain_result(text)

@@ -24,9 +24,9 @@ MEDIA = douyin_video.ALLOWED_MEDIA_SUFFIXES + (
 
 
 def profile_dir(engine, cid):
-    root = Path(os.environ.get("LOCALAPPDATA") or Path.home() / ".local" / "share")
-    key = str(Path(engine.data_dir).resolve()) + "\0" + cid
-    return root / "CityLife" / "DouyinProfiles" / hashlib.sha256(key.encode()).hexdigest()
+    base = Path(engine.data_dir).resolve()
+    key = os.path.normcase(str(base)) + "\0" + cid
+    return base / "browser_profiles" / "douyin" / hashlib.sha256(key.encode()).hexdigest()
 
 
 def permitted_browse_url(url, kind):

@@ -11,9 +11,9 @@ FILES = {'dafeiyu':'bili_cookie.json','hajimi':'bili_cookie_hajimi.json',
          'gpt':'bili_cookie_gpt.json','mang':'bili_cookie_mang.json'}
 
 def session(cid,root=None):
-    if cid not in FILES:
+    if cid not in FILES or root is None:
         return ''
-    root=root or Path.home()/'Documents'/'deepseek-harness'/'default-workspace'/'pet_bridge'
+    root=Path(root)
     try:
         data=json.loads((root/FILES[cid]).read_text(encoding='utf-8-sig'))
         v=data.get('SESSDATA') or ''
@@ -82,13 +82,13 @@ def comment_summary(data):
                 break
     return out
 
-def private_read(cid,mode,last):
+def private_read(cid,mode,last,credential_dir=None):
     if mode in ('登录','关注'):
-        auth=session(cid)
+        auth=session(cid,credential_dir)
         if not auth:
-            return '此伙伴暂无独立登录，未借用其他账号。请先在原刷站工具中登录。'
+            return '此伙伴暂无独立登录，未借用其他账号。请在插件数据目录 credentials/ 下配置凭证文件或使用独立 Edge 登录。'
         if not fetch(NAV,auth).get('isLogin'):
-            return '登录已失效，请在原刷站工具重新登录。'
+            return '登录已失效，请在插件数据目录更新凭证或重新登录。'
         if mode=='登录':
             return '此伙伴的刷站账号已登录。'
         items=[]

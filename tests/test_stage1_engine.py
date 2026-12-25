@@ -584,14 +584,22 @@ class Stage1EngineTests(unittest.TestCase):
     def test_16_scheduler_weather_notice_bypasses_tea_house(self) -> None:
         # 只载入适配器的这两个方法，避免标准库测试强制安装整个 AstrBot。
         import ast
-        import logging
         from types import SimpleNamespace
         from core import social
+        try:
+            from astrbot.api import logger as test_logger
+        except Exception:
+            test_logger = SimpleNamespace(
+                info=lambda *a, **k: None,
+                warning=lambda *a, **k: None,
+                error=lambda *a, **k: None,
+                debug=lambda *a, **k: None,
+            )
 
         source = ast.parse((PLUGIN_ROOT / "main.py").read_text(encoding="utf-8"))
         cls = next(n for n in source.body if isinstance(n, ast.ClassDef) and n.name == "CityLifePlugin")
         methods = [n for n in cls.body if isinstance(n, ast.AsyncFunctionDef) and n.name in {"_scheduler_loop", "_send_weather_adaptation_notice"}]
-        namespace = {"asyncio": asyncio, "now_in_tz": lambda tz: now, "timedelta": timedelta, "logger": logging.getLogger("scheduler_test"), "social": social,
+        namespace = {"asyncio": asyncio, "now_in_tz": lambda tz: now, "timedelta": timedelta, "logger": test_logger, "social": social,
                      "local_peers": SimpleNamespace(pulse=lambda *_: None, board_path=lambda raw: raw.strip())}
         class Chain:
             def message(self, text):
