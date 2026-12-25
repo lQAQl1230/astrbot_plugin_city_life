@@ -1,3 +1,10 @@
+## 5.1.2 正式版
+
+- **AstrBot 插件市场全量沙箱与日志合规**：
+  - `tests/test_stage1_engine.py` 移除标准库 `logging.getLogger`，统一改用 `from astrbot.api import logger`（含离线单测兜底），全仓库零标准库 `logging` 引用；
+  - `core/bili_mode.py` 与 `core/douyin_browse.py` 独立 Edge 浏览器登录资料目录统一迁入插件数据目录内（`<data_dir>/browser_profiles/bili` 与 `<data_dir>/browser_profiles/douyin`），不再写入 `LOCALAPPDATA` 或用户主目录；
+  - `core/film_channels.py` 移除用户主目录第三方 Cookie 路径读取，改为仅从插件数据目录 `<data_dir>/credentials/` 显式读取。
+
 ## 5.1.1 正式版
 
 - **AstrBot 插件市场规范合规升级**：
