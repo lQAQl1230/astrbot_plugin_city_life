@@ -28,8 +28,8 @@ from .core import local_peers, social
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "AI伙伴真实城市动态生活插件（跨日心愿、每周收支、虚拟手机与电脑、同城生活和情绪记忆联动）",
-    "5.0.0",
+    "AI伙伴真实城市动态生活插件（节假日放假、双后端生图与四格漫画、星邮树洞、虚拟手机与电脑 2.0、同城合租和情绪记忆联动）",
+    "5.1.1",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""

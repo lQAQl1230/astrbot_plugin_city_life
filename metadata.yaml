@@ -1,8 +1,8 @@
 name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
-desc: AI 伙伴真实城市动态生活 5.1.0 正式版：涵盖法定节假日自动放假、双后端生图（本地 ComfyUI + 云端 OpenAI 兼容/GPT 生图）、分角色每日/每周原子配额与四维防同质化构图、四格回忆漫画册（含 Anima Ref-Adapter 专用连贯漫画工作流、LLM 四格剧本与 0% 遮挡框外跨边漫画气泡）、以及私密「星邮树洞」倾听信箱（仅主人发帖、伙伴空闲时悄悄留一句暖心小纸条、晚安留灯与未来时光信件）；全面保留 5.0 电脑 2.0、合租小窝、睡眠状态与情绪记忆 1.6.0 联动。
+desc: AI 伙伴真实城市动态生活 5.1.1 正式版：涵盖法定节假日自动放假、双后端生图（本地 ComfyUI + 云端 OpenAI 兼容/GPT 生图）、分角色每日/每周原子配额与四维防同质化构图、四格回忆漫画册（含 Anima Ref-Adapter 专用连贯漫画工作流、LLM 四格剧本与 0% 遮挡框外跨边漫画气泡）、以及私密「星邮树洞」倾听信箱（仅主人发帖、伙伴空闲时悄悄留一句暖心小纸条、晚安留灯与未来时光信件）；全面保留 5.0 电脑 2.0、合租小窝、睡眠状态与情绪记忆 1.6.0 联动。
 author: QAQ
-version: 5.1.0
+version: 5.1.1
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel

@@ -1,3 +1,10 @@
+## 5.1.1 正式版
+
+- **AstrBot 插件市场规范合规升级**：
+  - `core/phone_autonomy.py` 全面改用 `from astrbot.api import logger`（含离线兜底），移除标准库 `logging`；
+  - `core/engine.py` 默认备份目录迁入插件数据目录内（`self.data_dir / "backups"`），确保全部持久化文件严格收敛在 `StarTools.get_data_dir("astrbot_plugin_city_life")` 之内；
+  - 统一同步 `metadata.yaml`、`main.py` `@register` 与 `README.md` 版本号为 `5.1.1`。
+
 ## 5.1.0 正式版
 
 - **中国法定节假日自动放假**：元旦、春节、清明、劳动节、端午、中秋、国庆按法定周期自动识别放假，节假日期间不再硬排常规上班班次，改为休假/过节休闲安排。
