@@ -26,6 +26,7 @@ try:
         invalidate_conflicting_images,
         select_fallback_image,
     )
+    from ..comfy_renderer.vram_guard import check_vram_available
 except ImportError:
     from comfy_renderer import (
         ALLOWED_FALLBACK_MOODS,
@@ -36,6 +37,7 @@ except ImportError:
         invalidate_conflicting_images,
         select_fallback_image,
     )
+    from comfy_renderer.vram_guard import check_vram_available
 
 CHARACTER_VISUAL_PRESETS: dict[str, dict[str, Any]] = {
     "hajimi": {
@@ -503,7 +505,10 @@ class ComfyLifeBridge:
         try:
             path, status, reason = self._render_block(*args, **kwargs)
         except Exception as exc:
-            path, status, reason = None, "render_failed", f"生图失败 ({type(exc).__name__})"
+            # Surface the known workflow failure without leaking remote response text.
+            safe = "ComfyUI 工作流执行失败"
+            reason = safe if type(exc) is RuntimeError and str(exc) == safe else f"生图失败 ({type(exc).__name__})"
+            path, status = None, "render_failed"
             self.last_render = dict(render_status=status, reason=reason)
             if raise_errors:
                 raise
@@ -620,6 +625,14 @@ class ComfyLifeBridge:
                 spawned = False
                 try:
                     _ollama_keepalive(self.ollama_url, self.ollama_evict_models, "0s")
+                    vram_ok, vram_msg = check_vram_available(
+                        min_free_mb=self.min_free_mb,
+                        max_utilization=75,
+                        query_fn=self.query_fn,
+                        lock_path=self.cache_dir / "city_life_vram.lock",
+                    )
+                    if not vram_ok:
+                        return None, "vram_busy", f"显存正被占用，已放弃本次本地生图：{vram_msg}"
                     try:
                         comfy.connect_existing(timeout_sec=5)
                     except Exception:
@@ -646,6 +659,7 @@ class ComfyLifeBridge:
                         cache_dir=self.cache_dir,
                         lock_path=self.cache_dir / "city_life_vram.lock",
                         min_free_mb=self.min_free_mb,
+                        vram_timeout_sec=0,
                         query_fn=self.query_fn,
                         model_family=model_family,
                     )

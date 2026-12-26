@@ -161,7 +161,7 @@ class HomeService:
                 wishes.sync_wallet_progress(cid, max(0, wallet["balance"]))
             except Exception:
                 logger.exception("读取行程或同步心愿失败 (%s)", cid)
-        owner = OwnerObserverService(self.storage).get_owner_state()
+        owner = OwnerObserverService(self.storage).get_owner_state(now=now)
         awake_home = [cid for home, cid, _b, _w, slp in updates if home and not slp.get("is_sleeping")]
         scene = _owner_scene(owner, now, awake_home)
         # Process departures before arrivals so a simultaneous swap leaves the light on.

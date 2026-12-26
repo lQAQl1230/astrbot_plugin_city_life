@@ -5,12 +5,14 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f6ef">
   <title>城市生活控制台</title>
-  <link rel="stylesheet" href="style.css?v=4.6.0-b2">
+  <link rel="stylesheet" href="style.css?v=5.0.4-trpg">
   <script src="api.js?v=20261219i" defer></script>
   <script src="realworld_map.js?v=20261219i" defer></script>
   <script src="wallet.js?v=4.6.0-b2" defer></script>
   <script src="map_layers.js?v=4.6.0-b2" defer></script>
-  <script src="app.js?v=5.0.3" defer></script>
+  <script src="tavern_ui.js?v=2" defer></script>
+  <script src="trpg_ui.js?v=3" defer></script>
+  <script src="app.js?v=5.0.4-trpg" defer></script>
   <script src="comic_ui.js?v=5.0.3" defer></script>
   <script src="starpost_ui.js?v=5.0.3" defer></script>
 </head>
@@ -509,6 +511,8 @@
               <button type="button" data-window="games">游戏</button>
               <button type="button" data-window="stocks">证券</button>
               <button type="button" data-window="files">素材</button>
+              <button type="button" class="tavern-shortcut" data-window="tavern">迷你酒馆</button>
+              <button type="button" class="trpg-shortcut" data-window="trpg">跑团桌</button>
             </nav>
             <div id="desk-tracks" hidden>
               <div><b>云朵花房</b><span id="desk-garden"></span></div>
@@ -539,6 +543,105 @@
             <div class="pc-line"><strong id="pc-status" role="status"></strong><span id="pc-count"></span></div>
             <div id="game-area"><div id="pc-library"></div><aside id="game-detail" hidden></aside><section id="pc-steam-box" aria-label="星汽单机商城与个人游戏库"></section><section id="pc-lobby-box" aria-label="星云网游联机大厅与家庭共享"></section></div>
             <section id="pc-stocks-box" aria-label="星市虚拟证券模拟盘"></section>
+            <section id="tavern-app" class="tavern-app" aria-label="迷你酒馆">
+              <div class="tavern-row">
+                <strong class="tavern-brand">迷你酒馆 <small>MINI TAVERN</small></strong>
+                <button type="button" id="tavern-watch">旁观回放</button>
+                <button type="button" id="tavern-play">亲自上机</button>
+                <button type="button" id="tavern-refresh">刷新</button>
+              </div>
+              <p id="tavern-status" role="status"></p>
+              <div id="tavern-body" hidden>
+                <form id="tavern-settings" class="tavern-row">
+                  <label><input type="checkbox" name="tavern_auto">桌宠自主玩</label>
+                  <label><input type="checkbox" name="emotion_link">联动情绪与记忆</label>
+                  <label>每日每宠 <input type="number" name="daily_limit" required min="0" max="10"> 次</label>
+                  <label>每局 <input type="number" name="max_rounds" required min="2" max="12"> 轮</label>
+                  <button>保存</button><span class="tavern-tag" id="tavern-used"></span>
+                </form>
+                <div class="tavern-invites" id="tavern-invites"></div>
+                <div class="tavern-grid">
+                  <div class="tavern-box">
+                    <h3>角色卡书架</h3>
+                    <details id="tavern-new"><summary>＋ 新建角色卡</summary>
+                      <form id="tavern-create">
+                        <label>名称<input name="name" required maxlength="64"></label>
+                        <label>一句话钩子<input name="tagline" maxlength="100"></label>
+                        <label>性格<textarea name="persona" maxlength="350"></textarea></label>
+                        <label>场景<textarea name="scenario" maxlength="250"></textarea></label>
+                        <label>开场白<textarea name="first_mes" maxlength="240"></textarea></label>
+                        <label>禁区<textarea name="taboos" placeholder="每行一条，最多三条"></textarea></label>
+                        <button>放入书架</button>
+                      </form>
+                    </details>
+                    <button type="button" id="tavern-import">导入 JSON / PNG</button>
+                    <input type="file" id="tavern-file" hidden accept=".json,.png">
+                    <div id="tavern-shelf" class="tavern-shelf"></div>
+                  </div>
+                  <div>
+                    <div id="tavern-setup" class="tavern-box">
+                      <h3 id="tavern-selection"></h3>
+                      <div id="tavern-players" class="tavern-row"></div>
+                      <label>代入方式 <select id="tavern-mode"><option value="self">本色进店</option><option value="mask">套小马甲演戏</option></select></label>
+                      <div id="tavern-masks"></div>
+                      <div class="tavern-row"><button type="button" class="tavern-primary" id="tavern-start">直接开局</button>
+                        <button type="button" id="tavern-invite">发送组局邀请</button></div>
+                    </div>
+                    <div class="tavern-box">
+                      <div class="tavern-row"><h3>今晚的吧台</h3><select id="tavern-filter" aria-label="按参与者筛选剧场与小票"></select></div>
+                      <div id="tavern-stage"></div>
+                    </div>
+                    <h3>散场小票</h3><div id="tavern-history"></div>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <section id="trpg-app" class="trpg-app" aria-label="跑团桌">
+              <div class="trpg-row">
+                <strong class="trpg-brand">跑团桌 <small>TRPG</small></strong>
+                <button type="button" id="trpg-watch">旁观与战报</button>
+                <button type="button" id="trpg-play">亲自上桌</button>
+                <button type="button" id="trpg-refresh">刷新</button>
+              </div>
+              <p id="trpg-status" role="status"></p>
+              <div id="trpg-body" hidden>
+                <form id="trpg-settings" class="trpg-row">
+                  <label><input type="checkbox" name="trpg_auto">桌宠自主跑团</label>
+                  <label><input type="checkbox" name="emotion_link">联动情绪与记忆</label>
+                  <label>每日每宠次数<input type="number" name="daily_limit" min="0" max="10" required></label>
+                  <label>短团默认轮数<input type="number" name="default_oneshot_rounds" min="4" max="16" required></label>
+                  <button>保存</button><span class="trpg-tag" id="trpg-used"></span>
+                </form>
+                <div id="trpg-invites"></div>
+                <div class="trpg-grid">
+                  <div class="trpg-box">
+                    <h3>共用模组架</h3>
+                    <details id="trpg-new"><summary>＋ 新建模组</summary>
+                      <form id="trpg-create">
+                        <input name="name" placeholder="模组名" maxlength="64" required>
+                        <select name="ruleset" aria-label="规则"><option value="coc">COC 调查</option><option value="dnd">DND 奇幻</option></select>
+                        <select name="recommended_mode" aria-label="推荐局制"><option value="oneshot">短团</option><option value="campaign">长线</option></select>
+                        <input name="tags" placeholder="标签（逗号分隔）">
+                        <textarea name="hook" placeholder="故事简介" maxlength="300"></textarea>
+                        <textarea name="opening" placeholder="开场白" maxlength="400"></textarea>
+                        <label>分幕 · 3–5 行<textarea required rows="5" name="acts" placeholder="每行填写 幕名｜场景｜推荐技能（可省略）"></textarea></label>
+                        <small id="trpg-skills"></small>
+                        <label>线索 · 1–16 行<textarea required name="clues" placeholder="每行填写 标题｜详情，误导线索以 * 开头"></textarea></label>
+                        <button>保存模组</button>
+                      </form>
+                    </details>
+                    <button type="button" id="trpg-import">导入 JSON</button>
+                    <input type="file" id="trpg-file" accept=".json" hidden>
+                    <div id="trpg-shelf"></div>
+                  </div>
+                  <div>
+                    <div id="trpg-setup" class="trpg-box"></div>
+                    <div id="trpg-stage" class="trpg-box"></div>
+                    <h3>结团战报</h3><div id="trpg-history"></div>
+                  </div>
+                </div>
+              </div>
+            </section>
             <div class="pc-line"><span id="pc-note"></span><button id="pc-cancel" type="button">取消预约</button>
               <button id="pc-stop" type="button">暂停并保留存档</button></div>
           </div>

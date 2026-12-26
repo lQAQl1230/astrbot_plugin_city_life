@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import asyncio
 import json
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
 
 from .engine import CityLifeEngine
+from .owner_observer import observation_fields
 
 
 class EngineGateway:
@@ -18,6 +20,7 @@ class EngineGateway:
     def __init__(self, engine: CityLifeEngine | None = None, remote_url: str = "") -> None:
         self.engine = engine
         self.remote_url = remote_url.rstrip("/")
+        self._reports: set[asyncio.Task] = set()
 
     @property
     def is_remote(self) -> bool:
@@ -29,7 +32,7 @@ class EngineGateway:
         with urllib.request.urlopen(req, timeout=10) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
 
-    def _http_post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def _http_post(self, path: str, payload: dict[str, Any], *, timeout=20) -> dict[str, Any]:
         raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
         req = urllib.request.Request(
             f"{self.remote_url}{path}",
@@ -37,8 +40,55 @@ class EngineGateway:
             method="POST",
             headers={"Content-Type": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=20) as resp:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
+
+    def trpg_action(self, payload: dict[str, Any]) -> dict[str, Any]:
+        if self.engine is not None:
+            from .server import trpg_action
+            return dict(ok=True, **trpg_action(self.engine, payload))
+        return self._http_post("/trpg", payload, timeout=30)
+
+    def tavern_action(self, payload: dict[str, Any]) -> dict[str, Any]:
+        # The AstrBot author tool supplies its configured pet ID as author_id.
+        if (payload.get("action") in ("create_pet_card", "update_pet_card")
+                and "character_id" not in payload and "author_id" in payload):
+            payload = dict(payload, character_id=payload["author_id"])
+        if self.engine is not None:
+            from .server import tavern_action
+            return dict(ok=True, **tavern_action(self.engine, payload))
+        return self._http_post("/tavern", payload, timeout=6)
+
+    def observe_owner_state(self, *, is_home=None, location=None, activity=None, mood=None) -> dict:
+        fields = dict(is_home=is_home, location=location, activity=activity, mood=mood)
+        payload = observation_fields({k: v for k, v in fields.items() if v is not None})
+        try:
+            return self._http_post("/owner_state/observe", payload, timeout=3)
+        except urllib.error.HTTPError as exc:
+            if exc.code != 403:
+                raise
+            with exc:
+                result = json.load(exc)
+            if result == {"ok": False, "updated": False, "error": "owner_observation_disabled"}:
+                return result
+            raise
+
+    def report_owner_message(self, text: dict | str) -> None:
+        if not self.is_remote:
+            return
+        fields = observation_fields({"text": text} if isinstance(text, str) else text)
+        if not fields:
+            return
+
+        async def send():
+            try:
+                await asyncio.to_thread(self.observe_owner_state, **fields)
+            except Exception:
+                pass  # Best effort only. Never log private messages.
+
+        task = asyncio.create_task(send())
+        self._reports.add(task)
+        task.add_done_callback(self._reports.discard)
 
     async def _life_action(
         self, path: str, character_id: str, action: str, payload: dict[str, Any],

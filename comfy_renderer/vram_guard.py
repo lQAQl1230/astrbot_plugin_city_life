@@ -109,3 +109,35 @@ def wait_for_enough_vram(min_free_mb=5500, timeout_sec=120, poll_interval=5,
         if remaining <= 0:
             raise TimeoutError(f"等待显存超时，需要 {min_free_mb} MB，当前 {card.free_mb} MB")
         time.sleep(min(poll_interval, remaining))
+
+
+def check_vram_available(
+    min_free_mb: int = 5500,
+    max_utilization: int = 75,
+    query_fn: Callable | None = None,
+    gpu_index: int = 0,
+    lock_path: Path | str | None = None,
+) -> tuple[bool, str]:
+    """Fail-fast check: return (False, reason) immediately if VRAM lock is held, free VRAM is low, or GPU is busy."""
+    if lock_path is not None:
+        probe = GlobalVramLock(path=lock_path, timeout_sec=0)
+        try:
+            probe.acquire()
+        except TimeoutError:
+            return False, "全局显存锁正被其他生图或唱歌任务占用"
+        else:
+            probe.release()
+    try:
+        cards = query_nvidia_vram(query_fn)
+    except RuntimeError:
+        if query_fn is not None:
+            return False, "显存查询失败，为保护显卡已放弃"
+        return True, "未检测到 nvidia-smi，跳过显存拦截"
+    if gpu_index >= len(cards):
+        return False, "指定 GPU 卡号不存在"
+    card = cards[gpu_index]
+    if card.free_mb < min_free_mb:
+        return False, f"可用显存不足（剩余 {card.free_mb} MB < 需要 {min_free_mb} MB）"
+    if max_utilization > 0 and card.utilization >= max_utilization:
+        return False, f"显卡负载过高（当前 {card.utilization}% >= {max_utilization}%）"
+    return True, f"显存充足（剩余 {card.free_mb} MB，负载 {card.utilization}%）"

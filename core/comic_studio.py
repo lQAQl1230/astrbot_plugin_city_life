@@ -636,6 +636,18 @@ def _open_local_comfy(engine) -> tuple[Any, bool]:
     except Exception:
         if engine.comfy.python_exe and engine.comfy.main_py:
             _ollama_keepalive(engine.comfy.ollama_url, engine.comfy.ollama_evict_models, "0s")
+            try:
+                from ..comfy_renderer.vram_guard import check_vram_available
+            except ImportError:
+                from comfy_renderer.vram_guard import check_vram_available
+            vram_ok, vram_msg = check_vram_available(
+                min_free_mb=engine.comfy.min_free_mb,
+                max_utilization=75,
+                query_fn=engine.comfy.query_fn,
+                lock_path=engine.comfy.cache_dir / "city_life_vram.lock",
+            )
+            if not vram_ok:
+                raise RuntimeError(f"显存正被占用，已放弃本次本地漫画绘制：{vram_msg}")
             host_port = engine.comfy.comfy_url.split("://", 1)[-1].split("/")[0]
             host, _, port_str = host_port.partition(":")
             comfy.spawn_headless(
@@ -831,6 +843,7 @@ def _render_single_panel(engine, comic: dict[str, Any], panel: dict[str, Any], s
             cache_dir=folder / "_comfy_tmp",
             lock_path=engine.comfy.cache_dir / "city_life_vram.lock",
             min_free_mb=engine.comfy.min_free_mb,
+            vram_timeout_sec=0,
             query_fn=engine.comfy.query_fn,
             model_family=model_family,
         )

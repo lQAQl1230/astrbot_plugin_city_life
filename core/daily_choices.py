@@ -187,7 +187,7 @@ def _food(state, ctx, slot, budget):
         ]
         if same:
             alt = _rng(ctx, f"{slot}:food_alt").choice(same)
-            if mind_link.choose(ctx, slot, "food", [food[0], alt[0]]) == alt[0]:
+            if mind_link.choose(ctx, slot, "food", [food[0], alt[0]], pool_size=len(candidates)) == alt[0]:
                 food = alt
     name, price, fullness, _ = food
     location = {
@@ -325,7 +325,7 @@ def _use(state, ctx, daily, catalog=None):
     others = [item for item in eligible if item["name"] != asset["name"]]
     if others:
         alt = rng.choice(others)
-        if mind_link.choose(ctx, "use", "use", [asset["name"], alt["name"]]) == alt["name"]:
+        if mind_link.choose(ctx, "use", "use", [asset["name"], alt["name"]], pool_size=max(len(eligible), len(state["assets"]))) == alt["name"]:
             asset = alt
     asset["last_use"] = ctx["day"]
     ev = _event(ctx["day"], "use", catalog[asset["name"]]["use_text"], "use", joy=1)

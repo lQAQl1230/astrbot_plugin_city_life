@@ -163,6 +163,8 @@ class CityLifeEngine:
             acestep_model=acestep_model or "acestep-v15-turbo",
             applio_python=applio_python or "", applio_dir=applio_dir or "",
             voice_models=voice_models if isinstance(voice_models, dict) else {},
+            min_free_vram_mb=max(5500, int(getattr(self.comfy, "min_free_mb", 5500))),
+            vram_lock_path=str(self.comfy.cache_dir / "city_life_vram.lock"),
         )
 
     def _fetch_emotion_mood_hint(self, character_id: str) -> dict[str, Any]:
@@ -2066,6 +2068,9 @@ class CityLifeEngine:
         return prof
 
     # --- Planning & joint meetup ---
+    from .plan_budget import exclusive_plans
+
+    @exclusive_plans
     async def plan_for_date(
         self,
         character_ids: list[str],
@@ -2081,6 +2086,9 @@ class CityLifeEngine:
         if review_only and (len(character_ids) != 1 or not allow_auto_review or llm_fn is None):
             raise ValueError("重审需要指定一位伙伴和模型")
         rewritten = False
+        from .plan_budget import PlanBudget
+        from .planner import DraftUnavailable
+        budget = PlanBudget()
         report = progress or (lambda cid, stage: None)
         issues = {}
 
@@ -2104,7 +2112,7 @@ class CityLifeEngine:
                         continue
                     report(cid, "生活巡检")
                     autonomy_results[cid] = await self.run_autonomous_life_tick(
-                        cid, llm_fn=llm_fn, now=curr_now,
+                        cid, llm_fn=budget.bind(cid, "巡检", llm_fn), now=curr_now,
                     )
                 except Exception as exc:
                     logger.warning("CityLife 每日自主巡检失败 (%s): %s", cid, exc)
@@ -2173,13 +2181,19 @@ class CityLifeEngine:
                         target_date=d_str,
                         memories=memories,
                         visit_history=visit_history,
-                        llm_fn=llm_fn,
+                        llm_fn=budget.bind(cid, "生成", llm_fn),
+                        keep_existing_on_failure=had_existing and llm_fn is not None,
                         seed_offset=seed_offset,
                         tz_name=self.tz_name,
                         mood_context=mood_ctx,
                         career_summary=career_summary, festival_hint=festival_hint,
                     )
-                if allow_auto_review and llm_fn is not None:
+                used_local = "模型未返回有效剧本，已采用本地安排" in warns
+                if used_local:
+                    issues[cid] = {"stage": "生成", "reason": "已采用本地安排"}
+                    plan.locked = False
+                    plan.review_feedback = "待审 · 已采用本地安排"
+                if allow_auto_review and llm_fn is not None and not used_local:
                     stage = "审阅"
                     report(cid, stage)
                     try:
@@ -2191,7 +2205,7 @@ class CityLifeEngine:
                             weather=weather,
                             memories=memories,
                             visit_history=visit_history,
-                            llm_fn=llm_fn,
+                            llm_fn=budget.bind(cid, "审阅", llm_fn),
                             max_reject_rounds=self.max_reject_rounds,
                             tz_name=self.tz_name,
                             mood_context=mood_ctx,
@@ -2210,9 +2224,11 @@ class CityLifeEngine:
                 plans[cid] = plan
                 all_warnings[cid] = warns
             except Exception as exc:
-                if progress is None:
+                if progress is None and not isinstance(exc, DraftUnavailable):
                     raise
                 failed(cid, stage, exc)
+                if isinstance(exc, DraftUnavailable):
+                    issues[cid]["reason"] = "模型未返回有效剧本，已保留原安排"
 
 
         with self._mutation_thread_lock:
@@ -2306,6 +2322,7 @@ class CityLifeEngine:
 
         return {
             "issues": issues,
+            "model_timings": budget.stats,
             "date": d_str,
             "weather": weather.to_dict(),
             "plans": {cid: p.to_dict() for cid, p in plans.items()},

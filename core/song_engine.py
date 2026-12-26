@@ -11,9 +11,9 @@ from urllib.parse import urlencode, urlsplit, urlunsplit, parse_qs
 from urllib.request import Request, HTTPRedirectHandler, ProxyHandler, build_opener
 
 try:
-    from ..comfy_renderer.vram_guard import GlobalVramLock
+    from ..comfy_renderer.vram_guard import GlobalVramLock, query_nvidia_vram
 except ImportError:
-    from comfy_renderer.vram_guard import GlobalVramLock
+    from comfy_renderer.vram_guard import GlobalVramLock, query_nvidia_vram
 
 MAX_AUDIO_BYTES = 50 * 1024 * 1024
 AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav",
@@ -168,12 +168,20 @@ def render_song(song, voice_model="", *, data_dir, cid, config, cancel_event=Non
         except TimeoutError:
             return {"status": "vram_busy"}
         check()
+        memory = None
         if vram_query_fn is not None:
             memory = vram_query_fn()
+        else:
+            try:
+                memory = query_nvidia_vram()
+            except RuntimeError:
+                memory = None
+        if memory is not None:
             if isinstance(memory, (list, tuple)):
                 memory = memory[0]
             free_mb = getattr(memory, "free_mb", memory)
-            if free_mb < config.min_free_vram_mb:
+            utilization = getattr(memory, "utilization", 0)
+            if free_mb < config.min_free_vram_mb or (isinstance(utilization, (int, float)) and utilization >= 75):
                 return {"status": "vram_busy"}
 
         opener = http_opener or build_opener(ProxyHandler({}), _NoRedirect())

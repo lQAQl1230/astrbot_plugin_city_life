@@ -601,6 +601,10 @@ def _add_script_pois(city_map: CityMap, items: Any, limit: int = 2) -> None:
         added += 1
 
 
+class DraftUnavailable(ValueError):
+    """Model failed; keep a previously built schedule unchanged."""
+
+
 async def generate_daily_plan(
     profile: CharacterProfile,
     city_map: CityMap,
@@ -618,6 +622,7 @@ async def generate_daily_plan(
     career_summary: str = "",
     festival_hint: str = "",
     allow_dynamic_pois: bool = False,
+    keep_existing_on_failure: bool = False,
 ) -> tuple[DailyPlan, list[str]]:
     """Generate a single-character schedule anchored on POI map, weather, and retrieved memories."""
     profile = clamp_character_profile(profile)
@@ -708,6 +713,10 @@ async def generate_daily_plan(
             blocks = []
         if not blocks:
             del city_map.pois[original_count:]
+            if keep_existing_on_failure:
+                raise DraftUnavailable("未生成有效日程")
+
+    model_fallback = not blocks and llm_fn is not None
 
     if not blocks:
         if allow_dynamic_pois and len(city_map.pois) < 6:
@@ -741,6 +750,8 @@ async def generate_daily_plan(
         generated_at=now_in_tz(tz_name).isoformat(),
     )
     plan, warnings = validate_and_repair_plan(plan, profile, city_map, tz_name=tz_name)
+    if model_fallback:
+        warnings.append("模型未返回有效剧本，已采用本地安排")
     from .free_time import bounds, overlaps
     for b in plan.blocks:
         if b.free_time:
@@ -914,6 +925,7 @@ async def review_and_maybe_rewrite_plan(
 
     next_round = plan.reject_round + 1
     new_plan, _ = await generate_daily_plan(
+        keep_existing_on_failure=True,
         profile=profile,
         city_map=city_map,
         weather=weather,

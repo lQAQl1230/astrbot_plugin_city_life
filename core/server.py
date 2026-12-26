@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import mimetypes
+import re
 import threading
 from uuid import uuid4
 from .place_service import PlaceService
@@ -16,10 +18,24 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
 from urllib.parse import parse_qs, urlparse, unquote
 
+from . import play_feedback, tavern, trpg
 from .comfy_bridge import safe_media_path
 from .engine import CityLifeEngine
+from .owner_observer import OwnerObserverService, observation_fields
 from .plan_jobs import PlanJobs
 from .models import CityMap, now_in_tz
+
+
+def _local_observation_request(address: str, origins: list[str], *, allow_null: bool = False) -> bool:
+    if address not in ("127.0.0.1", "::1", "localhost"):
+        return False
+    if not origins or (allow_null and origins == ["null"]):
+        return True
+    if len(origins) != 1:
+        return False
+    match = re.fullmatch(r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?",
+                         origins[0], re.IGNORECASE | re.ASCII)
+    return match is not None and int(match[1] or 0) <= 65535
 
 try:
     from astrbot.api import logger
@@ -28,6 +44,194 @@ except ImportError:
         def __getattr__(self, name):
             return lambda *args, **kwargs: None
     logger = _NullLogger()
+
+
+def _leisure_llm(engine, cid):
+    routes = getattr(engine, "cloud_models", None)
+    if not routes or cid not in getattr(engine, "leisure_ai_ids", ()):
+        return None
+
+    def reply(system, prompt):
+        return routes.sync("leisure", prompt, lambda: cid not in engine.leisure_ai_ids,
+                           system=system, tokens=160, timeout=12)
+    return reply
+
+
+def _table_result(engine, app, action, result):
+    """Run the same post-commit feedback for HTTP and embedded actions."""
+    try:
+        session = result.get("session") or {}
+        if app == "trpg":
+            if action == "advance_chapter" or session.get("status") == "finished":
+                play_feedback.emit_trpg_event(engine, session, chapter_archived=action == "advance_chapter")
+        elif action == "create_pet_card":
+            card = result["card"]
+            play_feedback.emit_tavern_card(engine, card["author_id"], card["card_id"])
+        elif session.get("status") == "finished":
+            play_feedback.emit_tavern_session(engine, session)
+    except Exception:
+        pass  # Feedback cannot invalidate a committed game.
+    return result
+
+
+def trpg_action(engine, data, **kwargs):
+    result = _trpg_action(engine, data, **kwargs)
+    return _table_result(engine, "trpg", data["action"], result)
+
+
+def _trpg_action(engine, data, *, local_request=False, panel_fetch=False):
+    """Only forward game inputs. Dice, revisions and model routes stay server-side."""
+    db = engine.storage
+    action = data["action"]
+    cid = data.get("character_id", "")
+    fields = {k: v for k, v in data.items() if k not in ("action", "character_id")}
+
+    def options(*names):
+        return {k: fields[k] for k in names if k in fields}
+
+    if action == "update_settings":
+        settings = fields.get("settings", fields)
+        if not isinstance(settings, dict):
+            raise ValueError("跑团设置须为对象")
+        return dict(settings=trpg.update_settings(db, settings))
+    if action == "create_module":
+        return dict(module=trpg.create_module(db, fields.get("module", fields)))
+    if action == "import_module_json":
+        return dict(module=trpg.import_module_json(db, data["raw_json"]))
+    if action == "export_module_json":
+        return dict(raw_json=trpg.export_module_json(db, data["module_id"]))
+    if action == "list_pet_modules":
+        return dict(modules=[dict(name=m["name"], module_id=m["module_id"])
+                             for m in trpg.list_modules(db) if m["source"] == "pet" and m["author_id"] == cid])
+    if action == "author_pet_module":
+        if not isinstance(cid, str) or not cid or cid == "owner" or fields.pop("author_id", cid) != cid:
+            raise ValueError("桌宠与作者不一致")
+        mid = fields.pop("module_id", "")
+        payload = fields.get("module", fields.get("payload", fields))
+        if (not isinstance(payload, dict) or not payload or
+                (payload is not fields and len(fields) != 1) or
+                payload.keys() - {"name", "tagline", "hook", "opening", "tags", "acts", "clues",
+                                  "ruleset", "recommended_mode"}):
+            raise ValueError("无效的原创模组字段")
+        return dict(module=trpg.author_pet_module(db, cid, payload, module_id=mid))
+    if action == "delete_module":
+        if "author_id" in data or (cid not in ("", "owner") and not (local_request and panel_fetch)):
+            raise ValueError("仅限主人管理模组")
+        return dict(deleted=trpg.delete_module(db, data["module_id"]))
+    if action == "create_session":
+        return dict(session=trpg.create_session(db, data["module_id"], data["participants"],
+                    **options("campaign_mode", "kp_mode", "kp_id", "max_rounds", "sheets", "ruleset", "autonomous")))
+    if action == "set_campaign_controls":
+        return dict(session=trpg.set_campaign_controls(db, data["session_id"], **options("paused", "autonomous")))
+    if action == "player_action":
+        return dict(session=trpg.player_action(db, data["session_id"], data["player_id"], data["text"],
+                                               **options("skill")))
+    if action == "kp_narrate":
+        if type(data.get("advance_act", False)) is not bool:
+            raise ValueError("推进幕次须为布尔值")
+        return dict(session=trpg.kp_narrate(db, data["session_id"], **options(
+            "text", "kp_id", "player_id", "skill", "dc_or_mod", "clue_id", "advance_act")))
+    if action == "run_pet_turn":
+        pet = data.get("cid") or data.get("player_id") or cid
+        return dict(session=trpg.run_pet_turn(db, data["session_id"], pet, llm_fn=_leisure_llm(engine, pet)))
+    if action == "advance_chapter":
+        return dict(session=trpg.advance_chapter(db, data["session_id"], **options("title", "summary", "rest")))
+    if action == "finish_session":
+        return dict(session=trpg.finish_session(db, data["session_id"]))
+    if action == "delete_session":
+        return dict(deleted=trpg.delete_session(db, data["session_id"]))
+    if action == "create_invite":
+        return dict(invite=trpg.create_invite(db, data["from_id"], data["to_ids"], data["module_id"],
+                                               **options("campaign_mode", "message", "kp_mode", "kp_id")))
+    if action == "list_invites":
+        return dict(invites=trpg.list_invites(db, cid))
+    if action == "respond_invite":
+        return trpg.respond_invite(db, data["invite_id"], data["responder_id"], data["accept"])
+    raise ValueError("未知跑团操作")
+
+
+def tavern_action(engine, data, **kwargs):
+    result = _tavern_action(engine, data, **kwargs)
+    return _table_result(engine, "tavern", data["action"], result)
+
+
+def _tavern_action(engine, data, *, local_request=False, panel_fetch=False):
+    """Shared by HTTP and the embedded chat gateway."""
+    db = engine.storage
+    action = data["action"]
+    cid = data.get("character_id", "")
+    if action in ("create_pet_card", "update_pet_card", "list_pet_cards"):
+        if action == "list_pet_cards" and "character_id" not in data:
+            cid = data.get("author_id")
+        if not isinstance(cid, str) or not cid.strip() or cid == "owner":
+            raise ValueError("缺少有效的桌宠身份")
+        if "author_id" in data and cid != data["author_id"]:
+            raise ValueError("桌宠与作者不一致")
+        # Tavern validates the profile or built-in pet ID on every operation.
+        if action == "list_pet_cards":
+            return dict(cards=[dict(name=c["name"], card_id=c["card_id"])
+                               for c in tavern.list_pet_cards(db, cid)])
+        keys = {"action", "author_id", "character_id"}
+        if action == "update_pet_card":
+            keys.add("card_id")
+        if "card" in data and data.keys() - keys - {"card"}:
+            raise ValueError("未知的酒馆卡参数")
+        card = data.get("card", {k: v for k, v in data.items() if k not in keys})
+        if action == "create_pet_card":
+            return dict(card=tavern.create_pet_card(db, cid, card))
+        return dict(card=tavern.update_pet_card(db, cid, data["card_id"], card))
+    if action in ("update_card", "delete_card"):
+        # The panel includes its selected pet as viewing context, even on delete.
+        if not local_request or "author_id" in data or (cid not in ("", "owner") and not panel_fetch):
+            raise ValueError("仅限主人面板管理角色卡")
+        target = tavern._find(tavern.list_cards(db), "card_id", data["card_id"])
+        if target["source"] == "builtin" or (action == "update_card" and target["source"] == "pet"):
+            raise ValueError("内置卡不可删改，原创卡仅可由作者修订")
+    if action in ("create_card", "update_card"):
+        card = data.get("card", data)
+        if not isinstance(card, dict):
+            raise ValueError("角色卡须为对象")
+        if action == "create_card":
+            return dict(card=tavern.create_card(db, card))
+        return dict(card=tavern.update_card(db, data["card_id"], card))
+    if action == "delete_card":
+        return dict(deleted=tavern.delete_card(db, data["card_id"]))
+    if action == "import_json":
+        if not isinstance(data["raw_json"], str):
+            raise ValueError("请提供 JSON 文本")
+        return dict(card=tavern.import_card_json(db, data["raw_json"]))
+    if action == "import_png":
+        raw = base64.b64decode(data["png_b64"], validate=True)
+        return dict(card=tavern.import_card_png(db, engine.data_dir, raw, data.get("filename", "")))
+    if action == "update_settings":
+        settings = data.get("settings", {k: v for k, v in data.items() if k not in ("action", "character_id")})
+        if not isinstance(settings, dict):
+            raise ValueError("酒馆设置须为对象")
+        return dict(settings=tavern.update_settings(db, settings))
+    if action == "create_session":
+        masks = data.get("masks") or {}
+        if not isinstance(masks, dict) or any(not isinstance(v, dict) for v in masks.values()):
+            raise ValueError("马甲设置无效")
+        return dict(session=tavern.create_session(db, data["card_id"], data["participants"],
+                                                 data.get("play_mode"), masks, data.get("host_id")))
+    if action == "append_turn":
+        return dict(session=tavern.append_turn(db, data["session_id"], data["speaker_id"],
+                                              data["text"], data.get("speaker_name", "")))
+    if action == "run_pet_turn":
+        pet = data.get("cid") or cid
+        return dict(session=tavern.run_pet_turn(db, data["session_id"], pet, llm_fn=_leisure_llm(engine, pet)))
+    if action == "finish_session":
+        return dict(session=tavern.finish_session(db, data["session_id"]))
+    if action == "delete_session":
+        return dict(deleted=tavern.delete_session(db, data["session_id"]))
+    if action == "create_invite":
+        return dict(invite=tavern.create_invite(db, data["from_id"], data["to_ids"], data["card_id"],
+                                                data.get("play_mode"), data.get("message", "")))
+    if action == "list_invites":
+        return dict(invites=tavern.list_invites(db, cid, pending_only=data.get("pending_only") is True))
+    if action == "respond_invite":
+        return tavern.respond_invite(db, data["invite_id"], data["responder_id"], data["accept"])
+    raise ValueError("未知酒馆操作")
 
 
 class CityLifeHTTPServer:
@@ -191,8 +395,20 @@ class CityLifeHTTPServer:
 
         class Handler(BaseHTTPRequestHandler):
             def end_headers(self) -> None:
-                is_v2 = urlparse(self.path).path.startswith("/api/v2/")
-                if not is_v2:
+                path = urlparse(self.path).path
+                is_table_app = path in ("/tavern", "/trpg") or path.startswith("/tavern/")
+                if path == "/owner_state/observe" or is_table_app:
+                    origins = self.headers.get_all("Origin", [])
+                    allowed = self._allow_table_app() if is_table_app else _local_observation_request(self.client_address[0], origins)
+                    if allowed and is_table_app:
+                        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+                    if allowed and origins:
+                        self.send_header("Access-Control-Allow-Origin", "*" if origins[0] == "null" else origins[0])
+                        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS" if is_table_app else "POST, OPTIONS")
+                        self.send_header("Access-Control-Allow-Headers", "Content-Type")
+                    self.send_header("Vary", "Origin")
+                    self.send_header("Cache-Control", "no-store")
+                elif not path.startswith("/api/v2/"):
                     self.send_header("Access-Control-Allow-Origin", "*")
                     self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
                     self.send_header("Access-Control-Allow-Headers", "Content-Type")
@@ -279,15 +495,48 @@ class CityLifeHTTPServer:
                     raise ValueError("请求内容须为 JSON 对象")
                 return data
 
+            def _allow_table_app(self) -> bool:
+                # AstrBot's sandboxed iframe sends a single opaque Origin.
+                origins = self.headers.get_all("Origin", [])
+                if not _local_observation_request(self.client_address[0], origins, allow_null=True):
+                    return False
+                hosts = self.headers.get_all("Host", [])
+                if len(hosts) != 1:
+                    return False
+                match = re.fullmatch(r"::1|(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?",
+                                     hosts[0], re.IGNORECASE | re.ASCII)
+                return match is not None and int(match[1] or 0) <= 65535
+
             def do_GET(self) -> None:  # noqa: N802
                 if dispatch(self, server):
                     return
                 parsed = urlparse(self.path)
                 try:
+                    if parsed.path in ("/tavern", "/trpg") or parsed.path.startswith("/tavern/avatar/"):
+                        if not self._allow_table_app():
+                            return self._send_json(403, {"ok": False, "error": "forbidden"})
                     qs = parse_qs(parsed.query, encoding="utf-8", errors="strict",
                                   keep_blank_values=parsed.path == "/economy")
                     if parsed.path in {"/", "/panel"} or parsed.path.startswith("/panel/"):
                         self._panel(parsed.path)
+                    elif parsed.path in ("/tavern", "/trpg"):
+                        cid = qs.get("character_id", [""])[0]
+                        app = trpg if parsed.path == "/trpg" else tavern
+                        self._send_json(200, dict(ok=True, **app.snapshot(engine.storage, cid)))
+                    elif parsed.path.startswith("/tavern/avatar/"):
+                        name = parsed.path[len("/tavern/avatar/"):]
+                        folder = Path(engine.data_dir).resolve() / "tavern_cards"
+                        file = folder / name
+                        if (parsed.params or not re.fullmatch(r"[0-9a-f]{32}\.png", name)
+                                or file.resolve() != file or not file.is_file()):
+                            return self._send_json(404, {"ok": False, "error": "封面不存在"})
+                        raw = file.read_bytes()
+                        self.send_response(200)
+                        self.send_header("Content-Type", "image/png")
+                        self.send_header("X-Content-Type-Options", "nosniff")
+                        self.send_header("Content-Length", str(len(raw)))
+                        self.end_headers()
+                        self.wfile.write(raw)
                     elif parsed.path == "/plan/status":
                         job = server.jobs.get((qs.get("id") or [""])[0])
                         if job is None:
@@ -402,6 +651,40 @@ class CityLifeHTTPServer:
                     return
                 parsed = urlparse(self.path)
                 try:
+                    if parsed.path in ("/tavern", "/trpg"):
+                        if not self._allow_table_app():
+                            self._send_json(403, {"ok": False, "error": "forbidden"})
+                            # Closing with unread POST data can reset the socket on Windows.
+                            self.close_connection = True
+                            try:
+                                size = int(self.headers.get("Content-Length", "0"))
+                                if 0 < size <= 65536:
+                                    self.connection.settimeout(0.2)
+                                    self.rfile.read1(size)
+                            except (ValueError, OSError):
+                                pass
+                            return
+                        if int(self.headers.get("Content-Length", "0")) > 7 * 1024 * 1024:
+                            return self._send_json(413, {"ok": False, "error": "请求过大"})
+                        panel_fetch = (bool(self.headers.get("Origin"))
+                                       and self.headers.get("Sec-Fetch-Mode") in ("cors", "same-origin")
+                                       and self.headers.get("Sec-Fetch-Dest") == "empty")
+                        handler = trpg_action if parsed.path == "/trpg" else tavern_action
+                        data = self._read_json()
+                        result = handler(engine, data, local_request=True, panel_fetch=panel_fetch)
+                        return self._send_json(200, dict(ok=True, **result))
+                    if parsed.path == "/owner_state/observe":
+                        if not _local_observation_request(self.client_address[0], self.headers.get_all("Origin", [])):
+                            self._send_json(403, {"ok": False, "updated": False, "error": "forbidden"})
+                            return
+                        if not engine.get_panel_settings()["enable_owner_observation"]:
+                            self._send_json(403, {"ok": False, "updated": False,
+                                                  "error": "owner_observation_disabled"})
+                            return
+                        fields = observation_fields(self._read_json())
+                        result = fields and OwnerObserverService(engine.storage).update_owner_state(**fields, source="chat")
+                        self._send_json(200, {"ok": True, "updated": bool(result)})
+                        return
                     data = self._read_json()
                     life_paths = {
                         "/bank/borrow": "borrow_bank", "/bank/repay": "repay_bank",

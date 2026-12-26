@@ -1,7 +1,25 @@
 """AstrBot 城市选择适配；临时数据只留在本轮调用中。"""
 
 from copy import deepcopy
+from hashlib import sha256
 from math import isfinite
+
+
+PLAY_MILESTONES = {
+    "tavern_first_card": ("酒馆初作", "酒馆里的首张自创人物卡完成了"),
+    "tavern_multiplayer": ("酒馆同游", "和伙伴在酒馆合演了故事"),
+    "trpg_highlight": ("跑团高光", "跑团冒险中有了亮眼表现"),
+    "trpg_fumble": ("跑团翻车", "跑团时意外翻车，笑着推进了冒险"),
+    "trpg_campaign_milestone": ("战役纪念", "长线跑团战役迎来了新的里程碑"),
+}
+
+
+def play_event(cid, kind, source):
+    """Only opaque IDs and fixed text may cross the in-process bridge."""
+    label, summary = PLAY_MILESTONES[kind]
+    digest = sha256(f"{cid}\0{kind}\0{source}".encode()).hexdigest()
+    return dict(cid=cid, kind=kind, event_id=f"play:{kind}:{digest}",
+                label=label, summary=summary)
 
 
 def emotion_ok(hint):
@@ -25,8 +43,8 @@ def emotion_ok(hint):
             return False
         values[key] = value
     return (
-        40 <= values["valence"] < 65
-        and values["energy"] >= 35
+        35 <= values["valence"] <= 95
+        and values["energy"] >= 30
         and values["hurt"] < 60
         and values["anger"] < 60
     )
@@ -63,7 +81,7 @@ def prepare(engine, cid, day):
 def _eligible(ctx):
     return (
         ctx.get("_mind_emotion_ok") is True
-        and ctx.get("mood") == "neutral"
+        and ctx.get("mood") in ("neutral", "positive")
         and not any(
             ctx.get(key, False)
             for key in ("sick", "care", "busy", "rain")
@@ -72,7 +90,7 @@ def _eligible(ctx):
     )
 
 
-def choose(ctx, slot, kind, options):
+def choose(ctx, slot, kind, options, pool_size=None):
     """保留原抽签首选；仅允许两个可行选项交换。"""
     original = options[0]
     try:
@@ -99,12 +117,15 @@ def choose(ctx, slot, kind, options):
                 source = "guided"
             elif ordered != options:
                 return original
-        session["drafts"][slot] = {
+        draft = {
             "kind": kind,
             "options": list(options),
             "selected": selected,
             "source": source,
         }
+        if isinstance(pool_size, int) and pool_size >= len(options):
+            draft["pool_size"] = pool_size
+        session["drafts"][slot] = draft
         return selected
     except Exception:
         return original
@@ -157,6 +178,14 @@ def record_committed(session, cid, day, emitted):
                 if event.get("kind") != expected_kind:
                     continue
                 recorded.add(operation)
+                rec_kwargs = {}
+                if isinstance(draft.get("pool_size"), int):
+                    try:
+                        import inspect
+                        if "pool_size" in inspect.signature(bridge.record).parameters:
+                            rec_kwargs["pool_size"] = draft["pool_size"]
+                    except Exception:
+                        pass
                 bridge.record(
                     cid,
                     day,
@@ -165,6 +194,7 @@ def record_committed(session, cid, day, emitted):
                     list(draft["options"]),
                     draft["selected"],
                     draft["source"],
+                    **rec_kwargs,
                 )
             except Exception:
                 continue

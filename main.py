@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import re
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -17,7 +18,7 @@ from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools, register
 
 from .core.client import EngineGateway
-from .core.owner_observer import OwnerObserverService, extract_owner_state_from_text
+from .core.owner_observer import OWNER_FIELD_LIMITS, OwnerObserverService, owner_chat_fields
 from .core.place_service import PlaceService
 from .core.engine import CityLifeEngine, LIFE_DEFAULTS, MAP_DEFAULTS
 from .core.models import ALLOWED_MEMORY_CLASSES, now_in_tz
@@ -28,8 +29,8 @@ from .core import local_peers, social
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "AI伙伴真实城市动态生活插件（节假日放假、双后端生图与四格漫画、星邮树洞、虚拟手机与电脑 2.0、同城合租和情绪记忆联动）",
-    "5.1.2",
+    "AI伙伴真实城市动态生活插件（虚拟电脑迷你酒馆与跑团桌、主人状态双防线、节假日放假、双后端生图与四格漫画、星邮树洞、同城合租与情绪心智联动）",
+    "5.2.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -98,6 +99,8 @@ class CityLifePlugin(Star):
         if mode == "remote":
             remote_url = str(self._cfg("shared_engine_url", "http://127.0.0.1:8765"))
             self.gateway = EngineGateway(remote_url=remote_url)
+            observation_url = str(self._cfg("remote_server_url", "") or "").strip()
+            self.client = EngineGateway(remote_url=observation_url) if observation_url else self.gateway
             logger.info("CityLife running in remote mode -> %s", remote_url)
         else:
             data_dir = StarTools.get_data_dir("astrbot_plugin_city_life")
@@ -603,9 +606,22 @@ class CityLifePlugin(Star):
                 return True
         return False
 
-    def _observe_private_message(self, text):
+    def _is_owner_private_event(self, event: AstrMessageEvent) -> bool:
+        if not event.is_private_chat():
+            return False
+        if event.is_admin():
+            return True
+        configured = self._cfg("owner_user_ids", [])
+        if not isinstance(configured, list) or not configured:
+            return False
+        sender = getattr(event, "get_sender_id", lambda: None)()
+        if sender is None or not str(sender).strip():
+            return False
+        return str(sender) in {str(uid).strip() for uid in configured if type(uid) in (str, int)}
+
+    def _observe_private_message(self, fields):
         if self.engine.get_panel_settings()["enable_owner_observation"]:
-            OwnerObserverService(self.engine.storage).observe_chat_message(text)
+            return OwnerObserverService(self.engine.storage).update_owner_state(**fields, source="chat")
 
     def _private_reference(self, block):
         if self.engine.get_panel_settings()["send_dual_real_place_photo"]:
@@ -620,10 +636,13 @@ class CityLifePlugin(Star):
     ) -> None:
         """Silently attach non-mandatory current life status & categorized memories."""
         try:
-            if self.engine is not None and (event.is_private_chat() or event.is_admin()):
-                text = event.get_message_str()
-                if extract_owner_state_from_text(text):
-                    await asyncio.to_thread(self._observe_private_message, text)
+            if self._is_owner_private_event(event):
+                fields = owner_chat_fields(event.get_message_str())
+                if fields:
+                    if self.engine is not None:
+                        await asyncio.to_thread(self._observe_private_message, fields)
+                    elif self._cfg("enable_owner_observation", True):
+                        self.client.report_owner_message(fields)
         except Exception:
             logger.debug("跳过本次主人观测")
         cid = str(self._cfg("character_id", "hajimi"))
@@ -679,6 +698,238 @@ class CityLifePlugin(Star):
             logger.debug("CityLife context injection skipped: %s", exc)
 
     # --- LLM Tools (called optionally by AI) ---
+    @filter.llm_tool(name="city_life_update_owner_state")
+    async def city_life_update_owner_state(
+        self, event: AstrMessageEvent, is_home: bool | None = None,
+        location: str = "", activity: str = "", mood: str = "",
+    ) -> str:
+        """仅当主人在私聊中明确提到自己当下真实的位置、去向或正在做的事时调用。
+        例如“在图书馆啃高数”“刚进电影院”“跑去外婆家了”。只填明确的信息，不猜测。
+        开玩笑、回忆昨天、计划明天、讨论别人或没提自己近况时严禁调用。
+
+        Args:
+            is_home(boolean): 是否在自己家或宿舍，明确在外传 false，未知省略。
+            location(string): 当前地点，如图书馆，最多20字。
+            activity(string): 正在做的事，如学习，最多24字。
+            mood(string): 当下状态或心情，如专注，最多12字。
+        """
+        if not self._is_owner_private_event(event):
+            return "仅限主人或管理员私聊。"
+        if self._cfg("enable_owner_observation", True) is not True:
+            return "主人观测已关闭。"
+        fields = {}
+        if is_home is not None:
+            if type(is_home) is not bool:
+                return "在家状态须为布尔值。"
+            fields["is_home"] = is_home
+        for key, value in (("location", location), ("activity", activity), ("mood", mood)):
+            if not isinstance(value, str):
+                return "状态字段须为文本。"
+            if value.strip():
+                fields[key] = value.strip()[:OWNER_FIELD_LIMITS[key]].rstrip()
+        if not fields:
+            return "请提供有效的主人状态。"
+        try:
+            if self.engine is not None:
+                updated = await asyncio.to_thread(self._observe_private_message, fields)
+            else:
+                result = await asyncio.to_thread(self.client.observe_owner_state, **fields)
+                updated = result.get("ok") is True and result.get("updated") is True
+        except Exception:
+            return "暂时无法确认主人状态更新。"
+        if not updated:
+            return "主人状态未更新。"
+        labels = {"is_home": "在家", "location": "位置", "activity": "动态", "mood": "心情"}
+        if "is_home" in fields:
+            fields["is_home"] = "是" if is_home else "否"
+        return "已更新主人状态：" + "，".join(f"{labels[k]}={v}" for k, v in fields.items())
+
+    @filter.llm_tool(name="city_life_trpg_author")
+    async def city_life_trpg_author(
+        self, event: AstrMessageEvent, action: str, module_json: str = "", module_id: str = "",
+    ) -> str:
+        """在主人或管理员私聊中创作跑团桌共用模组，仅可修改自己的作品。
+
+        Args:
+            action(string): create 新建，update 更新，list 查看自己的作品编号。
+            module_json(string): JSON 对象，新建含 name、ruleset(coc/dnd)、recommended_mode(oneshot/campaign)、acts(3至5个含 title 和 scene 的对象)、clues(1至16个含 title 和 detail 的对象)。可选 tagline、hook、opening、tags，更新只填改动字段。
+            module_id(string): 更新时填写自己的模组编号。
+        """
+        if not self._is_owner_private_event(event):
+            return "请在主人或管理员私聊中使用跑团创作。"
+        cid = str(self._cfg("character_id", "hajimi")).strip()
+        try:
+            if action == "list":
+                result = await asyncio.to_thread(self.gateway.trpg_action,
+                                                 dict(action="list_pet_modules", character_id=cid))
+                return "\n".join(f"《{m['name']}》 {m['module_id']}" for m in result["modules"]) or "暂无原创模组。"
+            if action not in ("create", "update") or (action == "update") != bool(module_id):
+                return "请选择 create、update 或 list，仅更新时填写模组编号。"
+            module = json.loads(module_json)
+            if not isinstance(module, dict) or not module:
+                return "请提供模组 JSON 对象。"
+            payload = dict(action="author_pet_module", character_id=cid, author_id=cid,
+                           module_id=module_id, module=module)
+            result = await asyncio.to_thread(self.gateway.trpg_action, payload)
+            saved = result["module"]
+            return f"《{saved['name']}》已{'更新' if action == 'update' else '上架'}，module_id={saved['module_id']}。"
+        except (OSError, ValueError, KeyError, TypeError):
+            return "跑团创作未完成，请检查模组 JSON、幕数、线索和作者归属。"
+
+    @filter.llm_tool(name="city_life_trpg_invite")
+    async def city_life_trpg_invite(
+        self, event: AstrMessageEvent, action: str, invite_id: str = "", module_id: str = "power_outage",
+        invite_targets: str = "owner", campaign_mode: str = "oneshot", kp_mode: str = "ai",
+        kp_id: str = "", message: str = "",
+    ) -> str:
+        """在主人或管理员私聊中邀请主人或室友跑团，也可处理收到的邀请。
+
+        Args:
+            action(string): invite 邀约，list 查看待处理邀请，accept 接受，decline 婉拒。
+            invite_id(string): 答复时填写邀请编号。
+            module_id(string): 模组编号，默认 power_outage。
+            invite_targets(string): 邀请对象，用逗号分隔，如 owner,mang。
+            campaign_mode(string): oneshot 短团或 campaign 长线战役。
+            kp_mode(string): 主持方式 ai、owner 或 pet。
+            kp_id(string): pet 主持时的桌宠编号，默认自己。
+            message(string): 邀请留言。
+        """
+        if not self._is_owner_private_event(event):
+            return "请在主人或管理员私聊中使用跑团邀请。"
+        cid = str(self._cfg("character_id", "hajimi")).strip()
+        try:
+            if action == "invite":
+                targets = [t.strip() for t in re.split(r"[,，;；]", invite_targets) if t.strip()]
+                payload = dict(action="create_invite", from_id=cid, to_ids=targets, module_id=module_id,
+                               campaign_mode=campaign_mode, kp_mode=kp_mode, message=message,
+                               kp_id=(kp_id or cid) if kp_mode == "pet" else "")
+                result = await asyncio.to_thread(self.gateway.trpg_action, payload)
+                return f"已向{'、'.join(targets)}发出跑团邀请，编号 {result['invite']['invite_id']}。"
+            if action == "list":
+                result = await asyncio.to_thread(self.gateway.trpg_action,
+                                                 dict(action="list_invites", character_id=cid))
+                return "\n".join(f"{i['invite_id']}（{i['from_id']}，{i['module_id']}，{i['campaign_mode']}）"
+                                 for i in result["invites"] if i["responses"].get(cid) == "pending") or "暂无待处理邀请。"
+            if action not in ("accept", "decline"):
+                return "请选择 invite、list、accept 或 decline。"
+            payload = dict(action="respond_invite", invite_id=invite_id, responder_id=cid, accept=action == "accept")
+            result = await asyncio.to_thread(self.gateway.trpg_action, payload)
+            return "已婉拒跑团邀请。" if action == "decline" else f"已接受邀请，加入跑团 {result['session']['session_id']}。"
+        except (OSError, ValueError, KeyError, TypeError):
+            return "跑团操作未完成，请检查模组、主持和邀请对象。"
+
+    @filter.llm_tool(name="city_life_tavern_author")
+    async def city_life_tavern_author(
+        self, event: AstrMessageEvent, action: str, card_id: str = "", name: str = "",
+        tagline: str = "", persona: str = "", scenario: str = "", first_mes: str = "",
+        taboos: str = "", tags: str = "", invite_targets: str = "",
+    ) -> str:
+        """在主人或管理员私聊中创作迷你酒馆卡，立即放入共用书架，可顺便邀请试演。
+
+        Args:
+            action(string): create 新建，update 只修改自己的作品，list 查看自己的作品。
+            card_id(string): 修改时填写 list 返回的编号。
+            name(string): 卡名，新建必填。
+            tagline(string): 一句话简介。
+            persona(string): 剧中角色设定。
+            scenario(string): 剧情背景。
+            first_mes(string): 开场白。
+            taboos(string): 禁忌，用逗号或分号分隔。
+            tags(string): 标签，用逗号或分号分隔。
+            invite_targets(string): 选填，owner 或室友编号，如 dafeiyu,gpt。
+        """
+        if not self._is_owner_private_event(event):
+            return "请在主人或管理员私聊中使用酒馆创作。"
+        if action not in ("create", "update", "list"):
+            return "请选择 create、update 或 list。"
+        cid = str(self._cfg("character_id", "hajimi")).strip()
+
+        def split(value):
+            return list(dict.fromkeys(s.strip() for s in re.split(r"[,，;；]", value) if s.strip()))
+
+        async def call(op, **fields):
+            return await asyncio.to_thread(self.gateway.tavern_action, dict(action=op, **fields))
+
+        try:
+            if action == "list":
+                result = await call("list_pet_cards", author_id=cid)
+                return "\n".join(f"《{c['name']}》 {c['card_id']}" for c in result["cards"]) or "暂无原创卡。"
+            targets = split(invite_targets)
+            if cid in targets or any(t not in {*CityLifeEngine.DEFAULT_COMPANION_PROFILES, "owner"} for t in targets):
+                return "请邀请主人 owner 或其他室友。"
+            fields = dict(name=name, tagline=tagline, persona=persona, scenario=scenario,
+                          first_mes=first_mes, taboos=split(taboos), tags=split(tags))
+            payload = {k: v for k, v in fields.items() if v}
+            if action == "create" and not name.strip():
+                return "请填写卡名。"
+            if action == "update" and (not card_id or not payload):
+                return "请填写自己的卡片编号和要修改的内容。"
+            result = await call(f"{action}_pet_card", author_id=cid, card=payload,
+                                **({"card_id": card_id} if action == "update" else {}))
+            card = result["card"]
+            saved = f"《{card['name']}》已{'录用' if action == 'create' else '更新'}，card_id={card['card_id']}。"
+        except (OSError, ValueError, KeyError, TypeError):
+            return "酒馆创作未完成，请检查卡片内容和归属。每只桌宠最多保留 12 张，满额请修订旧卡。"
+        if not targets:
+            return saved + "未发邀请。"
+        try:
+            await call("create_invite", from_id=cid, to_ids=targets, card_id=card["card_id"],
+                       message=f"来一起试演我写的《{card['name']}》吗？")
+        except (OSError, ValueError, KeyError, TypeError):
+            return saved + "邀请未能确认，请查看邀请列表。"
+        return saved + f"已向{'、'.join(targets)}发出邀请。"
+
+    @filter.llm_tool(name="city_life_tavern_invite")
+    async def city_life_tavern_invite(
+        self, event: AstrMessageEvent, action: str, invite_id: str = "",
+        card_id: str = "cyber_bartender", message: str = "",
+    ) -> str:
+        """在主人或管理员私聊中邀请主人玩迷你酒馆，或答复主人、室友发给你的邀请。
+
+        Args:
+            action(string): invite 邀请主人，list 查看待处理邀请，accept 接受，decline 婉拒。
+            invite_id(string): 答复时填写 list 返回的邀请编号。
+            card_id(string): 发起邀请时选用的角色卡编号，默认 cyber_bartender。
+            message(string): 发起邀请时的简短邀约。
+        """
+        if not self._is_owner_private_event(event):
+            return "请在主人或管理员私聊中使用酒馆邀请。"
+        if action not in ("invite", "list", "accept", "decline"):
+            return "请选择 invite、list、accept 或 decline。"
+        cid = str(self._cfg("character_id", "hajimi")).strip()
+
+        async def call(op, **fields):
+            return await asyncio.to_thread(self.gateway.tavern_action, dict(action=op, **fields))
+
+        try:
+            if action == "invite":
+                result = await call("create_invite", from_id=cid, to_ids=["owner"], card_id=card_id,
+                                    message=message or "一起去迷你酒馆坐坐吗？")
+                return f"已向主人发出酒馆邀请，编号 {result['invite']['invite_id']}。"
+            result = await call("list_invites", character_id=cid, pending_only=True)
+            pending = {}
+            for invite in result["invites"]:
+                sender = invite["from_id"]
+                if sender == cid or invite["responses"].get(cid) != "pending":
+                    continue
+                # Older shared servers return only IDs for the built-in companions.
+                profile = CityLifeEngine.DEFAULT_COMPANION_PROFILES.get(sender, {})
+                name = "主人" if sender == "owner" else invite.get("from_name") or profile.get("name")
+                if name:
+                    pending[invite["invite_id"]] = (name, invite["card_id"])
+            if action == "list":
+                return "\n".join(f"{key}（发起人 {name}，角色卡 {card}）"
+                                 for key, (name, card) in pending.items()) or "暂无待处理邀请。"
+            if invite_id not in pending:
+                return "未找到对应的邀请，请重新查看待处理邀请。"
+            inviter, _ = pending[invite_id]
+            result = await call("respond_invite", responder_id=cid, invite_id=invite_id, accept=action == "accept")
+            if action == "decline":
+                return f"已婉拒{inviter}的酒馆邀请。"
+            return f"已接受{inviter}的邀请，加入酒馆场次 {result['session']['session_id']}。"
+        except (OSError, ValueError, KeyError, TypeError):
+            return "酒馆操作未完成，请检查角色卡或刷新邀请列表。"
+
     @filter.llm_tool(name="city_life_bank_action")
     async def city_life_bank_action(
         self, event: AstrMessageEvent, action: str, amount: float, reason: str = "",

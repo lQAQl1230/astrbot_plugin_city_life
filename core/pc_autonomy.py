@@ -7,7 +7,7 @@ import json
 import math
 from datetime import datetime
 
-from . import game_lobby, game_store, paper_trade
+from . import game_lobby, game_store, paper_trade, play_feedback, tavern, trpg
 
 KEY = "pc_auto:v1:"
 FLAGS = {
@@ -15,6 +15,8 @@ FLAGS = {
     "store_browse_auto": True,
     "store_buy_auto": False,
     "lobby_auto": True,
+    "tavern_auto": True,
+    "trpg_auto": True,
     "stocks_auto": False,
 }
 COUNTERS = {
@@ -22,6 +24,8 @@ COUNTERS = {
     "store_browse_today": 1,
     "store_buy_today": 1,
     "lobby_today": 1,
+    "tavern_today": 1,
+    "trpg_today": 0,  # 运行时按跑团桌设置决定上限
     "stocks_today": 1,
 }
 BUY_BUFFER_YUAN = 40.0
@@ -241,11 +245,113 @@ def _act_stocks(engine, cid, now_iso, *, fetcher=None, skip_refresh=False):
                 summary=f"用闲钱小额模拟买入《{o['name']}》¥{o['amount']:.2f}（现价 ¥{o['price']:.2f}）")
 
 
+def _act_trpg(engine, cid, now_iso):
+    result = trpg.run_autonomous_trpg(engine.storage, cid)
+    if result["acted"]:
+        summary = {"invite": "接受跑团邀请", "resume": "续跑长线战役", "oneshot": "完成短团"}
+        result.update(kind="trpg", summary=summary[result["sub"]])
+        session = result.get("session") or {}
+        if session.get("status") == "finished":
+            try:
+                play_feedback.emit_trpg_event(engine, session)
+            except Exception:
+                pass
+    return result
+
+
+def _tavern_result(engine, result):
+    result["kind"] = "tavern"
+    if result["session"]["status"] == "finished":
+        try:
+            play_feedback.emit_tavern_session(engine, result["session"])
+        except Exception:
+            pass
+    return result
+
+
+def _act_tavern(engine, cid, now_iso):
+    store = engine.storage
+    day = now_iso[:10]
+    with store._connect() as db:
+        state = view(db, cid, day)
+    settings = tavern.get_settings(store)
+    limit = settings["daily_limit"]
+    if not settings["tavern_auto"] or not state["tavern_auto"] or limit <= 0:
+        return dict(acted=False, reason="酒馆自主游玩已关闭或今日次数已用完")
+    try:
+        result = tavern.run_autonomous_tavern(store, cid, allow_new=state["tavern_today"] < limit)
+    except ValueError as exc:
+        return dict(acted=False, reason=str(exc))
+    if result["acted"]:
+        return _tavern_result(engine, result)
+    if result["reason"] != "no_invite":
+        return result
+    snap = tavern.snapshot(store, cid)
+    counts = snap["daily_counts"]
+    with store._connect() as db:
+        mates = []
+        for other in game_lobby._active_profiles(db):
+            if other in (cid, "owner", "npc") or not _device_pc_ready(db, other):
+                continue
+            peer = view(db, other, day)
+            if peer["tavern_auto"] and max(peer["tavern_today"], counts.get(other, 0)) < limit:
+                mates.append(other)
+
+    sleeping = getattr(engine, "is_character_sleeping", None)
+    if sleeping:
+        now = datetime.fromisoformat(now_iso)
+        mates = [other for other in mates if not sleeping(other, now)]
+    seed = f"{cid}:{now_iso}:{counts.get(cid, 0)}"
+    card = snap["cards"][_pick_idx(seed + ":card", len(snap["cards"]))]
+    choices = ["solo"]
+    if mates:
+        choices.append("group")
+    if not any(i["from_id"] == cid and "owner" in i["to_ids"] and
+               i["created_at"][:10] == day for i in snap["invites"]):
+        choices.append("invite")
+    sub = choices[_pick_idx(seed, len(choices))]
+    try:
+        if (mates and sum(c["author_id"] == cid and c["source"] == "pet" for c in snap["cards"]) < 6
+                and _pick_idx(seed + ":author", 5) == 1):
+            # No provider I/O while the scheduler holds the mutation lock.
+            card = tavern.author_pet_card_auto(store, cid, now_iso=now_iso)
+            play_feedback.emit_tavern_card(engine, cid, card["card_id"])
+            mates.sort(key=lambda other: _pick_idx(seed + other, 2**32))
+            targets = mates[:1 + _pick_idx(seed + ":guests", 2)]
+            invite = tavern.create_invite(store, cid, targets, card["card_id"],
+                                          message=f"我刚写好《{card['name']}》，来一起试演吗？")
+            return dict(acted=True, kind="tavern", sub="author", card=card, invite=invite,
+                        summary=f"写了《{card['name']}》，邀请室友试演")
+        if sub == "invite":
+            invite = tavern.create_invite(store, cid, ["owner"], card["card_id"],
+                                          message="今晚有空吗？一起去迷你酒馆坐坐吧！")
+            return dict(acted=True, kind="tavern", sub=sub, invite=invite, summary="邀请主人逛迷你酒馆")
+        rounds = min(settings["max_rounds"], 2 + _pick_idx(seed + ":rounds", 2))
+        players = [cid]
+        if sub == "group":
+            mates.sort(key=lambda other: _pick_idx(seed + other, 2**32))
+            players.extend(mates[:rounds - 1])
+        session = tavern.create_session(store, card["card_id"], players, autonomous=True)
+        sid = session["session_id"]
+        # The PC scheduler holds the mutation lock. Keep unattended games entirely local.
+        for turn in range(rounds):
+            if session["status"] != "active":
+                break
+            session = tavern.run_pet_turn(store, sid, players[turn % len(players)])
+        session = tavern.finish_session(store, sid)
+        return _tavern_result(engine, dict(acted=True, sub=sub, session=session,
+                              summary=f"在迷你酒馆玩了{session['round_count']}轮"))
+    except ValueError as exc:
+        return dict(acted=False, reason=str(exc))
+
+
 _HANDLERS = {
     "store_play": _act_store_play,
     "store_browse": _act_store_browse,
     "store_buy": _act_store_buy,
     "lobby": _act_lobby,
+    "tavern": _act_tavern,
+    "trpg": _act_trpg,
     "stocks": _act_stocks,
 }
 
@@ -261,6 +367,13 @@ def _device_pc_ready(db, cid):
     if not isinstance(dig, dict) or not dig.get("enabled"):
         return False
     return bool((dig.get("pc") or {}).get("enabled", True))
+
+
+def _candidates(state, kind, settings, trpg_settings):
+    order = [kind] if kind != "auto" else ["store_buy", "lobby", "tavern", "trpg", "store_play", "store_browse", "stocks"]
+    limits = dict(COUNTERS, tavern_today=settings["daily_limit"] if settings["tavern_auto"] else 0)
+    limits["trpg_today"] = trpg_settings["daily_limit"] if trpg_settings["trpg_auto"] else 0
+    return [k for k in order if state[f"{k}_auto"] and int(state[f"{k}_today"]) < limits[f"{k}_today"]]
 
 
 def run_now(engine, cid, kind="auto", *, now_iso="", block=None, fetcher=None):
@@ -282,14 +395,14 @@ def run_now(engine, cid, kind="auto", *, now_iso="", block=None, fetcher=None):
                 return dict(acted=False, reason="数字生活或虚拟电脑已关闭，暂停电脑自主行动")
             st0 = view(db, cid, day)
             start_epoch = int(st0.get("epoch", 0) or 0)
-            order0 = [kind] if kind != "auto" else ["store_buy", "lobby", "store_play", "store_browse", "stocks"]
-            cands0 = [k for k in order0 if st0.get(f"{k}_auto") and int(st0.get(f"{k}_today", 0)) < COUNTERS[f"{k}_today"]]
-            need_stock_refresh = "stocks" in cands0
+            need_stock_refresh = (kind in ("stocks", "auto") and st0["stocks_auto"]
+                                  and int(st0["stocks_today"]) < COUNTERS["stocks_today"])
     stock_ref_res = None
     if need_stock_refresh:
         stock_ref_res = paper_trade.refresh_quotes(engine, cid, now_iso=stamp, fetcher=fetcher)
     # Serialize permission re-verification, execution & daily counter update atomically under lock
     with engine._mutation_thread_lock:
+        settings = tavern.get_settings(engine.storage)
         with engine.storage._connect(immediate=True) as db:
             if not _device_pc_ready(db, cid):
                 return dict(acted=False, reason="数字生活或虚拟电脑已关闭，暂停电脑自主行动")
@@ -298,11 +411,11 @@ def run_now(engine, cid, kind="auto", *, now_iso="", block=None, fetcher=None):
                 return dict(acted=False, reason="电脑自主权限已变更，本次取消执行")
             if block and state["last_block_key"] == block.get("key"):
                 return dict(acted=False, reason="本空闲时段已安排过电脑活动")
-            order = [kind] if kind != "auto" else ["store_buy", "lobby", "store_play", "store_browse", "stocks"]
-            candidates = [
-                k for k in order
-                if state.get(f"{k}_auto") and int(state.get(f"{k}_today", 0)) < COUNTERS[f"{k}_today"]
-            ]
+            candidates = _candidates(state, kind, settings, trpg.get_settings(db))
+            if (kind in ("auto", "tavern") and "tavern" not in candidates
+                    and settings["tavern_auto"] and state["tavern_auto"] and settings["daily_limit"]
+                    and tavern._active_table(tavern._read(db, "sessions", []), cid)):
+                candidates.append("tavern")
             if not candidates:
                 return dict(acted=False, reason="今日电脑自主次数已用完或开关未开启")
             if block:
@@ -321,7 +434,8 @@ def run_now(engine, cid, kind="auto", *, now_iso="", block=None, fetcher=None):
                 with engine.storage._connect(immediate=True) as db:
                     st = view(db, cid, day)
                     if int(st.get("epoch", 0) or 0) == start_epoch:
-                        st[f"{chosen_kind}_today"] = int(st.get(f"{chosen_kind}_today", 0)) + 1
+                        if chosen_kind != "tavern" or res.get("sub") != "continue":
+                            st[f"{chosen_kind}_today"] = int(st.get(f"{chosen_kind}_today", 0)) + 1
                         st["last_action"] = chosen_kind
                         st["last_summary"] = str(res.get("summary") or "")[:160]
                         st["last_at"] = stamp

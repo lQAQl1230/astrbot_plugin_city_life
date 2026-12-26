@@ -1229,7 +1229,7 @@
 
   async function fetchJson(path, options = {}) {
     // 管理操作绑定当前连接，不在失败后换服务器重发发钱或送礼请求。
-    const management = path === "/festivals" || path.startsWith("/economy") || path === "/owner_schedule" ||
+    const management = path === "/trpg" || path.startsWith("/tavern?") || path === "/festivals" || path.startsWith("/economy") || path === "/owner_schedule" ||
       path.startsWith("/transports") || path.startsWith("/travel/resolve?");
     const writing = !["GET", "HEAD", "OPTIONS"].includes((options.method || "GET").toUpperCase());
     const connection = connectionVersion;
@@ -1240,6 +1240,7 @@
       const slowRequest = path.startsWith("/plan/") || path === "/map/auto_import" ||
         path === "/career/imagine" || path.startsWith("/travel/resolve?");
       let timeoutMs = slowRequest ? 30000 : 8000;
+      if (path === "/tavern" || path === "/trpg") timeoutMs = 60000;
       if (path === "/plan/generate" && typeof options.body === "string" && options.body.includes('"with_images":true')) timeoutMs = 360000;
       const timer = window.setTimeout(() => controller.abort(), timeoutMs);
       try {
@@ -5160,6 +5161,8 @@
   let selectedGame=null, pendingAccess=null;
   const pages={phone:"home",tv:"room",pc:"library"}, offsets={};
   const icons={
+    tavern:"M3 4h18l-9 10L3 4Zm4 4h10m-5 6v6m-5 0h10",
+    trpg:"M12 2 3 7v10l9 5 9-5V7L12 2Zm0 0L6 15h12L12 2Zm-9 5 3 8 6 7 6-7 3-8",
     alerts:"M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3ZM10 21h4",
     virtual:"M3 4h18v13H9l-5 4v-4H3ZM8 10h.1M12 10h.1M16 10h.1",
     real:"M7 2h10v20H7ZM11 19h2M10 6h4",
@@ -5245,11 +5248,11 @@
       b.title=b.closest("#desk-apps")&&bay.dataset.device==="phone"?b.textContent+" · "+state:b.textContent;
     });
   }
-  const desktopWindows={work:"shift-card",column:"column-card",trip:"trip-desk",games:"game-area",stocks:"pc-stocks-box",files:"material-box"};
+  const desktopWindows={work:"shift-card",column:"column-card",trip:"trip-desk",games:"game-area",stocks:"pc-stocks-box",files:"material-box",tavern:"tavern-app",trpg:"trpg-app"};
   const shortcuts=el("desktop-shortcuts");
   for(const b of shortcuts.children){
     const k=b.dataset.window;
-    b.prepend(glyph(({work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album"})[k]));
+    b.prepend(glyph(({work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album",tavern:"tavern",trpg:"trpg"})[k]));
     b.onclick=()=>{
       const dest=el(desktopWindows[k]);
       if(dest.hidden)return showToast("此功能暂不可用，请检查设备权限");
@@ -5258,6 +5261,10 @@
       if(dest.tagName==="DETAILS")dest.open=true;
       if(k==="games"){loadPcStore(true);loadPcLobby(true);}
       if(k==="stocks")loadPcStocks(true);
+      if(k==="tavern" || k==="trpg") (k==="trpg" ? window.cityLifeTrpg : window.cityLifeTavern).open({
+        fetchJson, postJson, url:path=>endpoint(activeBase,path),
+        connection:()=>JSON.stringify([connectionVersion,activeBase]), character:()=>selectedId
+      });
       el("desktop-close").hidden=false;
       el("desktop-caption").textContent=b.textContent;
       el("desktop-close").focus({preventScroll:true});
@@ -6559,6 +6566,7 @@ function renderPort(root,pc,send,busy){
 
   const pcAutoState={key:"",busy:false,data:null,readReq:0,writeToken:0};
   const pcAutoFlags=[
+    ["trpg_auto","跑团桌自主开团 / 续跑长线"],
     ["store_play_auto","空闲时自主玩个人库单机并写短评（每日 1 次）"],
     ["store_browse_auto","空闲时自主逛单机商城加愿望单（绝不花钱，每日 1 次）"],
     ["store_buy_auto","允许趁打折或闲钱充裕时自主买断愿望单游戏（严守保底与心愿，每日 1 款）"],
@@ -7092,6 +7100,7 @@ function renderPort(root,pc,send,busy){
     placesVersion++;
     el("places-list").replaceChildren();
     connectionVersion++;
+    if(["tavern","trpg"].includes(bay.dataset.window)) openPane("library");
     resolvedDestination = null;
     ownerSchedule = economyData = careerData = transportData = null;
     el("festival-form").hidden=true;

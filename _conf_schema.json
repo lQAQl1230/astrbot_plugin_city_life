@@ -364,6 +364,11 @@
     "type": "bool",
     "default": true
   },
+  "owner_user_ids": {
+    "description": "主人私聊用户 ID 列表，例如 QQ 号。留空时仅允许 AstrBot 管理员私聊触发主人状态观测与生活工具。",
+    "type": "list",
+    "default": []
+  },
   "enable_owner_observation": {
     "description": "从私聊自动识别主人当前状态",
     "type": "bool",
