@@ -1,8 +1,8 @@
 name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
-desc: AI 伙伴真实城市动态生活 5.2.0 正式版：新增虚拟电脑「迷你酒馆（角色扮演/自创角色卡/室友自主应约续局/SillyTavern JSON&PNG 导入）」与「跑团桌 TRPG（COC/DND 双规则真随机落账/短团与长线战役分章休整/主人或桌宠轮值 KP/自创模组）」、主人状态双防线自动更新（口语识别+LLM 主动工具+主人私聊 ID 配置）、以及酒馆/跑团情绪反馈与心智印记闭环；全面保留 5.1 节假日放假、双后端生图与四格漫画、星邮树洞与电脑 2.0。
+desc: 城市生活 5.3.0：Tier B 面板焕新，新增一级「设置」导航。虚拟手机采用仿深色 QQ 的消息列表与气泡对话，所有 App 优化真实感并去重。16:9 macOS 风格虚拟电脑支持自定义壁纸（/api/v2/pc/wallpaper）。客厅新增 21:9 曲面带鱼屏智能电视，支持自定义背景（/api/v2/tv/wallpaper）、本地、在线及 JSON 电影片库导入与桌宠自主观影。NS、PS5、Xbox 三款主机按现实全价出售，无折扣，配有 24 款独占游戏。主机与游戏愿望单同步，桌宠自主决定是否购买。完整保留 5.2 的迷你酒馆、跑团桌 TRPG、主人状态双防线与情绪及心智联动。
 author: QAQ
-version: 5.2.0
+version: 5.3.0
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel

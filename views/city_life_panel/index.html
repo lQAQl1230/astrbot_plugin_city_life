@@ -5,14 +5,17 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f6ef">
   <title>城市生活控制台</title>
-  <link rel="stylesheet" href="style.css?v=5.0.4-trpg">
+  <link rel="stylesheet" href="style.css?v=5.2.0-ratio3">
+  <link rel="stylesheet" href="tv_theme.css?v=5.2.0-tv6">
   <script src="api.js?v=20261219i" defer></script>
   <script src="realworld_map.js?v=20261219i" defer></script>
   <script src="wallet.js?v=4.6.0-b2" defer></script>
   <script src="map_layers.js?v=4.6.0-b2" defer></script>
   <script src="tavern_ui.js?v=2" defer></script>
   <script src="trpg_ui.js?v=3" defer></script>
-  <script src="app.js?v=5.0.4-trpg" defer></script>
+  <script src="tv_assets.js?v=5.2.0-tv1" defer></script>
+  <script src="tv_ui.js?v=5.2.0-tv2" defer></script>
+  <script src="app.js?v=5.2.0-mac3" defer></script>
   <script src="comic_ui.js?v=5.0.3" defer></script>
   <script src="starpost_ui.js?v=5.0.3" defer></script>
 </head>
@@ -22,29 +25,41 @@
       <div class="compact-identity"><span id="topbar-chibi" class="chibi-avatar is-hajimi" aria-hidden="true"><img id="topbar-chibi-img" src="pet_hajimi_avatar.png" alt=""></span><div><strong id="companion-name">哈基米</strong><span id="current-place">等待定位</span></div></div>
       <span id="compact-weather" class="weather-pill">天气等待更新</span>
       <span id="compact-summary" aria-live="polite">正在连接城市引擎</span>
+      <details id="connect-menu" class="connect-menu">
+        <summary aria-label="连接与角色设置"><span aria-hidden="true">⚙</span> 连接</summary>
+        <div class="connect-pop">
+          <div class="window-tools">
+            <div><span class="title-motif" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg></span><strong id="city-title">城市生活控制台</strong><span class="subtle">多伙伴联动地图</span></div>
+            <label class="engine-field">引擎地址 <input id="engine-url" type="url" placeholder="同源 /api，失败自动尝试 127.0.0.1:8765"></label>
+            <label>角色 <select id="character"><option value="hajimi">哈基米</option><option value="dafeiyu">大肥鱼</option><option value="gpt">GPT</option><option value="mang">芒</option></select></label>
+            <span id="source-badge" class="source-badge" aria-live="polite">正在连接</span>
+            <button id="refresh" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 7v5h-5"/><path d="M19.5 12a7.5 7.5 0 1 0-2 5.1"/></svg><span>刷新</span></button>
+          </div>
+        </div>
+      </details>
       <button id="toggle-window" type="button" aria-expanded="true" aria-controls="widget-content">收起成一条</button>
     </header>
 
     <div id="widget-content">
-      <div class="window-tools">
-        <div><span class="title-motif" aria-hidden="true"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" focusable="false"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg></span><strong id="city-title">城市生活控制台</strong><span class="subtle">多伙伴联动地图</span></div>
-        <label class="engine-field">引擎地址 <input id="engine-url" type="url" placeholder="同源 /api，失败自动尝试 127.0.0.1:8765"></label>
-        <label>角色 <select id="character"><option value="hajimi">哈基米</option><option value="dafeiyu">大肥鱼</option><option value="gpt">GPT</option><option value="mang">芒</option></select></label>
-        <span id="source-badge" class="source-badge" aria-live="polite">正在连接</span>
-        <button id="refresh" type="button"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 7v5h-5"/><path d="M19.5 12a7.5 7.5 0 1 0-2 5.1"/></svg><span>刷新</span></button>
-      </div>
+      <nav class="life-nav" aria-label="城市生活一级入口">
+        <button type="button" class="life-nav-btn is-active" data-group="city" aria-pressed="true">城市</button>
+        <button type="button" class="life-nav-btn" data-group="today" aria-pressed="false">今日</button>
+        <button type="button" class="life-nav-btn" data-group="digital" aria-pressed="false">数字世界</button>
+        <button type="button" class="life-nav-btn" data-group="life" aria-pressed="false">生活</button>
+        <button type="button" class="life-nav-btn" data-group="settings" aria-pressed="false">设置</button>
+      </nav>
 
       <nav class="tabs" aria-label="城市生活扩展标签页" role="tablist">
-        <button class="tab is-active" data-tab="map" role="tab" aria-selected="true" aria-controls="tab-map" title="地图与自设地点"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg><span>地图</span></button>
-        <button class="tab" id="home-tab" data-tab="home" role="tab" aria-selected="false" aria-controls="tab-home"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z"/></svg><span>合租小窝</span></button>
-        <button class="tab" data-tab="status" role="tab" aria-selected="false" aria-controls="tab-status" title="今日状态"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg><span>今日</span></button>
-        <button class="tab" id="digital-tab" data-tab="digital" role="tab" aria-selected="false" aria-controls="tab-digital"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg>数字生活</button>
-        <button class="tab" data-tab="settings" role="tab" aria-selected="false" aria-controls="tab-settings" title="导图与扩展设置"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h7M15 7h5M4 17h3M11 17h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>设置</span></button>
-        <button class="tab" data-tab="owner" role="tab" aria-selected="false" aria-controls="tab-owner" title="我的时间表"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M7 15h3M7 18h6"/></svg><span>时间表</span></button>
-        <button class="tab" data-tab="economy" role="tab" aria-selected="false" aria-controls="tab-economy" title="钱包、打工、借贷、梦想与远行"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v10H6a3 3 0 0 1-3-3V7"/><path d="M20 12h-5a2 2 0 0 0 0 4h5"/></svg><span>生活钱包</span></button>
-        <button class="tab" data-tab="transports" role="tab" aria-selected="false" aria-controls="tab-transports" title="交通方式工具设置"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 11h14M9 3v8M7 19l-2 3M17 19l2 3M8 15h1M15 15h1"/></svg><span>交通</span></button>
-        <button class="tab" data-tab="places" role="tab" aria-selected="false" aria-controls="tab-places" title="真实世界地点与实景参考图"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg><span>真实世界</span></button>
-        <button class="tab" id="starpost-tab" data-tab="starpost" role="tab" aria-selected="false" aria-controls="tab-starpost" title="只给自己的星邮树洞留言板，桌宠做你的专属听众"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>星邮树洞</span></button>
+        <button class="tab is-active" data-tab="map" data-group="city" role="tab" aria-selected="true" aria-controls="tab-map" title="地图与自设地点"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3Z"/><path d="M9 3v15M15 6v15"/></svg><span>地图</span></button>
+        <button class="tab" id="home-tab" data-tab="home" data-group="city" role="tab" aria-selected="false" aria-controls="tab-home"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M3 10 12 3l9 7v11h-7v-7h-4v7H3Z"/></svg><span>合租小窝</span></button>
+        <button class="tab" data-tab="places" data-group="city" role="tab" aria-selected="false" aria-controls="tab-places" title="真实世界地点与实景参考图"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="9"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a14 14 0 0 0 0 18M12 3a14 14 0 0 1 0 18"/></svg><span>真实世界</span></button>
+        <button class="tab" data-tab="status" data-group="today" role="tab" aria-selected="false" aria-controls="tab-status" title="今日状态"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5 19 19M5 19l1.5-1.5M17.5 6.5 19 5"/></svg><span>今日</span></button>
+        <button class="tab" id="digital-tab" data-tab="digital" data-group="digital" role="tab" aria-selected="false" aria-controls="tab-digital"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="5" y="2" width="14" height="20" rx="3"/><path d="M10 18h4"/></svg>数字生活</button>
+        <button class="tab" data-tab="economy" data-group="life" role="tab" aria-selected="false" aria-controls="tab-economy" title="钱包、打工、借贷、梦想与远行"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M20 8V6a2 2 0 0 0-2-2H6a3 3 0 0 0 0 6h14v10H6a3 3 0 0 1-3-3V7"/><path d="M20 12h-5a2 2 0 0 0 0 4h5"/></svg><span>生活钱包</span></button>
+        <button class="tab" id="starpost-tab" data-tab="starpost" data-group="life" role="tab" aria-selected="false" aria-controls="tab-starpost" title="只给自己的星邮树洞留言板，桌宠做你的专属听众"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="m3 7 9 6 9-6"/></svg><span>星邮树洞</span></button>
+        <button class="tab" data-tab="owner" data-group="life" role="tab" aria-selected="false" aria-controls="tab-owner" title="我的时间表"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4M17 3v4M3 11h18M7 15h3M7 18h6"/></svg><span>时间表</span></button>
+        <button class="tab" data-tab="transports" data-group="life" role="tab" aria-selected="false" aria-controls="tab-transports" title="交通方式工具设置"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><rect x="5" y="3" width="14" height="16" rx="3"/><path d="M5 11h14M9 3v8M7 19l-2 3M17 19l2 3M8 15h1M15 15h1"/></svg><span>交通</span></button>
+        <button class="tab" data-tab="settings" data-group="settings" role="tab" aria-selected="false" aria-controls="tab-settings" title="导图与扩展设置"><svg class="ui-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false"><path d="M4 7h7M15 7h5M4 17h3M11 17h9"/><circle cx="13" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg><span>设置</span></button>
       </nav>
 
       <section id="tab-map" class="tab-panel is-active" role="tabpanel" aria-labelledby="tab-map">
@@ -57,12 +72,14 @@
             </div>
             <div class="map-stage">
               <canvas id="city-map" aria-label="城市地点与伙伴当前位置地图"></canvas>
-              <div class="map-controls" aria-label="地图缩放"><button id="zoom-in" type="button" aria-label="放大">＋</button><button id="zoom-out" type="button" aria-label="缩小">−</button><button id="recenter" type="button">回到全图</button><output id="zoom-level">1.0x</output></div>
+              <div class="map-controls" aria-label="地图缩放"><button id="zoom-in" type="button" aria-label="放大" title="放大">＋</button><button id="zoom-out" type="button" aria-label="缩小" title="缩小">−</button><button id="recenter" type="button" aria-label="回到全图" title="回到全图">全图</button><output id="zoom-level">1.0x</output></div>
               <div id="map-tip" class="map-tip" role="status" hidden></div>
-              <div class="map-legend" aria-label="地点类型图例"><span><i class="legend-mark home" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 1.8 1.8 7.2H3.5V14h9V7.2h1.7L8 1.8Z" fill="#e56b4e"/><rect x="4.3" y="7.5" width="7.4" height="5.8" rx="0.8" fill="#fffaf0"/><rect x="6.7" y="9.4" width="2.6" height="3.9" rx="0.5" fill="#c77656"/></svg></i>家</span><span><i class="legend-mark metro">M</i>地铁站</span><span><i class="legend-mark bus-stop">B</i>公交站</span><span><i class="legend-mark park"></i>公园</span><span><i class="legend-mark mall"></i>商圈</span><span><i class="legend-mark food-street"></i>小吃街</span></div>
-              <div class="map-scale"><span></span><small>约 1 公里</small></div>
+              <div class="map-legend-wrap">
+                <button id="map-legend-toggle" class="map-legend-toggle" type="button" aria-expanded="false" aria-controls="map-legend"><span aria-hidden="true">▸</span> 图例</button>
+                <div id="map-legend" class="map-legend" aria-label="地点类型图例" hidden><span><i class="legend-mark home" aria-hidden="true"><svg viewBox="0 0 16 16" width="12" height="12"><path d="M8 1.8 1.8 7.2H3.5V14h9V7.2h1.7L8 1.8Z" fill="#e56b4e"/><rect x="4.3" y="7.5" width="7.4" height="5.8" rx="0.8" fill="#fffaf0"/><rect x="6.7" y="9.4" width="2.6" height="3.9" rx="0.5" fill="#c77656"/></svg></i>家</span><span><i class="legend-mark metro">M</i>地铁站</span><span><i class="legend-mark bus-stop">B</i>公交站</span><span><i class="legend-mark park"></i>公园</span><span><i class="legend-mark mall"></i>商圈</span><span><i class="legend-mark food-street"></i>小吃街</span></div>
+              </div>
             </div>
-            <footer class="map-footer"><span><span class="live-dot"></span><span id="updated-at">等待首次更新</span></span><span id="map-source">坐标范围 0 – 1000</span></footer>
+            <footer class="map-footer"><span><span class="live-dot"></span><span id="updated-at">等待首次更新</span></span><span id="map-source">坐标范围 0 – 1000</span><div class="map-scale"><span></span><small>约 1 公里</small></div></footer>
           </section>
           <aside class="poi-panel" aria-label="自设地点列表">
             <div class="section-heading"><h2>自设地点</h2><span id="poi-count">0 个</span></div>
@@ -75,20 +92,28 @@
       <section id="tab-home" class="tab-panel" role="tabpanel" aria-labelledby="home-tab" hidden></section>
       <section id="tab-starpost" class="tab-panel" role="tabpanel" aria-labelledby="starpost-tab" hidden></section>
       <section id="tab-status" class="tab-panel" role="tabpanel" aria-labelledby="tab-status" hidden>
-        <div class="status-actions"><button id="generate-plan" class="primary" type="button">生成今日剧本 / 仅刷新后续安排</button><button id="generate-tomorrow" type="button">提前准备 / 刷新明日剧本</button><label class="check-row" title="勾选后生成剧本时会同步让 ComfyUI 准备对应场景图"><input id="plan-with-images" type="checkbox">同时让 ComfyUI 准备配图</label><button id="reject-plan" type="button">驳回微调意见</button><button id="backup" type="button">立即异地备份</button><span id="plan-retries"></span><span id="action-status" class="subtle" aria-live="polite"></span></div>
-        <div class="status-layout">
-          <aside class="sidebar" aria-label="今日四块城市生活信息">
-            <section class="weather-card" aria-labelledby="weather-heading"><h2 id="weather-heading">实时天气</h2><div class="weather-reading"><strong id="temperature">—°C</strong><span id="weather-city">天气等待更新</span><span id="rain-status">降雨等待更新</span></div><p id="weather-detail">等待天气信息</p></section>
-            <section class="schedule-card" aria-labelledby="schedule-heading"><div class="section-heading"><h2 id="schedule-heading">当天行程块</h2><span id="plan-date"></span></div><div id="timeline" class="timeline"><p class="empty-state">等待今日行程</p></div></section>
-            <section class="memories-card" aria-labelledby="memories-heading"><h2 id="memories-heading">近期三类记忆清单</h2><h3>最近去过的地方</h3><ul id="memories-location" class="note-list"></ul><h3>最近的同行与交往</h3><ul id="memories-relation" class="note-list"></ul><h3>最近的心情与小事</h3><ul id="memories-mood" class="note-list"></ul></section>
-            <section class="meetup-card" aria-labelledby="meetup-heading"><h2 id="meetup-heading">同城动态摘要</h2><p id="meetup-summary">今天各自慢慢逛，暂时没有新的同城约定。</p><ul id="city-updates" class="note-list"></ul></section>
+        <div class="status-actions"><button id="generate-plan" class="primary" type="button">生成今日剧本 / 仅刷新后续安排</button><button id="generate-tomorrow" class="btn-outline" type="button">提前准备 / 刷新明日剧本</button><label class="check-row" title="勾选后生成剧本时会同步让 ComfyUI 准备对应场景图"><input id="plan-with-images" type="checkbox">同时让 ComfyUI 准备配图</label><button id="reject-plan" class="btn-text" type="button">驳回微调意见</button><button id="backup" class="btn-text" type="button">立即异地备份</button><span id="plan-retries"></span><span id="action-status" class="subtle" aria-live="polite"></span></div>
+        <div class="today-grid">
+          <div class="today-main">
+            <section class="weather-card today-card" aria-labelledby="weather-heading"><h2 id="weather-heading">实时天气</h2><div class="weather-reading"><strong id="temperature">—°C</strong><span id="weather-city">天气等待更新</span><span id="rain-status">降雨等待更新</span></div><p id="weather-detail">等待天气信息</p></section>
+            <section class="schedule-card today-card" aria-labelledby="schedule-heading"><div class="section-heading"><h2 id="schedule-heading">当天行程块</h2><span id="plan-date"></span></div><div id="timeline" class="timeline"><p class="empty-state">等待今日行程</p></div></section>
+          </div>
+          <aside class="sidebar today-side" aria-label="同城动态与近期记忆">
+            <section class="meetup-card today-card" aria-labelledby="meetup-heading"><h2 id="meetup-heading">同城动态摘要</h2><p id="meetup-summary">今天各自慢慢逛，暂时没有新的同城约定。</p><ul id="city-updates" class="note-list"></ul></section>
+            <section class="memories-card today-card" aria-labelledby="memories-heading"><h2 id="memories-heading">近期三类记忆清单</h2><h3>最近去过的地方</h3><ul id="memories-location" class="note-list"></ul><h3>最近的同行与交往</h3><ul id="memories-relation" class="note-list"></ul><h3>最近的心情与小事</h3><ul id="memories-mood" class="note-list"></ul></section>
           </aside>
+        </div>
+        <div class="today-more">
+          <div class="seg-control" role="tablist" aria-label="明日剧本与本周回顾">
+            <button type="button" class="seg-btn is-active" data-more="tomorrow" role="tab" aria-selected="true" aria-controls="tomorrow-card">明日剧本</button>
+            <button type="button" class="seg-btn" data-more="week" role="tab" aria-selected="false" aria-controls="week-card">本周回顾</button>
+          </div>
           <section id="tomorrow-card" class="tomorrow-panel" aria-labelledby="tomorrow-heading">
             <div class="section-heading"><h2 id="tomorrow-heading">明日剧本卡（提前一天准备）</h2><div><span id="tomorrow-date" class="subtle"></span> <span id="tomorrow-badge" class="tomorrow-badge">尚未提前准备</span></div></div>
             <p id="tomorrow-meetup" class="hint">可随时点击上方「提前准备明日剧本」，先生成明天的双伙伴行程和同城偶遇草稿，再按需驳回微调。</p>
             <div id="tomorrow-timeline" class="tomorrow-grid"><p class="empty-state">明天的剧本还未提前生成，默认会在每晚 22:30 自动准备，也可以现在提前生成。</p></div>
           </section>
-          <section id="week-card" class="tomorrow-panel" aria-labelledby="week-heading">
+          <section id="week-card" class="tomorrow-panel" aria-labelledby="week-heading" hidden>
             <div class="section-heading">
               <h2 id="week-heading">本周回顾</h2>
               <div><span id="week-range" class="subtle"></span> <button id="week-generate" class="primary" type="button">生成本周卡片</button></div>
@@ -96,25 +121,30 @@
             <p id="week-hint" class="hint">汇总这一周去过哪、花了多少、遇见谁。</p>
             <div id="week-content"></div>
           </section>
-          <section id="comic-card" class="tomorrow-panel" aria-labelledby="comic-heading">
-            <div class="section-heading">
-              <h2 id="comic-heading">四格回忆漫画册</h2>
-              <div><span id="comic-quota-badge" class="subtle"></span> <button id="comic-refresh" type="button">刷新漫画册</button></div>
-            </div>
-            <p id="comic-hint" class="hint">从真实发生过的行程或记忆生成「起/承/转/合」四格分镜，支持单格重画（不重复扣周额度）、2×2/1×4 排版与高清 PNG 导出，默认私密收藏，仅在手动点击分享时发布。</p>
-            <div class="comic-toolbar" style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0">
-              <label style="flex:1;min-width:180px">取材事件 <select id="comic-event-select" style="width:100%"></select></label>
-              <label>排版 <select id="comic-layout"><option value="2x2">2×2 经典四格</option><option value="1x4">1×4 竖版条漫</option></select></label>
-              <label>漫画画风 <select id="comic-style"><option value="cel">明亮赛璐璐四格</option><option value="ba">蔚蓝档案四格</option><option value="anime">标准日漫四格</option><option value="chibi">Q版萌系四格</option></select></label>
-              <label>气泡样式 <select id="comic-bubble"><option value="outside">框外跨边气泡（0%遮挡）</option><option value="smart_v">画内竖排避让气泡</option><option value="smart_h">画内横排避让气泡</option></select></label>
-              <label>绘制模式 <select id="comic-mode"><option value="four_panel">逐格合成（清晰中文气泡）</option><option value="cloud_direct">云端直出四格（单次调用）</option></select></label>
-              <label>生图后端 <select id="comic-backend"><option value="">跟随全局设置</option><option value="comfy">本地 ComfyUI</option><option value="cloud">云端生图 (OpenAI 兼容)</option></select></label>
-              <button id="comic-create" class="primary" type="button">生成四格分镜草稿</button>
-            </div>
-            <p id="comic-status" class="subtle" role="status" aria-live="polite"></p>
-            <div id="comic-list" style="display:grid;gap:14px;margin-top:10px"></div>
-          </section>
         </div>
+        <section id="comic-card" class="tomorrow-panel comic-card" aria-labelledby="comic-heading">
+          <div class="section-heading">
+            <h2 id="comic-heading">四格回忆漫画册</h2>
+            <div><span id="comic-quota-badge" class="subtle"></span> <button id="comic-refresh" type="button">刷新漫画册</button></div>
+          </div>
+          <p id="comic-hint" class="hint">从真实发生过的行程或记忆生成「起/承/转/合」四格分镜，支持单格重画（不重复扣周额度）、2×2/1×4 排版与高清 PNG 导出，默认私密收藏，仅在手动点击分享时发布。</p>
+          <div class="comic-toolbar">
+            <label class="comic-event-field">取材事件 <select id="comic-event-select"></select></label>
+            <button id="comic-create" class="primary" type="button">生成四格分镜草稿</button>
+            <details class="comic-advanced">
+              <summary>高级绘图设置</summary>
+              <div class="comic-advanced-grid">
+                <label>排版 <select id="comic-layout"><option value="2x2">2×2 经典四格</option><option value="1x4">1×4 竖版条漫</option></select></label>
+                <label>漫画画风 <select id="comic-style"><option value="cel">明亮赛璐璐四格</option><option value="ba">蔚蓝档案四格</option><option value="anime">标准日漫四格</option><option value="chibi">Q版萌系四格</option></select></label>
+                <label>气泡样式 <select id="comic-bubble"><option value="outside">框外跨边气泡（0%遮挡）</option><option value="smart_v">画内竖排避让气泡</option><option value="smart_h">画内横排避让气泡</option></select></label>
+                <label>绘制模式 <select id="comic-mode"><option value="four_panel">逐格合成（清晰中文气泡）</option><option value="cloud_direct">云端直出四格（单次调用）</option></select></label>
+                <label>生图后端 <select id="comic-backend"><option value="">跟随全局设置</option><option value="comfy">本地 ComfyUI</option><option value="cloud">云端生图 (OpenAI 兼容)</option></select></label>
+              </div>
+            </details>
+          </div>
+          <p id="comic-status" class="subtle" role="status" aria-live="polite"></p>
+          <div id="comic-list"></div>
+        </section>
         <div id="feedback-dialog" class="inline-dialog" hidden><label for="feedback">微调意见</label><textarea id="feedback" maxlength="500" placeholder="例如：下午想改成室内安静活动"></textarea><div><button id="feedback-submit" class="primary" type="button">提交驳回意见</button><button id="feedback-cancel" type="button">取消</button></div></div>
       </section>
 
@@ -152,6 +182,82 @@
         </details>
         </div>
         <div id="bay" data-device="phone" data-pane="home">
+          <section id="tv-shell" hidden aria-label="客厅智能电视">
+            <header class="tv-topbar">
+              <strong class="tv-brand">星海湾 · 客厅电视</strong>
+              <span id="tv-owner" class="tv-owner"></span>
+              <span class="tv-date"></span><time class="tv-clock"></time>
+            </header>
+            <div id="tv-banner" class="tv-banner" hidden></div>
+            <div id="tv-status" class="tv-status" role="status" hidden></div>
+            <div class="tv-workspace">
+              <nav class="tv-sidebar" aria-label="电视应用"></nav>
+              <div class="tv-stage">
+                <section id="tv-page-home" class="tv-page tv-home" data-tv-page="home"></section>
+                <section id="tv-page-movies" class="tv-page tv-movies" data-tv-page="movies" hidden>
+                  <div id="tv-player" class="tv-player" hidden></div>
+                  <details class="tv-card tv-import" id="tv-import">
+                    <summary>导入电影</summary>
+                    <form id="tv-import-form" class="tv-import-form">
+                      <label>本地视频<input id="tv-local-file" type="file" accept="video/*"></label>
+                      <small>选择即可在本机播放。只保存影片资料，再次打开时需重新选择文件。</small>
+                      <label>片名<input name="title" id="tv-movie-title" maxlength="100" required></label>
+                      <label>类型<input name="genre" maxlength="32" placeholder="例如 科幻"></label>
+                      <label>片长（分钟）<input name="duration_min" type="number" min="1" max="1440" value="90" required></label>
+                      <label>在线地址（可选）<input name="source_url" type="url" maxlength="2048" placeholder="https://…"></label>
+                      <label>简介<textarea name="synopsis" maxlength="1000" rows="2"></textarea></label>
+                      <button type="submit" class="tv-btn tv-primary">保存到共享片库</button>
+                      <button type="reset" class="tv-btn">清空</button>
+                    </form>
+                    <label>批量导入（最多 20 部）<textarea id="tv-pack" rows="3" placeholder='[{"title":"星光","genre":"科幻","duration_min":95}]'></textarea></label>
+                    <button type="button" class="tv-btn" id="tv-pack-save">导入 JSON 片单</button>
+                  </details>
+                  <div id="tv-movie-friends" class="tv-friends"></div>
+                  <div id="tv-shelf" class="tv-movie-grid"></div>
+                  <section id="tv-watch-history" class="tv-history"></section>
+                </section>
+                <section id="tv-page-consoles" class="tv-page tv-consoles" data-tv-page="consoles" hidden></section>
+                <section id="tv-page-settings" class="tv-page tv-settings" data-tv-page="settings" hidden>
+                  <div class="tv-settings-grid">
+                    <section class="tv-card tv-wallpaper-card">
+                      <h3>电视背景</h3>
+                      <div class="tv-wallpaper-preview"></div>
+                      <input id="tv-wallpaper-input" type="file" accept="image/png,image/jpeg,image/webp" aria-label="选择电视背景图片">
+                      <button type="button" class="tv-btn" id="tv-wallpaper-set">设置背景</button>
+                      <button type="button" class="tv-btn" id="tv-wallpaper-reset">恢复预设背景</button>
+                      <p id="tv-wallpaper-status" role="status"></p>
+                      <div class="tv-themes" id="tv-themes"></div>
+                    </section>
+                    <section class="tv-card tv-autonomy">
+                      <h3>空闲时的安排</h3>
+                      <label><input type="checkbox" id="tv-auto-movie">允许桌宠空闲时自己看电影</label>
+                      <label><input type="checkbox" id="tv-auto-console">允许桌宠空闲时逛主机商城、加入愿望单并自主决定购机/买游戏</label>
+                      <p>每天各限一次；桌宠会把看中的 NS / PS5 / Xbox 主机或独占游戏加入愿望单并同步到心愿进度，攒够安全余量后自行决定是否原价购入。</p>
+                    </section>
+                  </div>
+                </section>
+                <section id="tv-native-slot" class="tv-page tv-native" data-tv-page="native" hidden>
+                  <p id="tv-native-hint" hidden>伙伴邀约与手记暂不可用，请检查数字生活开关。</p>
+                </section>
+              </div>
+            </div>
+          </section>
+          <header id="mac-menubar" aria-label="macOS 菜单栏">
+            <div class="mac-menubar-left">
+              <span class="mac-logo" aria-hidden="true"><svg viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 2.6c.9-1 2.1-1.3 3.1-1.1.1 1-.3 2.1-1.1 3-.8.9-2 1.4-3.1 1.3-.1-1 .3-2.2 1.1-3.2ZM15.6 6.3c-1.3 0-2.4.8-3.2.8-.9 0-2.1-.8-3.5-.7-1.8.1-3.5 1.1-4.4 2.7-1.9 3.2-.5 8 1.3 10.6.9 1.3 1.9 2.7 3.3 2.6 1.3-.1 1.8-.8 3.4-.8s2 .8 3.4.8c1.4 0 2.3-1.3 3.2-2.6.7-1 1.2-2 1.6-3.1-3.1-1.2-3.6-5.6-.6-7.3-1-1.8-2.9-2.9-4.5-3Z"/></svg></span>
+              <strong id="mac-app-name">访达</strong>
+              <span class="mac-menu-links" aria-hidden="true"><span>文件</span><span>编辑</span><span>显示</span></span>
+              <button type="button" id="mac-window-menu" class="mac-menu-link" title="有窗口打开时回到桌面">窗口</button>
+            </div>
+            <div class="mac-menubar-right">
+              <button type="button" id="mac-wallpaper-quick" title="更换桌面壁纸"><svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="none" stroke="currentColor" stroke-width="1.7"/><circle cx="8.4" cy="10" r="1.5" fill="currentColor"/><path d="M4.5 17.2 9.6 12l3.6 3.8 2.7-2.6 3.6 3.6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span>壁纸</span></button>
+              <span class="mac-status-icons" aria-hidden="true">
+                <svg viewBox="0 0 24 24" focusable="false"><path d="M2.5 8.8a14 14 0 0 1 19 0M5.6 12a9.6 9.6 0 0 1 12.8 0M8.7 15.2a5.2 5.2 0 0 1 6.6 0" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/><circle cx="12" cy="18.6" r="1.4" fill="currentColor"/></svg>
+                <svg viewBox="0 0 24 24" focusable="false"><rect x="3" y="4" width="18" height="7" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7" cy="7.5" r="1.6" fill="currentColor"/><rect x="3" y="13" width="18" height="7" rx="3.5" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="17" cy="16.5" r="1.6" fill="currentColor"/></svg>
+              </span>
+              <time id="mac-clock"></time>
+            </div>
+          </header>
           <aside id="device-home">
             <div class="bay-sky">
               <time id="phone-clock"></time>
@@ -178,7 +284,15 @@
           <div id="phone-nav" hidden><button type="button" id="phone-back">‹ 首页</button><strong id="phone-title"></strong></div>
           <div id="phone-subtabs" hidden></div>
           <div id="bay-body">
-            <div id="desktop-bar"><strong id="desktop-caption"></strong><button id="desktop-close" type="button" hidden>返回桌面 ×</button></div>
+            <div id="desktop-bar">
+              <div class="mac-lights">
+                <button id="desktop-close" class="mac-light mac-close" type="button" hidden title="关闭窗口，返回桌面" aria-label="关闭窗口，返回桌面"></button>
+                <button id="mac-min" class="mac-light mac-min" type="button" title="最小化到桌面" aria-label="最小化到桌面"></button>
+                <button id="mac-zoom" class="mac-light mac-zoom" type="button" title="切换窗口宽度" aria-label="切换窗口宽度"></button>
+              </div>
+              <strong id="desktop-caption"></strong>
+              <span class="mac-title-space" aria-hidden="true"></span>
+            </div>
             <p id="desk-message" role="status"></p>
             <details id="material-box" data-view="home library" hidden>
               <summary><b id="material-heading">来自电脑</b>　<span>仅此伙伴 · 本机查看</span></summary>
@@ -211,121 +325,182 @@
             <div id="phone-scene">
               <section data-view="home">
                 <div id="city-pocket" hidden>
-                  <details id="echo-box" hidden>
-                    <summary>情绪与记忆 · 数字生活 <span id="echo-status"></span></summary>
-                    <label><input id="echo-switch" type="checkbox" disabled> 让数字生活影响心情与记忆</label>
-                    <small>完成专栏改稿、读到作品点评、参与三人以上群聊时，仅向本机情绪插件提交固定摘要。每天最多尝试两次，同类一次。游戏与视频单独设置。</small>
-                    <p id="echo-events" role="status"></p>
-                  </details>
-                  <details id="pocket-novel">
-                    <summary>口袋小说</summary>
-                    <div id="novel-shelf"></div><div id="novel-reader"></div>
-                    <input id="novel-title" aria-label="书名" maxlength="120" placeholder="书名">
-                    <textarea id="novel-text" maxlength="1000000" placeholder="粘贴有权使用的 TXT 正文"></textarea>
-                    <small>最多导入前 12 章，每章保留前 12000 字。书架共缓存 12 章，优先清理已读章节。</small>
-                    <button id="novel-import" type="button">导入 TXT</button>
-                    <p id="novel-status" role="status"></p>
-                  </details>
-                  <details id="pocket-memo">
-                    <summary>随手记与摘抄本</summary>
-                    <textarea id="memo-text" maxlength="4000" placeholder="写下灵感"></textarea>
-                    <button id="memo-add" type="button">保存</button>
-                    <p id="memo-status" role="status"></p><div id="memo-list"></div>
-                  </details>
-                  <details id="post-friends">
-                    <summary>星邮 · 外部好友 <span id="post-count"></span></summary>
-                    <div class="material-bar"><strong id="post-who"></strong><button id="post-refresh" type="button">同步好友</button></div>
-                    <small id="post-state" role="status"></small>
-                    <small>仅显示外部好友。新来信按会话提醒，首次同步不追溯。每次核对最近 15 条，手动标记只影响城市手机。</small>
-                    <div id="post-people"></div>
-                    <section id="post-thread" hidden>
-                      <div class="material-bar"><strong id="post-name"></strong><button id="post-mark" type="button">本机标为已读</button></div>
-                      <div id="post-rows"></div>
-                    </section>
-                  </details>
-                  <details id="real-qq">
-                    <summary>真实 QQ · 私聊预览 <span id="qq-state"></span></summary>
-                    <small>本机只读 · 仅展示最近 10 条新私聊，联系人按连接期间的收信顺序编号。不会标记 QQ 已读。</small>
-                    <div id="qq-items" style="overflow-wrap:anywhere;max-height:18rem;overflow:auto"></div>
-                  </details>
-                  <details id="pocket-group">
-                    <summary>虚拟 QQ · 同城小群 <span id="circle-count"></span></summary>
-                    <label><input type="checkbox" id="circle-on"> 空闲时加入同城群聊</label>
-                    <small id="circle-state"></small>
-                    <div id="circle-list" style="overflow-wrap:anywhere;max-height:18rem;overflow:auto"></div>
-                    <button type="button" id="circle-read">标记群聊已读</button>
-                  </details>
-                  <details id="pocket-inbox">
-                    <summary>虚拟 QQ <span id="pocket-badge"></span></summary>
-                    <label><input type="checkbox" id="pocket-switch"> 空闲时和同城伙伴自主聊天</label>
-                    <small id="pocket-hint"></small>
-                    <label><input type="checkbox" id="pocket-ai-mail"> 用娱乐模型自主选人、写私信</label>
-                    <small id="pocket-ai-mail-info"></small>
-                    <label><input type="checkbox" id="pocket-works"> 分享专栏与交流写作心得</label>
-                    <small id="pocket-works-info"></small>
-                    <label><input type="checkbox" id="pocket-multi"> 多轮聊天与共同经历</label>
-                    <small id="pocket-turns"></small>
-                    <details id="pocket-shared"><summary>共同经历 <span id="pocket-shared-count"></span></summary>
-                      <small>仅本城模拟。双方开启后记录共同活动。每天同一对伙伴首次有来有回时，熟悉度最多提升一次。</small>
-                      <div class="pocket-list" id="pocket-moments"></div>
-                    </details>
-                    <div class="pocket-list" id="pocket-mail"></div>
-                  </details>
-                  <details id="city-album">
-                    <summary>虚拟相册 <span id="album-count">本地留影</span></summary>
-                    <div class="album-tools">
-                      <button type="button" id="album-all" aria-pressed="true">全部</button>
-                      <button type="button" id="album-trip" aria-pressed="false">旅行</button>
-                      <button type="button" id="album-refresh">刷新</button>
+                  <section class="pocket-group" data-pocket-group="social" aria-label="消息社交">
+                    <h3 class="pocket-group-title">消息社交<small>星邮好友、真实 QQ 与同城聊天</small></h3>
+                    <div class="pocket-group-items">
+                      <details id="post-friends">
+                        <summary>星邮 · 外部好友 <span id="post-count"></span></summary>
+                        <div class="material-bar qq-subbar"><strong id="post-who"></strong><button id="post-refresh" type="button">同步好友</button></div>
+                        <small id="post-state" role="status" class="qq-state"></small>
+                        <small class="qq-hint">仅显示外部好友。新来信按会话提醒，首次同步不追溯。每次核对最近 15 条，手动标记只影响城市手机。</small>
+                        <div id="post-people"></div>
+                        <section id="post-thread" hidden>
+                          <div class="material-bar qq-subbar"><strong id="post-name"></strong><button id="post-mark" type="button">本机标为已读</button></div>
+                          <div id="post-rows"></div>
+                        </section>
+                      </details>
+                      <details id="real-qq">
+                        <summary>真实 QQ · 私聊预览 <span id="qq-state"></span></summary>
+                        <small class="qq-hint">本机只读 · 仅展示最近 10 条新私聊，联系人按连接期间的收信顺序编号。不会标记 QQ 已读。</small>
+                        <div id="qq-items" style="overflow-wrap:anywhere;max-height:18rem;overflow:auto"></div>
+                      </details>
+                      <details id="pocket-group">
+                        <summary>虚拟 QQ · 同城小群 <span id="circle-count"></span></summary>
+                      </details>
+                      <details id="pocket-inbox">
+                        <summary>虚拟 QQ <span id="pocket-badge"></span></summary>
+                        <div id="qq-shell" class="qq-shell">
+                          <div id="qq-home" class="qq-home">
+                            <header class="qq-top">
+                              <span class="qq-avatar qq-me-avatar" id="qq-me-avatar" aria-hidden="true"></span>
+                              <div class="qq-me-meta">
+                                <strong id="qq-me-name"></strong>
+                                <small class="qq-online"><i aria-hidden="true"></i><span id="qq-me-status">在线 · 同城</span></small>
+                              </div>
+                              <button type="button" id="qq-settings-toggle" class="qq-icon-btn" aria-expanded="false" aria-controls="qq-settings-drawer" aria-label="QQ 聊天设置" title="QQ 聊天设置">⚙</button>
+                            </header>
+                            <label class="qq-search" for="qq-search-input">
+                              <span aria-hidden="true">🔍</span>
+                              <input id="qq-search-input" type="search" placeholder="搜索联系人或聊天记录" autocomplete="off" maxlength="40">
+                            </label>
+                            <div id="qq-settings-drawer" class="qq-drawer" hidden>
+                              <div class="qq-drawer-head"><strong>QQ 聊天设置</strong><small>仅同城虚拟聊天 · 不会发送到真实 QQ</small></div>
+                              <label class="qq-toggle-row"><input type="checkbox" id="pocket-switch"><span><b>空闲时和同城伙伴自主聊天</b><small id="pocket-hint"></small></span></label>
+                              <label class="qq-toggle-row"><input type="checkbox" id="pocket-ai-mail"><span><b>用娱乐模型自主选人、写私信</b><small id="pocket-ai-mail-info"></small></span></label>
+                              <label class="qq-toggle-row"><input type="checkbox" id="pocket-works"><span><b>分享专栏与交流写作心得</b><small id="pocket-works-info"></small></span></label>
+                              <label class="qq-toggle-row"><input type="checkbox" id="pocket-multi"><span><b>多轮聊天与共同经历</b><small id="pocket-turns"></small></span></label>
+                              <label class="qq-toggle-row"><input type="checkbox" id="circle-on"><span><b>空闲时加入同城群聊</b><small id="circle-state"></small></span></label>
+                              <div class="qq-drawer-actions"><button type="button" id="circle-read">标记群聊已读</button></div>
+                              <details id="pocket-shared"><summary>共同经历 <span id="pocket-shared-count"></span></summary>
+                                <small>仅本城模拟。双方开启后记录共同活动。每天同一对伙伴首次有来有回时，熟悉度最多提升一次。</small>
+                                <div class="pocket-list" id="pocket-moments"></div>
+                              </details>
+                            </div>
+                            <div id="qq-list" class="qq-list" role="list" aria-label="会话列表"></div>
+                            <div id="qq-empty" class="qq-empty" hidden></div>
+                          </div>
+                          <section id="qq-thread" class="qq-thread" hidden aria-label="聊天">
+                            <header class="qq-thread-top">
+                              <button type="button" id="qq-thread-back">‹ 返回</button>
+                              <div class="qq-thread-who"><strong id="qq-thread-name"></strong><small id="qq-thread-sub"></small></div>
+                              <button type="button" id="qq-thread-read" class="qq-thread-read" hidden>标为已读</button>
+                            </header>
+                            <div id="qq-stream" class="qq-stream">
+                              <div class="pocket-list" id="pocket-mail"></div>
+                              <div class="pocket-list" id="circle-list"></div>
+                            </div>
+                            <footer class="qq-thread-foot">
+                              <span id="qq-thread-foot-text">同城自主聊天模式 · 点击右上角 ⚙ 调整</span>
+                              <button type="button" id="qq-thread-moments" hidden>共同经历</button>
+                              <button type="button" id="qq-thread-allread" hidden>全部已读</button>
+                            </footer>
+                          </section>
+                        </div>
+                      </details>
                     </div>
-                    <div class="album-tools">
-                      <input type="date" id="album-date" aria-label="查看指定日期的照片">
-                      <button type="button" id="album-recent">近 30 天</button>
+                  </section>
+                  <section class="pocket-group" data-pocket-group="notes" aria-label="随身记录">
+                    <h3 class="pocket-group-title">随身记录<small>随手记、摘抄与城市记事本</small></h3>
+                    <div class="pocket-group-items">
+                      <details id="pocket-memo">
+                        <summary>随手记与摘抄本</summary>
+                        <div class="memo-compose">
+                          <textarea id="memo-text" maxlength="4000" placeholder="写下灵感"></textarea>
+                          <button id="memo-add" type="button">保存</button>
+                        </div>
+                        <p id="memo-status" role="status"></p><div id="memo-list"></div>
+                      </details>
+                      <details id="pocket-book">
+                        <summary>城市记事本 <span id="pocket-count"></span></summary>
+                        <div class="memo-compose">
+                          <textarea id="pocket-input" aria-label="新的城市笔记" rows="2" maxlength="240" placeholder="记下想看的电影、想去的地方……"></textarea>
+                          <button id="pocket-add" type="button">记下来</button>
+                        </div>
+                        <label class="qq-toggle-row memo-ai-row"><input type="checkbox" id="pocket-ai-note"><span><b>让伙伴自己写笔记</b><small id="pocket-ai-note-info"></small></span></label>
+                        <small class="qq-hint">只保存在当前角色的城市存档，不转发给伙伴或模型。保留最近 50 条。</small>
+                        <div class="pocket-list" id="pocket-notes"></div>
+                      </details>
                     </div>
-                    <small>按剧本日期展示本地配图。清理原图后，相册里的照片也会消失。</small>
-                    <div id="album-list" aria-live="polite"></div>
-                    <div class="album-tools" id="album-nav" hidden>
-                      <button id="album-prev" type="button">上一页</button><small id="album-page"></small>
-                      <button id="album-next" type="button">下一页</button>
+                  </section>
+                  <section class="pocket-group" data-pocket-group="fun" aria-label="休闲娱乐">
+                    <h3 class="pocket-group-title">休闲娱乐<small>小说、相册、听歌、外卖与集市</small></h3>
+                    <div class="pocket-group-items">
+                      <details id="pocket-novel">
+                        <summary>口袋小说</summary>
+                        <div id="novel-shelf"></div><div id="novel-reader"></div>
+                        <details id="novel-import-box" class="phone-drawer">
+                          <summary>＋ 导入本地 TXT</summary>
+                          <input id="novel-title" aria-label="书名" maxlength="120" placeholder="书名">
+                          <textarea id="novel-text" maxlength="1000000" placeholder="粘贴有权使用的 TXT 正文"></textarea>
+                          <small>最多导入前 12 章，每章保留前 12000 字。书架共缓存 12 章，优先清理已读章节。</small>
+                          <button id="novel-import" type="button">导入 TXT</button>
+                          <p id="novel-status" role="status"></p>
+                        </details>
+                      </details>
+                      <details id="city-album">
+                        <summary>虚拟相册 <span id="album-count">本地留影</span></summary>
+                        <div class="album-tools">
+                          <button type="button" id="album-all" aria-pressed="true">全部</button>
+                          <button type="button" id="album-trip" aria-pressed="false">旅行</button>
+                          <button type="button" id="album-recent">近 30 天</button>
+                          <input type="date" id="album-date" aria-label="查看指定日期的照片">
+                          <button type="button" id="album-refresh" aria-label="刷新相册" title="刷新相册">↻</button>
+                        </div>
+                        <small class="qq-hint">按剧本日期展示本地配图。清理原图后，相册里的照片也会消失。</small>
+                        <div id="album-list" aria-live="polite"></div>
+                        <div class="album-tools" id="album-nav" hidden>
+                          <button id="album-prev" type="button">上一页</button><small id="album-page"></small>
+                          <button id="album-next" type="button">下一页</button>
+                        </div>
+                      </details>
+                      <details id="pocket-music"><summary>听歌与歌姬练歌房</summary><div id="pocket-music-content">歌曲与歌词草稿</div></details>
+                      <details id="pocket-takeout"><summary>周边外卖</summary><div id="pocket-takeout-content">加载周边餐厅与菜单…</div></details>
+                      <details id="pocket-market"><summary>逛街种草集市</summary><div id="pocket-market-content">加载种草单与四季图鉴…</div></details>
                     </div>
-                  </details>
-                  <details id="pocket-book">
-                    <summary>城市记事本 <span id="pocket-count"></span></summary>
-                    <small>只保存在当前角色的城市存档，不转发给伙伴或模型。保留最近 50 条。</small>
-                    <label><input type="checkbox" id="pocket-ai-note"> 让伙伴自己写笔记</label>
-                    <small id="pocket-ai-note-info"></small>
-                    <textarea id="pocket-input" aria-label="新的城市笔记" rows="2" maxlength="240" placeholder="记下想看的电影、想去的地方……"></textarea>
-                    <button id="pocket-add" type="button">记下来</button>
-                    <div class="pocket-list" id="pocket-notes"></div>
-                  </details>
-                  <details id="pocket-commute"><summary>实况与通勤</summary><div id="pocket-commute-content">加载后显示天气、日程与末班车。</div></details>
-                  <details id="pocket-music"><summary>听歌与歌姬练歌房</summary><div id="pocket-music-content">歌曲与歌词草稿</div></details>
-                  <details id="pocket-takeout"><summary>周边外卖</summary><div id="pocket-takeout-content">加载周边餐厅与菜单…</div></details>
-                  <details id="pocket-market"><summary>逛街种草集市</summary><div id="pocket-market-content">加载种草单与四季图鉴…</div></details>
+                  </section>
+                  <section class="pocket-group" data-pocket-group="system" aria-label="系统设置">
+                    <h3 class="pocket-group-title">系统设置<small>情绪记忆联动与实况通勤</small></h3>
+                    <div class="pocket-group-items">
+                      <details id="echo-box" hidden>
+                        <summary>情绪与记忆 · 数字生活 <span id="echo-status"></span></summary>
+                        <label><input id="echo-switch" type="checkbox" disabled> 让数字生活影响心情与记忆</label>
+                        <small>完成专栏改稿、读到作品点评、参与三人以上群聊时，仅向本机情绪插件提交固定摘要。每天最多尝试两次，同类一次。游戏与视频单独设置。</small>
+                        <p id="echo-events" role="status"></p>
+                      </details>
+                      <details id="pocket-commute"><summary>实况与通勤</summary><div id="pocket-commute-content">加载后显示天气、日程与末班车。</div></details>
+                    </div>
+                  </section>
+
                 </div>
-                <small>今日概览</small>
-                <h2 id="phone-status" role="status"></h2><span id="phone-time"></span>
-                <div class="bay-stats"><div>网页阅读<strong id="bay-access"></strong></div><div>今日可用<strong id="bay-quota"></strong></div></div>
-                <small id="phone-budget"></small>
-                <details><summary>观看档位与观影手记</summary><div id="film-book"></div></details><p id="phone-window"></p>
-                <p>网页每天最多两次，使用预设档位时与视频共用次数。空闲时也可以离线整理相册。</p>
+                <div class="overview-hero">
+                  <small>今日概览</small>
+                  <h2 id="phone-status" role="status"></h2><span id="phone-time"></span>
+                  <div class="bay-stats"><div>网页阅读<strong id="bay-access"></strong></div><div>今日可用<strong id="bay-quota"></strong></div></div>
+                  <small id="phone-budget"></small>
+                </div>
+                <details id="film-quota-box" class="overview-secondary"><summary>观看档位与额度</summary><div id="film-book"></div></details><p id="phone-window"></p>
+                <p class="overview-note">网页每天最多两次，使用预设档位时与视频共用次数。空闲时也可以离线整理相册。</p>
                 <p class="hint" id="phone-guard"></p>
               </section>
-              <section data-view="me"><h2>设备权限</h2>
-                <details id="phone-wallpaper-box">
-                  <summary>手机壁纸</summary>
-                  <label for="phone-wallpaper-input">选择图片（PNG、JPEG 或 WebP，最多 6 MB）</label>
-                  <input type="file" id="phone-wallpaper-input" accept="image/png,image/jpeg,image/webp" disabled>
-                  <div class="phone-wallpaper-actions">
-                    <button type="button" id="phone-wallpaper-set" disabled>更换壁纸</button>
-                    <button type="button" id="phone-wallpaper-reset" disabled>恢复默认壁纸</button>
-                  </div>
-                  <small id="phone-wallpaper-status" role="status"></small>
-                </details>
-<label class="check-row"><input type="checkbox" class="phone-power" disabled>启用这位伙伴的数字生活</label>
-            <label class="check-row"><input id="phone-online" type="checkbox" disabled>允许真实网页阅读</label>
-            <p class="hint">每天最多尝试两次。固定页来自维基百科、NASA、Python 和 MDN。探索时只向中文维基发送预设主题词，站点可见网络出口。</p>
-            
+              <section data-view="me"><h2 class="phone-settings-title">设置</h2>
+                <div class="phone-settings-card">
+                  <h3>外观与壁纸</h3>
+                  <details id="phone-wallpaper-box" open>
+                    <summary>手机壁纸</summary>
+                    <label for="phone-wallpaper-input">选择图片（PNG、JPEG 或 WebP，最多 6 MB）</label>
+                    <input type="file" id="phone-wallpaper-input" accept="image/png,image/jpeg,image/webp" disabled>
+                    <div class="phone-wallpaper-actions">
+                      <button type="button" id="phone-wallpaper-set" disabled>更换壁纸</button>
+                      <button type="button" id="phone-wallpaper-reset" disabled>恢复默认壁纸</button>
+                    </div>
+                    <small id="phone-wallpaper-status" role="status"></small>
+                  </details>
+                </div>
+                <div class="phone-settings-card">
+                  <h3>数字生活与联网权限</h3>
+                  <label class="check-row phone-perm-row"><input type="checkbox" class="phone-power" disabled><span><b>启用这位伙伴的数字生活</b><small>关闭后手机里的阅读、视频、外卖与市集都会暂停。</small></span></label>
+                  <label class="check-row phone-perm-row"><input id="phone-online" type="checkbox" disabled><span><b>允许真实网页阅读</b><small>每天最多尝试两次。固定页来自维基百科、NASA、Python 和 MDN。探索时只向中文维基发送预设主题词，站点可见网络出口。</small></span></label>
+                </div>
               </section>
               <section data-view="read"><h2>网页阅读</h2>
 <label class="reading-picker">下次阅读 <select id="phone-topic" disabled></select></label>
@@ -415,7 +590,7 @@
               </div>
             </details>
             </section>
-              <section data-view="me shelf"><details id="life-shelf" hidden>
+              <section data-view="shelf"><details id="life-shelf" hidden>
               <summary>兴趣与收藏 · <span id="shelf-count"></span></summary>
               <p class="hint">只收藏最近一天读过的网页和实际播放过的视频。收藏不会自动过期，取消收藏也会移除对应分数。</p>
               <div id="shelf-actions"></div>
@@ -646,31 +821,57 @@
               <button id="pc-stop" type="button">暂停并保留存档</button></div>
           </div>
           <div class="pc-controls" data-view="prefs">
-            <label>桌面壁纸<select id="desk-theme"><option value="auto">随伙伴</option><option value="forest">山林</option><option value="dusk">暮霞</option><option value="sea">海湾</option></select></label>
-            <label><input id="desk-mix" type="checkbox">允许自主混音（仅模拟）</label>
-            <button id="desk-clear" type="button">清除混音草稿</button>
-            <label><input id="column-on" type="checkbox">允许自主写专栏与练习改稿（默认本地模拟）</label>
-            <label><input id="writing-mode" type="checkbox">使用自主娱乐模型创作与学习</label>
-            <small id="writing-state" role="status"></small>
-            <button id="column-clear" type="button">清除专栏与练习</button>
-            <label><input type="checkbox" id="trip-on">允许伙伴自主比较旅行计划（不订票）</label>
-            <button type="button" id="trip-clear">清除旅行对比记录</button>
-            <label>游戏偏好 <select id="pc-fav"><option value="auto">由伙伴选择</option></select></label>
-            <label><input type="checkbox" id="pc-link">将新开局的胜负联动本机情绪中枢</label>
-            <button id="pc-reset" type="button">清除游戏存档</button>
-            <section id="pc-autonomy-box" class="tm-section" aria-label="电脑自主行为设置"></section>
+            <section id="pc-wallpaper-box" class="mac-pref-card mac-pref-wallpaper" aria-label="外观与桌面壁纸">
+              <h3 class="mac-pref-title">外观与桌面壁纸</h3>
+              <div class="mac-wallpaper-row">
+                <div id="pc-wallpaper-preview" class="mac-wallpaper-preview" role="img" aria-label="当前桌面壁纸预览"><span>桌面预览</span></div>
+                <div class="mac-wallpaper-side">
+                  <label class="mac-pref-row" for="desk-theme"><span><b>预设壁纸</b><small>“随伙伴”会按伙伴的喜好挑选山林、暮霞或海湾。</small></span>
+                    <select id="desk-theme"><option value="auto">随伙伴</option><option value="forest">山林</option><option value="dusk">暮霞</option><option value="sea">海湾</option></select>
+                  </label>
+                  <label class="mac-pref-row mac-wallpaper-label" for="pc-wallpaper-input"><span><b>自定义图片</b><small>PNG、JPEG 或 WebP，不超过 6 MB，仅用于当前伙伴的电脑桌面。</small></span></label>
+                  <input type="file" id="pc-wallpaper-input" accept="image/png,image/jpeg,image/webp" disabled>
+                  <div class="mac-wallpaper-actions">
+                    <button type="button" id="pc-wallpaper-set" disabled>设为桌面壁纸</button>
+                    <button type="button" id="pc-wallpaper-reset" disabled>恢复预设壁纸</button>
+                  </div>
+                  <small id="pc-wallpaper-status" role="status"></small>
+                </div>
+              </div>
+            </section>
+            <section class="mac-pref-card" aria-label="创作与娱乐自动化">
+              <h3 class="mac-pref-title">创作与娱乐自动化</h3>
+              <label class="mac-pref-row"><span><b>允许自主混音</b><small>仅模拟雨声与合成器参数，不播放真实声音。</small></span><input id="desk-mix" type="checkbox"></label>
+              <div class="mac-pref-actions"><button id="desk-clear" type="button">清除混音草稿</button></div>
+              <label class="mac-pref-row"><span><b>允许自主写专栏与练习改稿</b><small>默认本地模拟，不调用模型。</small></span><input id="column-on" type="checkbox"></label>
+              <label class="mac-pref-row"><span><b>使用自主娱乐模型创作与学习</b><small>每天最多额外请求一次自主娱乐模型。</small></span><input id="writing-mode" type="checkbox"></label>
+              <small id="writing-state" role="status"></small>
+              <div class="mac-pref-actions"><button id="column-clear" type="button">清除专栏与练习</button></div>
+              <label class="mac-pref-row"><span><b>允许伙伴自主比较旅行计划</b><small>只对比预算与空档，不订票。</small></span><input type="checkbox" id="trip-on"></label>
+              <div class="mac-pref-actions"><button type="button" id="trip-clear">清除旅行对比记录</button></div>
+            </section>
+            <section class="mac-pref-card" aria-label="游戏与情绪联动">
+              <h3 class="mac-pref-title">游戏与情绪联动</h3>
+              <label class="mac-pref-row"><span><b>游戏偏好</b><small>由伙伴选择，或指定常玩的模拟游戏。</small></span><select id="pc-fav"><option value="auto">由伙伴选择</option></select></label>
+              <label class="mac-pref-row"><span><b>胜负联动情绪中枢</b><small>将新开局的胜负联动本机情绪中枢。</small></span><input type="checkbox" id="pc-link"></label>
+              <div class="mac-pref-actions"><button id="pc-reset" type="button">清除游戏存档</button></div>
+            </section>
+            <section class="mac-pref-card mac-pref-wide" aria-label="电脑自主行为与存档迁移">
+              <h3 class="mac-pref-title">电脑自主行为</h3>
+              <section id="pc-autonomy-box" class="tm-section" aria-label="电脑自主行为设置"></section>
+              <details id="pc-port" class="cl-card">
+                <summary>存档迁移</summary>
+                <p>只替换三款游戏的累计局数、胜场、最高分和偏好。历史、钱包、权限不随存档迁移。请先完成当前对局并关闭游戏。关闭模拟游戏也会关闭游戏情绪联动。新战绩或更改偏好会清除撤销记录。</p>
+                <button type="button" data-port="copy">复制 JSON</button>
+                <textarea rows="4" maxlength="2048" aria-label="游戏存档 JSON" placeholder="粘贴另一端导出的 JSON"></textarea>
+                <p data-port="preview" role="status"></p>
+                <button type="button" data-port="apply" disabled>确认导入</button>
+                <button type="button" data-port="undo" hidden>撤销上次导入</button>
+              </details>
+            </section>
           </div>
           <p data-view="library prefs" id="games-explainer" class="hint">全部为免费模拟，不启动真实程序。预约保留 24 小时，伙伴在家有至少 7 分钟空闲时才会开局。每局累计 5 分钟，每天最多开玩两次。暂停或中断会保留上一次调度时的进度。</p>
-          <div data-view="prefs"><details id="pc-port" class="cl-card">
-  <summary>存档迁移</summary>
-  <p>只替换三款游戏的累计局数、胜场、最高分和偏好。历史、钱包、权限不随存档迁移。请先完成当前对局并关闭游戏。关闭模拟游戏也会关闭游戏情绪联动。新战绩或更改偏好会清除撤销记录。</p>
-  <button type="button" data-port="copy">复制 JSON</button>
-  <textarea rows="4" maxlength="2048" aria-label="游戏存档 JSON" placeholder="粘贴另一端导出的 JSON"></textarea>
-  <p data-port="preview" role="status"></p>
-  <button type="button" data-port="apply" disabled>确认导入</button>
-  <button type="button" data-port="undo" hidden>撤销上次导入</button>
-</details>
-</div><h3 data-view="history">最近五局</h3><div data-view="history" id="pc-history"></div>
+          <h3 data-view="history">最近五局</h3><div data-view="history" id="pc-history"></div>
         </section>
         
             <footer class="bay-actions"><button type="button" id="phone-stop" disabled>停止本次活动</button>
@@ -678,6 +879,7 @@
             </footer>
           </div>
           <nav id="bay-dock" aria-label="快捷导航"></nav>
+          <div id="mac-min-tray" aria-label="已最小化的应用" hidden></div>
         </div>
         <dialog id="bay-permit" aria-labelledby="permit-title">
           <h2 id="permit-title"></h2><p id="permit-info"></p>

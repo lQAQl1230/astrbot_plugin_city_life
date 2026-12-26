@@ -44,7 +44,9 @@ def _check_path(path: Path, *, directory: bool = False):
     return info
 
 
-def safe_wallpaper_path(data_dir, cid, ext) -> Path:
+def safe_wallpaper_path(data_dir, cid, ext, *, subdir="wallpapers") -> Path:
+    if type(subdir) is not str or subdir not in {"wallpapers", "pc_wallpapers", "tv_wallpapers"}:
+        raise ValueError("Invalid wallpaper bucket")
     if (not isinstance(cid, str) or not cid or cid != cid.strip() or cid.endswith(".")
             or ".." in cid or any(char in '<>:"/\\|?*' or ord(char) < 32 for char in cid)
             or cid.split(".", 1)[0].rstrip().upper() in _RESERVED_NAMES):
@@ -53,7 +55,7 @@ def safe_wallpaper_path(data_dir, cid, ext) -> Path:
         raise ValueError("Invalid wallpaper extension")
     base = Path(data_dir).absolute()
     _check_path(base, directory=True)
-    root = base / "wallpapers"
+    root = base / subdir
     _check_path(root, directory=True)
     # Stable filenames also distinguish IDs that differ only in case on Windows.
     target = root / (hashlib.sha256(cid.encode("utf-8")).hexdigest() + "." + ext)
@@ -61,10 +63,10 @@ def safe_wallpaper_path(data_dir, cid, ext) -> Path:
     return target
 
 
-def get_wallpaper(data_dir, cid) -> tuple[bytes, str] | None:
+def get_wallpaper(data_dir, cid, *, subdir="wallpapers") -> tuple[bytes, str] | None:
     with _lock:
         for ext, mime in IMAGE_TYPES.items():
-            target = safe_wallpaper_path(data_dir, cid, ext)
+            target = safe_wallpaper_path(data_dir, cid, ext, subdir=subdir)
             info = _check_path(target)
             if info is None:
                 continue
@@ -82,20 +84,21 @@ def get_wallpaper(data_dir, cid) -> tuple[bytes, str] | None:
     return None
 
 
-def save_wallpaper(data_dir, cid, raw) -> None:
+def save_wallpaper(data_dir, cid, raw, *, subdir="wallpapers") -> None:
     ext, _ = detect_image_type(raw)
     with _lock:
-        target = safe_wallpaper_path(data_dir, cid, ext)
-        old = [safe_wallpaper_path(data_dir, cid, other) for other in IMAGE_TYPES if other != ext]
+        target = safe_wallpaper_path(data_dir, cid, ext, subdir=subdir)
+        old = [safe_wallpaper_path(data_dir, cid, other, subdir=subdir)
+               for other in IMAGE_TYPES if other != ext]
         target.parent.mkdir(parents=True, exist_ok=True)
-        safe_wallpaper_path(data_dir, cid, ext)
+        safe_wallpaper_path(data_dir, cid, ext, subdir=subdir)
         part = None
         try:
             with tempfile.NamedTemporaryFile(dir=target.parent, suffix=".part", delete=False) as stream:
                 part = Path(stream.name)
                 stream.write(raw)
             _check_path(part)
-            safe_wallpaper_path(data_dir, cid, ext)
+            safe_wallpaper_path(data_dir, cid, ext, subdir=subdir)
             part.replace(target)
         finally:
             if part is not None:
@@ -104,8 +107,9 @@ def save_wallpaper(data_dir, cid, raw) -> None:
             previous.unlink(missing_ok=True)
 
 
-def delete_wallpaper(data_dir, cid) -> None:
+def delete_wallpaper(data_dir, cid, *, subdir="wallpapers") -> None:
     with _lock:
-        paths = [safe_wallpaper_path(data_dir, cid, ext) for ext in IMAGE_TYPES]
+        paths = [safe_wallpaper_path(data_dir, cid, ext, subdir=subdir)
+                 for ext in IMAGE_TYPES]
         for target in paths:
             target.unlink(missing_ok=True)

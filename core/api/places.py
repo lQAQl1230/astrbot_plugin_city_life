@@ -9,7 +9,7 @@ from uuid import uuid4
 from ..place_service import MAX_PHOTO_BYTES
 
 
-def _wallpaper(handler, engine, method, raw, reply):
+def _wallpaper(handler, engine, method, raw, reply, *, subdir="wallpapers"):
     from .. import phone_wallpaper as wallpaper
 
     if method not in ("GET", "POST"):
@@ -47,14 +47,14 @@ def _wallpaper(handler, engine, method, raw, reply):
                 image = base64.b64decode(encoded, validate=True)
                 if base64.b64encode(image).decode("ascii") != encoded:
                     raise ValueError
-                wallpaper.save_wallpaper(engine.data_dir, cid, image)
+                wallpaper.save_wallpaper(engine.data_dir, cid, image, subdir=subdir)
             elif action == "reset" and set(data) == fields:
-                wallpaper.delete_wallpaper(engine.data_dir, cid)
+                wallpaper.delete_wallpaper(engine.data_dir, cid, subdir=subdir)
             else:
                 raise ValueError
             reply(200, {"has_wallpaper": action == "set"})
             return
-        stored = wallpaper.get_wallpaper(engine.data_dir, cid)
+        stored = wallpaper.get_wallpaper(engine.data_dir, cid, subdir=subdir)
     except (ValueError, KeyError, OSError, RecursionError):
         reply(400, error="Invalid or unavailable wallpaper")
         return
@@ -71,6 +71,41 @@ def _wallpaper(handler, engine, method, raw, reply):
         handler.send_header("Cache-Control", "no-store")
         handler.end_headers()
         handler.wfile.write(image)
+
+
+def _tv(handler, engine, method, path, raw, reply):
+    from .. import tv_hub
+    from .phone import _unique_fields
+
+    reading = path == "/api/v2/tv/state"
+    if method != ("GET" if reading else "POST"):
+        reply(405, error="Method not allowed")
+        return
+    query = urlparse(handler.path).query
+    try:
+        if reading:
+            fields = parse_qs(query, strict_parsing=True, errors="strict", max_num_fields=1)
+            cid = fields["character_id"][0]
+        else:
+            if query or len(raw) > 512 * 1024:
+                raise ValueError
+            fields = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
+            if not isinstance(fields, dict):
+                raise ValueError
+            cid = fields.get("character_id")
+        if not isinstance(cid, str) or not cid:
+            raise ValueError
+    except (KeyError, ValueError, RecursionError):
+        reply(400, error="电视请求格式有误")
+        return
+    try:
+        result = tv_hub.snapshot(engine, cid) if reading else tv_hub.action(engine, cid, fields)
+    except tv_hub.TVError as exc:
+        reply(400, error=str(exc))
+    except (ValueError, TypeError, RecursionError, OverflowError):
+        reply(400, error="电视参数有误")
+    else:
+        reply(200, result)
 
 
 def dispatch(handler, server):
@@ -124,6 +159,15 @@ def dispatch(handler, server):
             return True
         if path == '/api/v2/phone/wallpaper':
             _wallpaper(handler, server.engine, method, raw, reply)
+            return True
+        if path == '/api/v2/pc/wallpaper':
+            _wallpaper(handler, server.engine, method, raw, reply, subdir="pc_wallpapers")
+            return True
+        if path == '/api/v2/tv/wallpaper':
+            _wallpaper(handler, server.engine, method, raw, reply, subdir="tv_wallpapers")
+            return True
+        if path in ('/api/v2/tv/state', '/api/v2/tv/action'):
+            _tv(handler, server.engine, method, path, raw, reply)
             return True
         if path == '/api/v2/phone/market/image':
             if method != 'GET':

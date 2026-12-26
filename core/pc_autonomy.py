@@ -7,7 +7,7 @@ import json
 import math
 from datetime import datetime
 
-from . import game_lobby, game_store, paper_trade, play_feedback, tavern, trpg
+from . import game_lobby, game_store, paper_trade, play_feedback, tavern, trpg, tv_hub
 
 KEY = "pc_auto:v1:"
 FLAGS = {
@@ -445,10 +445,44 @@ def run_now(engine, cid, kind="auto", *, now_iso="", block=None, fetcher=None):
         return dict(acted=False, reason=last_reason)
 
 
+def _idle_tv(engine, cid, now, block, digital_state):
+    # digital.window stores the scheduled POI in revision[2].
+    revision = (block or {}).get("revision") or []
+    if (not block or not block.get("key") or digital_state.get("task") or digital_state.get("video_queue")
+            or (len(revision) >= 3 and revision[2] != "home")):
+        return None
+    with engine.storage._connect() as db:
+        if not tv_hub.auto_pending(db, cid, now.date().isoformat()):
+            return None
+    with engine._mutation_thread_lock:
+        if engine.is_character_sleeping(cid, now):
+            return dict(acted=False)
+        profile = engine.storage.load_profile(cid)
+        if not profile:
+            return None
+        with engine.storage._connect(immediate=True) as db:
+            state = view(db, cid, now.date().isoformat())
+            if state["last_block_key"] == block["key"]:
+                return dict(acted=False, reason="本空闲时段已安排过活动")
+            result = tv_hub.autonomous_tv_step(db, cid, now_iso=now.isoformat(), profile=profile, storage=engine.storage)
+            if result["acted"]:
+                state["last_block_key"] = block["key"]
+                _save(db, cid, state)
+                return result
+    return None
+
+
 def auto_tick(engine, cid, now, block, digital_state):
-    """Best-effort idle PC 2.0 tick (strictly skipped while sleeping or device disabled)."""
+    """Share idle slots with the living room. TV permissions are independent of PC power."""
     if not digital_state or not digital_state.get("enabled"):
         return dict(acted=False)
+    try:
+        tv_result = _idle_tv(engine, cid, now, block, digital_state)
+        if tv_result is not None:
+            return tv_result
+    except Exception:
+        # A failed TV tick must not prevent the existing PC schedule.
+        pass
     if not (digital_state.get("pc") or {}).get("enabled", True):
         return dict(acted=False)
     try:

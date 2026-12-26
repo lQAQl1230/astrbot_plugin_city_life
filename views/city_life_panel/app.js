@@ -463,7 +463,9 @@
   const environment = document.createElement("div");
   environment.className = "environment-status";
   environment.setAttribute("role", "status");
-  document.querySelector(".window-tools").after(environment);
+  const toolsHost = document.querySelector(".window-tools");
+  if (el("widget-content")) el("widget-content").prepend(environment);
+  else if (toolsHost) toolsHost.after(environment);
   const placesSection = document.createElement("section");
   placesSection.className = "real-world settings-card";
   placesSection.setAttribute("aria-label", "真实世界地点");
@@ -1601,7 +1603,7 @@
     const zones = [];
     if (routeLabelRect) zones.push(routeLabelRect);
     // 图例胶囊区和比例尺区是明确的碰撞禁止框，避免左下角小吃街被标签遮挡。
-    for (const selector of [".map-legend", ".map-scale", ".map-controls"]) {
+    for (const selector of [".map-legend-wrap", ".map-legend", ".map-scale", ".map-controls"]) {
       const node = document.querySelector(selector);
       if (!node) continue;
       const rect = node.getBoundingClientRect();
@@ -3376,7 +3378,7 @@
       "手机和电脑共用提醒。点选通信应用会切回手机。";
     const total=el("notice-total");
     total.textContent=[unread?unread+" 条未读":"",pending?"1 个邀约":"",lastPost?.count?"星邮 "+lastPost.count+" 个会话":""].filter(Boolean).join(" · ")||"暂无新提醒";
-    const bell=el("desk-apps").querySelector('[data-app="virtual"]');
+    const bell=el("bay").querySelector('[data-app="virtual"]');
     if(bell)bell.classList.toggle("unread",!!(unread||pending));
     total.classList.toggle("lit",!!(unread||pending||lastPost?.count));
     function set(k,label,lit=false,disabled=false){
@@ -3405,11 +3407,12 @@
           if(other!==id&&other!=="invite-box")el(other).open=false;
         }
         dest.open=true;
+        if(key==="circle"&&bay.dataset.device==="phone")openQQThread("group");
       }
       requestAnimationFrame(()=>{
         if(selectedId!==cid||window.cityLifeV2Target()!==target||!dest.getClientRects().length)return;
         const focus=invite?el("invite-mode"):dest.querySelector("summary");
-        focus?.focus({preventScroll:true});
+        if(focus&&focus.getClientRects().length)focus.focus({preventScroll:true});
         dest.scrollIntoView({block:"nearest"});
       });
     };
@@ -3452,21 +3455,52 @@
       for(const f of data.friends){
         const item=document.createElement("button");
         item.type="button";
-        item.textContent=(f.unread?"● 新信 · ":"")+f.name+" · "+f.id;
+        item.className="qq-contact-row"+(f.unread?" has-unread":"");
+        const badge=document.createElement("span");
+        badge.className="qq-avatar qq-avatar-letter";
+        badge.textContent=String(f.name||"?").trim().slice(0,1)||"?";
+        const info=document.createElement("span");
+        info.className="qq-contact-info";
+        const nm=document.createElement("strong");
+        nm.textContent=f.name;
+        const sub=document.createElement("small");
+        sub.textContent=f.id+(f.unread?" · 有新信":"");
+        info.append(nm,sub);
+        item.append(badge,info);
+        if(f.unread){
+          const dot=document.createElement("span");
+          dot.className="qq-unread";
+          dot.textContent="新";
+          item.append(dot);
+        }
         item.setAttribute("aria-pressed",String(peer===f.id));
         item.onclick=()=>loadPost("open",f.id,"",data.owner);
         people.append(item);
         if(f.id===peer)el("post-name").textContent=f.name+" · "+f.id;
+      }
+      if(!data.friends.length){
+        const empty=document.createElement("p");
+        empty.className="qq-empty-inline";
+        empty.textContent="暂时没有外部好友。";
+        people.append(empty);
       }
       if(peer){
         const rows=el("post-rows"), button=el("post-mark");
         el("post-thread").hidden=false;
         button.disabled=!data.receipt;
         button.onclick=()=>loadPost("mark",peer,data.receipt,data.owner);
-        if(!data.messages.length)rows.textContent="暂无近期私信。";
+        if(!data.messages.length){
+          const empty=document.createElement("p");
+          empty.className="qq-empty-inline";
+          empty.textContent="暂无近期私信。";
+          rows.append(empty);
+        }
         for(const row of data.messages){
           const card=document.createElement("article"),label=document.createElement("small"),text=document.createElement("p");
-          label.textContent=(row.mine?"我":"对方")+" · "+new Date(row.at).toLocaleString("zh-CN");
+          card.className="qq-msg "+(row.mine?"pocket-out qq-msg-own":"pocket-in");
+          label.className="qq-msg-meta";
+          text.className="qq-text";
+          label.textContent=(row.mine?"我":"对方")+" · "+new Date(row.at).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
           text.textContent=row.text;
           card.append(label,text);rows.append(card);
         }
@@ -3588,10 +3622,25 @@
       const list=el("qq-items");
       list.replaceChildren();
       for(const row of data.rows){
-        const card=document.createElement("article"), label=document.createElement("small"), text=document.createElement("p");
-        label.textContent=row.sender+" · "+new Date(row.at*1000).toLocaleString("zh-CN");
+        const card=document.createElement("article"), badge=document.createElement("span"), body=document.createElement("div"), head=document.createElement("div"), name=document.createElement("strong"), time=document.createElement("small"), text=document.createElement("p");
+        card.className="qq-real-row";
+        badge.className="qq-avatar qq-avatar-letter";
+        badge.textContent=String(row.sender||"?").trim().slice(0,1)||"?";
+        body.className="qq-real-body";
+        head.className="qq-real-head";
+        name.textContent=row.sender||"QQ 好友";
+        time.textContent=new Date(row.at*1000).toLocaleString("zh-CN",{month:"numeric",day:"numeric",hour:"2-digit",minute:"2-digit"});
+        head.append(name,time);
+        text.className="qq-real-text";
         text.textContent=row.text;
-        card.append(label,text);list.append(card);
+        body.append(head,text);
+        card.append(badge,body);list.append(card);
+      }
+      if(!data.rows.length){
+        const empty=document.createElement("p");
+        empty.className="qq-empty-inline";
+        empty.textContent=data.online?"最近没有新的私聊消息。":"连接真实 QQ 后，这里会显示最近 10 条新私聊。";
+        list.append(empty);
       }
     }catch{
       if(ticket===qqTicket){clearQQ();el("qq-state").textContent="请在本机城市面板查看";}
@@ -3600,6 +3649,204 @@
   el("real-qq").ontoggle=refreshQQ;
   document.addEventListener("visibilitychange",refreshQQ);
   window.addEventListener("pagehide",clearQQ);
+  /* ---------- 虚拟 QQ 壳：会话列表 <-> 聊天气泡（仿暗色 QQ） ---------- */
+  const qqState={open:null,search:""};
+  let qqLastData=null;
+  function companionAvatarUrl(cid){
+    const key=cid||selectedId;
+    if(!key)return "";
+    const sprite=companionSprite(key);
+    const meta=PET_SPRITE_META[sprite]||PET_SPRITE_META.coo_pet;
+    const custom=customImage(key);
+    if(custom&&custom.naturalWidth&&custom.src)return custom.src;
+    return el(meta.avatarId)?.getAttribute("src")||el(meta.imgId)?.getAttribute("src")||meta.avatarFile||"";
+  }
+  function fillAvatar(span,url,letter){
+    if(!span)return span;
+    span.replaceChildren();
+    span.textContent=letter||"?";
+    if(url){
+      const img=document.createElement("img");
+      img.src=url; img.alt=""; img.loading="lazy"; img.decoding="async";
+      img.onerror=()=>img.remove();
+      span.append(img);
+    }
+    return span;
+  }
+  function qqAvatarEl(cid,name,cls=""){
+    const span=phoneEl("span","qq-avatar"+(cls?" "+cls:""));
+    return fillAvatar(span,companionAvatarUrl(cid),String(name||cid||"?").trim().slice(0,1));
+  }
+  function qqPeerName(data,id){
+    if(!id)return "伙伴";
+    return data?.social?.peers?.find(p=>p.id===id)?.name||companionName(id)||String(id);
+  }
+  function qqTimeLabel(at){
+    if(!at)return "";
+    const d=new Date(at*1000);
+    if(Number.isNaN(d.getTime()))return "";
+    const now=new Date();
+    if(d.toDateString()===now.toDateString())return d.toLocaleTimeString("zh-CN",{hour:"2-digit",minute:"2-digit"});
+    const y=new Date(now); y.setDate(now.getDate()-1);
+    if(d.toDateString()===y.toDateString())return "昨天";
+    return d.toLocaleDateString("zh-CN",{month:"numeric",day:"numeric"});
+  }
+  function qqConversations(data){
+    const pocket=data?.pocket;
+    if(!pocket)return [];
+    const cid=data.character_id, convs=[];
+    const group=pocket.group;
+    if(group){
+      const rows=group.messages||[];
+      const last=rows.reduce((best,r)=>!best||(Number(r.at)||0)>(Number(best.at)||0)?r:best,null);
+      const lastSender=last?qqPeerName(data,last.sender):"";
+      convs.push({key:"group",kind:"group",name:"同城小群",preview:last?lastSender+": "+String(last.text||""):"还没有群聊消息，点 ⚙ 可开启同城群聊",
+        time:last?qqTimeLabel(last.at):"",unread:Number(group.unread)||0,at:Number(last?.at)||0,count:rows.length,
+        haystack:("同城小群 群聊 "+(last?lastSender+" "+String(last.text||""):"")).toLowerCase()});
+    }
+    const map=new Map();
+    for(const m of pocket.messages||[]){
+      const own=m.sender===cid, peer=own?m.to:m.sender;
+      if(!peer)continue;
+      let c=map.get(peer);
+      if(!c){
+        const name=qqPeerName(data,peer);
+        c={key:"peer:"+peer,kind:"peer",peer,name,preview:"",time:"",unread:0,at:-1,count:0,haystack:name.toLowerCase()};
+        map.set(peer,c);
+      }
+      c.count++;
+      const ts=Number(m.at)||0;
+      if(ts>c.at){
+        c.at=ts;
+        c.preview=(own?"我: ":"")+String(m.text||"");
+        c.time=qqTimeLabel(m.at);
+      }
+      if(!own&&!m.read)c.unread++;
+      c.haystack+=" "+String(m.text||"").toLowerCase()+(m.work?.title?" "+String(m.work.title).toLowerCase():"");
+    }
+    const peers=[...map.values()].sort((a,b)=>(b.at||0)-(a.at||0));
+    convs.push(...peers);
+    return convs;
+  }
+  function setQQDrawer(open){
+    const drawer=el("qq-settings-drawer"), btn=el("qq-settings-toggle");
+    if(!drawer)return;
+    drawer.hidden=!open;
+    if(btn)btn.setAttribute("aria-expanded",String(!!open));
+  }
+  function renderQQList(data){
+    const list=el("qq-list"), empty=el("qq-empty");
+    if(!list)return;
+    list.replaceChildren();
+    const convs=qqConversations(data);
+    const q=String(qqState.search||"").trim().toLowerCase();
+    const shown=q?convs.filter(c=>c.haystack.includes(q)):convs;
+    if(empty){
+      empty.hidden=!!shown.length;
+      empty.replaceChildren();
+      if(!shown.length){
+        empty.append(phoneEl("strong","",q?"没有找到相关聊天":"还没有聊天"),
+          phoneEl("span","",q?"换个关键词试试，或清空搜索。":"开启自主聊天后，同城伙伴的私信和群聊会出现在这里。点右上角 ⚙ 打开聊天设置。"));
+      }
+    }
+    for(const c of shown){
+      const row=phoneEl("button","qq-row"+(c.unread?" has-unread":""));
+      row.type="button";
+      row.dataset.qqOpen=c.key;
+      row.setAttribute("role","listitem");
+      const av=c.kind==="group"?phoneEl("span","qq-avatar qq-avatar-group","群"):qqAvatarEl(c.peer,c.name);
+      const main=phoneEl("span","qq-row-main");
+      const top=phoneEl("span","qq-row-top");
+      top.append(phoneEl("strong","",c.name),phoneEl("time","",c.time||""));
+      const bottom=phoneEl("span","qq-row-bottom");
+      bottom.append(phoneEl("span","qq-preview",c.preview||"暂无消息"));
+      if(c.unread)bottom.append(phoneEl("span","qq-unread",c.unread>99?"99+":String(c.unread)));
+      main.append(top,bottom);
+      row.append(av,main);
+      row.onclick=()=>openQQThread(c.key);
+      list.append(row);
+    }
+  }
+  function renderQQShell(data){
+    qqLastData=data||null;
+    const shell=el("qq-shell");
+    if(!shell)return;
+    const cid=data?.character_id||selectedId;
+    const meName=companionName(cid)||cid||"我";
+    const meAv=el("qq-me-avatar");
+    if(meAv){
+      const topSrc=el("topbar-chibi-img")?.getAttribute("src");
+      fillAvatar(meAv,(cid===selectedId&&topSrc)||companionAvatarUrl(cid),meName.slice(0,1));
+    }
+    if(el("qq-me-name"))el("qq-me-name").textContent=meName;
+    const pocket=data?.pocket, group=pocket?.group;
+    const peers=new Set((pocket?.messages||[]).map(m=>m.sender===cid?m.to:m.sender));
+    if(qqState.open==="group"&&!group)qqState.open=null;
+    if(qqState.open?.startsWith("peer:")&&!peers.has(qqState.open.slice(5)))qqState.open=null;
+    const home=el("qq-home"), thread=el("qq-thread");
+    const inThread=!!qqState.open;
+    home.hidden=inThread; thread.hidden=!inThread;
+    el("bay").dataset.qqThread=inThread?"1":"";
+    if(!inThread){renderQQList(data);return;}
+    const isGroup=qqState.open==="group";
+    const mail=el("pocket-mail"), circle=el("circle-list");
+    mail.hidden=isGroup; circle.hidden=!isGroup;
+    const rows=group?.messages||[];
+    const peer=isGroup?null:qqState.open.slice(5);
+    if(!isGroup){
+      for(const node of mail.children){
+        if(node.dataset&&node.dataset.peer){
+          node.hidden=node.dataset.peer!==peer;
+        }
+      }
+    }
+    const unread=isGroup?Number(group?.unread)||0:(pocket?.messages||[]).filter(m=>m.sender===peer&&m.to===cid&&!m.read).length;
+    el("qq-thread-name").textContent=isGroup?"同城小群":qqPeerName(data,peer);
+    el("qq-thread-sub").textContent=isGroup?"同城小群 · "+rows.length+" 条消息":"在线 · 同城伙伴";
+    const readBtn=el("qq-thread-read");
+    readBtn.hidden=!unread;
+    readBtn.textContent=unread>1?"标为已读 ("+unread+")":"标为已读";
+    el("qq-thread-foot-text").textContent=isGroup
+      ?(group?.enabled?"同城群聊已开启 · 点击右上角 ⚙ 调整":"同城群聊未开启 · 点击右上角 ⚙ 调整")
+      :(pocket?.enabled?"同城自主聊天模式 · 点击右上角 ⚙ 调整":"自主聊天未开启 · 点击右上角 ⚙ 调整");
+    const moments=pocket?.shared||[];
+    const momBtn=el("qq-thread-moments");
+    momBtn.hidden=!moments.length;
+    momBtn.textContent="共同经历 "+moments.length;
+    const allBtn=el("qq-thread-allread");
+    allBtn.hidden=!unread;
+    allBtn.textContent=unread>1?"全部已读 ("+unread+")":"全部已读";
+    requestAnimationFrame(()=>{
+      const stream=el("qq-stream");
+      if(stream)stream.scrollTop=stream.scrollHeight;
+    });
+  }
+  function openQQThread(key){
+    qqState.open=key||null;
+    renderQQShell(qqLastData||phoneData);
+  }
+  function closeQQThread(){
+    qqState.open=null;
+    renderQQShell(qqLastData||phoneData);
+  }
+  async function markQQAllRead(){
+    if(phoneBusy||!phoneData)return;
+    const cid=phoneData.character_id;
+    if(qqState.open==="group"){
+      const rows=phoneData.pocket?.group?.messages||[];
+      const latest=rows.reduce((best,r)=>!best||(Number(r.at)||0)>(Number(best.at)||0)?r:best,null);
+      if(phoneData.pocket?.group?.unread&&latest)await syncPhone("group_read",latest.id);
+      return;
+    }
+    const peer=qqState.open?.startsWith("peer:")?qqState.open.slice(5):null;
+    if(!peer)return;
+    for(let i=0;i<50;i++){
+      if(phoneBusy||qqState.open!=="peer:"+peer)break;
+      const msg=phoneData?.pocket?.messages?.find(m=>m.sender===peer&&m.to===cid&&!m.read);
+      if(!msg)break;
+      await syncPhone("mail_read",msg.id);
+    }
+  }
   function renderPocket(data) {
     resetAlbum(data?.character_id||"",window.cityLifeV2Target());
     const pocket=data?.pocket, input=el("pocket-input"), box=el("city-pocket");
@@ -3625,6 +3872,10 @@
       if(data&&bay.dataset.pane==="douyin")loadDouyin();
       closePost();resetBili();clearQQ();el("real-qq").open=false;
       el("pocket-group").open=el("pocket-shared").open=el("pocket-inbox").open=el("pocket-book").open=false;
+      qqState.open=null; qqState.search="";
+      if(el("qq-search-input"))el("qq-search-input").value="";
+      setQQDrawer(false);
+      el("bay").dataset.qqThread="";
       box.dataset.owner=data?.character_id||"";
     }
     const mail=el("pocket-mail"), notes=el("pocket-notes");
@@ -3639,13 +3890,28 @@
       el("circle-count").textContent=group.unread?group.unread+" 条未读":rows.length+" 条";
       el("circle-read").disabled=phoneBusy||!group.unread;
       el("circle-state").textContent=(group.ready&&data.social?.mode!=="off"?"已开启，等 3 至 4 位伙伴在线。":group.enabled?"已暂停，请检查模型和邀约设置。":"需先开启虚拟 QQ 自主私信。")+" 每天一个话题，每人最多两句，未说话的伙伴优先。未完话题可延续到次日，活动按原权限组织。与其他娱乐共用每天两次决策。";
-      const name=k=>data.social?.peers?.find(p=>p.id===k)?.name||companionName(k)||k;
-      for(const m of rows){
-        const card=document.createElement("article"), header=document.createElement("small"), text=document.createElement("p");
-        header.textContent=(m.read?"":"● ")+new Date(m.at*1000).toLocaleString("zh-CN")+" · "+m.topic+(m.activity?" · 活动":m.closing?" · 收尾":m.continued?" · 昨日续聊":m.follow?" · 接话":"");
-        text.textContent=name(m.sender)+(m.next?" → "+name(m.next):"")+"  "+m.text+(m.activity&&Array.isArray(m.participants)?" · "+m.participants.map(name).join("、"):"");
-        card.append(header,text);list.append(card);
+      const name=k=>qqPeerName(data,k);
+      const orderedRows=[...rows].sort((a,b)=>(Number(a.at)||0)-(Number(b.at)||0));
+      for(const m of orderedRows){
+        const own=m.sender===data.character_id;
+        const card=document.createElement("article");
+        card.className="qq-msg "+(own?"pocket-out qq-msg-own":"pocket-in")+(m.read||own?"":" is-unread");
+        card.append(qqAvatarEl(m.sender,name(m.sender),"qq-msg-avatar"));
+        const body=phoneEl("div","qq-msg-body");
+        const meta=phoneEl("small","qq-msg-meta");
+        const when=qqTimeLabel(m.at);
+        const tags=[m.topic,m.activity?"活动":m.closing?"收尾":m.continued?"昨日续聊":m.follow?"接话":""].filter(Boolean).join(" · ");
+        meta.textContent=(own?"我":name(m.sender))+(when?" · "+when:"")+(tags?" · "+tags:"");
+        if(!m.read&&!own)meta.prepend(phoneEl("i","qq-dot"));
+        const bubble=phoneEl("div","qq-bubble");
+        bubble.append(phoneEl("p","qq-text",m.text));
+        if(m.next)bubble.append(phoneEl("small","qq-next","接话 → "+name(m.next)));
+        if(m.activity&&Array.isArray(m.participants)&&m.participants.length)bubble.append(phoneEl("small","qq-next","参与："+m.participants.map(name).join("、")));
+        body.append(meta,bubble);
+        card.append(body);
+        list.append(card);
       }
+      if(!list.childElementCount)list.append(phoneEl("div","qq-empty-inline","同城小群还没有消息。点右上角 ⚙ 可开启群聊。"));
     }
     if (!pocket) return;
     const badge=el("pocket-badge"), toggle=el("pocket-switch");
@@ -3732,21 +3998,53 @@
       }
       parent.append(card);
     };
-    for(const m of pocket.messages){
+    const orderedMail=[...(pocket.messages||[])].sort((a,b)=>(Number(a.at)||0)-(Number(b.at)||0));
+    for(const m of orderedMail){
       const own=m.sender===data.character_id, peer=own?m.to:m.sender;
-      const name=data.social?.peers?.find(p=>p.id===peer)?.name||companionName(peer)||peer;
+      const name=qqPeerName(data,peer);
       const prev=m.reply_to&&pocket.messages.find(x=>x.id===m.reply_to);
-      const label=(own?"发给 ":"来自 ")+name+" · ";
-      row(mail,m,label,own||m.read?"":"标为已读","mail_read",own);
+      const card=document.createElement("article");
+      card.className="qq-msg "+(own?"pocket-out qq-msg-own":"pocket-in")+(own||m.read?"":" is-unread");
+      card.dataset.mailId=m.id;
+      card.dataset.peer=peer||"";
+      card.dataset.unread=own||m.read?"0":"1";
+      card.append(own?qqAvatarEl(data.character_id,companionName(data.character_id),"qq-msg-avatar"):qqAvatarEl(peer,name,"qq-msg-avatar"));
+      const body=phoneEl("div","qq-msg-body");
+      const meta=phoneEl("small","qq-msg-meta");
+      meta.textContent=(own?"我":name)+(m.automatic?" · AI":"")+(m.at?" · "+qqTimeLabel(m.at):"");
+      if(m.work)meta.textContent+=(m.work.review?" · 点评":" · 作品")+(m.reviewed?" · 伙伴已读":"");
+      if(!own&&!m.read)meta.prepend(phoneEl("i","qq-dot"));
+      const bubble=phoneEl("div","qq-bubble");
       if(prev){
-        const quote=document.createElement("small");
-        quote.textContent="回复「"+prev.text.slice(0,45)+"」";
-        mail.lastElementChild.querySelector("p").before(quote);
+        const quote=phoneEl("div","qq-quote");
+        const who=prev.sender===data.character_id?"我":qqPeerName(data,prev.sender);
+        quote.append(phoneEl("small","qq-quote-meta",who+(prev.at?" "+qqTimeLabel(prev.at):"")),phoneEl("span","qq-quote-text",prev.text));
+        bubble.append(quote);
       }
+      if(m.work){
+        const work=phoneEl("div","qq-work-card");
+        work.append(phoneEl("strong","",(m.work.review?"点评":"作品")+" · 《"+m.work.title+"》"));
+        if(!m.work.review&&m.work.body)work.append(phoneEl("blockquote","",m.work.body));
+        bubble.append(work);
+      }
+      bubble.append(phoneEl("p","qq-text",m.text));
+      body.append(meta,bubble);
+      if(!own&&!m.read){
+        const button=phoneEl("button","qq-read-btn","标为已读");
+        button.type="button"; button.disabled=phoneBusy;
+        button.onclick=()=>syncPhone("mail_read",m.id);
+        body.append(button);
+      }
+      card.append(body);
+      mail.append(card);
     }
     for(const n of pocket.notes)row(notes,n,"","删除","note_delete");
-    if(!mail.childElementCount) mail.textContent="还没有私信。伙伴邀约和空闲时的闲聊会出现在这里。";
+    if(!mail.childElementCount) mail.append(phoneEl("div","qq-empty-inline","还没有私信。开启自主聊天后，伙伴的来信会出现在这里。"));
     if(!notes.childElementCount) notes.textContent="还没记，随手写一句。";
+    if(bay.dataset.device==="phone"){
+      applyPhonePocket(bay.dataset.pane);
+      renderQQShell(data);
+    }
     refreshPhoneExtras(data?.character_id);
   }
   let phoneExtrasTicket=0;
@@ -3903,31 +4201,45 @@
   function renderMemoPane(data){
     const box=el("memo-list"); if(!box)return;
     box.replaceChildren();
-    const ul=document.createElement("ul");
+    const grid=phoneEl("div","memo-cards");
+    const add=(cls,tag,text,sub="")=>{
+      const card=phoneEl("article","memo-card "+cls);
+      const top=phoneEl("div","memo-card-top");
+      top.append(phoneEl("span","memo-tag",tag));
+      if(sub)top.append(phoneEl("small","",sub));
+      card.append(top,phoneEl("p","memo-card-text",text));
+      grid.append(card);
+    };
     for(const n of (data?.notes||[]).slice(-6).reverse()){
-      ul.append(phoneEl("li","",`[${n.tag||"日常"}] ${n.text}${n.offline?" · 离线待同步":""}`));
+      add("memo-note",n.tag||"日常",n.text,n.offline?"离线待同步":"");
     }
     for(const ex of (data?.excerpts||[]).slice(-6).reverse()){
-      ul.append(phoneEl("li","",`摘抄（${ex.source_title}）：「${ex.quote}」${ex.note?" · 感想："+ex.note:""}`));
+      add("memo-excerpt","摘抄","「"+ex.quote+"」",ex.source_title+(ex.note?" · 感想："+ex.note:""));
     }
     for(const q of (data?.read_later||[]).slice(-4).reverse()){
-      ul.append(phoneEl("li","",`稍后阅读：${q.title} · ${q.consumed?"已读":"待看"}`));
+      add("memo-later",q.consumed?"已读":"待看",q.title,"稍后阅读");
     }
-    if(!ul.childElementCount) box.append(phoneEl("p","hint","还没有随手记或摘抄。"));
-    else box.append(ul);
+    if(!grid.childElementCount) box.append(phoneEl("p","hint","还没有随手记或摘抄。"));
+    else box.append(grid);
   }
   function renderCommutePane(data){
     const box=el("pocket-commute-content"); if(!box)return;
     box.replaceChildren();
     if(!data){ box.append(phoneEl("p","hint","暂未加载实况与通勤信息。")); return; }
-    const ul=document.createElement("ul");
     const w=data.weather||{};
-    ul.append(phoneEl("li","",`天气：${w.summary||w.status||"天气未同步"}${w.temp_c!=null?` ${w.temp_c}°C`:""}`));
-    if(data.current_block) ul.append(phoneEl("li","",`当前：${data.current_block.activity||data.current_block.poi_name||"进行中"}`));
-    if(data.next_block) ul.append(phoneEl("li","",`下一安排：${data.next_block.activity||data.next_block.poi_name||"待定"}（约 ${data.next_in_minutes??0} 分钟后）`));
-    ul.append(phoneEl("li","",data.last_bus_passed?"末班车：已过末班车":`末班车：${(data.last_bus_at||"").slice(11,16)||"23:00"}（约 ${data.last_bus_in_minutes??0} 分钟）`));
-    if(data.as_of) ul.append(phoneEl("li","",`基准时间：${String(data.as_of).slice(0,16).replace("T"," ")}`));
-    box.append(ul);
+    const grid=phoneEl("div","commute-grid");
+    const card=(cls,label,value,sub="")=>{
+      const c=phoneEl("div","commute-card "+cls);
+      c.append(phoneEl("small","",label),phoneEl("strong","",value));
+      if(sub)c.append(phoneEl("span","",sub));
+      grid.append(c);
+    };
+    card("commute-weather","天气",(w.summary||w.status||"天气未同步")+(w.temp_c!=null?" · "+w.temp_c+"°C":""));
+    if(data.current_block)card("commute-now","当前",data.current_block.activity||data.current_block.poi_name||"进行中",data.current_block.poi_name&&data.current_block.activity?data.current_block.poi_name:"");
+    if(data.next_block)card("commute-next","下一安排",data.next_block.activity||data.next_block.poi_name||"待定","约 "+(data.next_in_minutes??0)+" 分钟后");
+    card("commute-bus","末班车",data.last_bus_passed?"已过末班车":((data.last_bus_at||"").slice(11,16)||"23:00"),data.last_bus_passed?"今天不再发车":"约 "+(data.last_bus_in_minutes??0)+" 分钟后");
+    box.append(grid);
+    if(data.as_of)box.append(phoneEl("small","commute-asof","基准时间 "+String(data.as_of).slice(0,16).replace("T"," ")));
   }
   const musicRenderLabels={
     rendered:"真唱成曲已生成",provider_unconfigured:"未配置本机真唱引擎（ACE-Step）",
@@ -4736,7 +5048,7 @@
     }
     syncPhone(on?"group_on":"group_off",on?phoneData.writing.scope:null);
   };
-  el("circle-read").onclick=()=>syncPhone("group_read",phoneData.pocket.group.messages[0].id);
+  el("circle-read").onclick=()=>{const first=phoneData?.pocket?.group?.messages?.[0]; if(first)syncPhone("group_read",first.id);};
   el("echo-switch").onchange=e=>syncPhone("digital_echo",e.target.checked);
   el("pocket-multi").onchange=e=>syncPhone("multi_chat",e.target.checked);
   el("pocket-works").onchange=e=>{
@@ -4753,6 +5065,21 @@
     if(phoneData?.pocket?.notes.some(n=>n.text===text))return showToast("已经记下过这句话了");
     syncPhone("note_add",text);
   };
+  el("qq-settings-toggle").addEventListener("click",()=>setQQDrawer(el("qq-settings-drawer").hidden));
+  el("qq-search-input").addEventListener("input",e=>{
+    qqState.search=e.target.value||"";
+    renderQQList(qqLastData||phoneData);
+  });
+  el("qq-thread-back").addEventListener("click",closeQQThread);
+  el("qq-thread-read").addEventListener("click",markQQAllRead);
+  el("qq-thread-allread").addEventListener("click",markQQAllRead);
+  el("qq-thread-moments").addEventListener("click",()=>{
+    closeQQThread();
+    setQQDrawer(true);
+    const shared=el("pocket-shared");
+    if(shared)shared.open=true;
+    requestAnimationFrame(()=>{if(el("pocket-shared")?.getClientRects().length)el("pocket-shared").scrollIntoView({block:"nearest"});});
+  });
 
   const materialsBox=el("material-box"), materialsList=el("material-list");
   let materialTicket=0, materialSource="computer", materialPage=0, materialOwner="";
@@ -5018,12 +5345,309 @@
     const date = new Date();
     el("phone-clock").textContent = [date.getHours(), date.getMinutes()]
       .map(value => String(value).padStart(2, "0")).join(":");
+    const macClock = el("mac-clock");
+    if (macClock) {
+      const week = ["周日","周一","周二","周三","周四","周五","周六"][date.getDay()];
+      macClock.textContent = (date.getMonth() + 1) + "月" + date.getDate() + "日 " + week + " " +
+        String(date.getHours()).padStart(2, "0") + ":" + String(date.getMinutes()).padStart(2, "0");
+      macClock.dateTime = date.toISOString();
+    }
   }
   updatePhoneClock();
   setInterval(updatePhoneClock, 1000);
 
+  /* ---- 虚拟电脑桌面壁纸：/api/v2/pc/wallpaper 为主；后端尚未热重载（404 等）时自动回退本机 IndexedDB ---- */
+  const pcWallpaperPath = "/api/v2/pc/wallpaper";
+  const pcWallpaperInput = el("pc-wallpaper-input");
+  const pcWallpaperStatus = el("pc-wallpaper-status");
+  let pcWallpaperOwner = null, pcWallpaperUrl = null;
+
+  function updatePcWallpaperStyle(url) {
+    if (pcWallpaperUrl) URL.revokeObjectURL(pcWallpaperUrl);
+    pcWallpaperUrl = url;
+    const style = el("bay").style;
+    if (url) style.setProperty("--pc-wallpaper", 'url("' + url + '")');
+    else style.removeProperty("--pc-wallpaper");
+  }
+  function pcWallpaperIsCurrent(owner) {
+    return owner === pcWallpaperOwner && owner.cid === selectedId &&
+      owner.target === window.cityLifeV2Target();
+  }
+  function updatePcWallpaperControls() {
+    const owner = pcWallpaperOwner;
+    const disabled = !owner?.target?.serverId || owner.busy;
+    pcWallpaperInput.disabled = disabled;
+    el("pc-wallpaper-set").disabled = disabled || !pcWallpaperInput.files.length;
+    el("pc-wallpaper-reset").disabled = disabled || !owner?.hasWallpaper;
+  }
+  function pcWallpaperStorageKey(owner) {
+    return String(owner?.target?.baseUrl || location.origin) + "\0" + String(owner?.cid || "");
+  }
+  function pcWallpaperIdbOpen() {
+    return new Promise((resolve, reject) => {
+      if (!("indexedDB" in window)) return reject(new Error("当前浏览器不支持本机壁纸缓存"));
+      const request = indexedDB.open("city_life_pc_wallpapers", 1);
+      request.onupgradeneeded = () => {
+        const db = request.result;
+        if (!db.objectStoreNames.contains("wallpapers")) db.createObjectStore("wallpapers");
+      };
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error || new Error("本机壁纸缓存不可用"));
+    });
+  }
+  async function pcWallpaperIdbGet(key) {
+    const db = await pcWallpaperIdbOpen();
+    try {
+      return await new Promise((resolve, reject) => {
+        const request = db.transaction("wallpapers", "readonly").objectStore("wallpapers").get(key);
+        request.onsuccess = () => resolve(request.result || null);
+        request.onerror = () => reject(request.error);
+      });
+    } finally { db.close(); }
+  }
+  async function pcWallpaperIdbPut(key, blob) {
+    const db = await pcWallpaperIdbOpen();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("wallpapers", "readwrite");
+        tx.objectStore("wallpapers").put(blob, key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  async function pcWallpaperIdbDelete(key) {
+    const db = await pcWallpaperIdbOpen();
+    try {
+      await new Promise((resolve, reject) => {
+        const tx = db.transaction("wallpapers", "readwrite");
+        tx.objectStore("wallpapers").delete(key);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally { db.close(); }
+  }
+  function pcWallpaperRaw(owner, path, init = {}) {
+    const method = (init.method || "GET").toUpperCase();
+    const headers = new Headers(init.headers || {});
+    if (method !== "GET" || init.body) {
+      headers.set("Content-Type", "application/json");
+      headers.set("X-CityLife-Server-Id", owner.target.serverId);
+    }
+    return fetch(window.cityLifeV2Url(path, owner.target), {
+      ...init, method, headers, cache: "no-store", redirect: "error", signal: AbortSignal.timeout(20000),
+    });
+  }
+  async function pcWallpaperDecode(url) {
+    const image = document.createElement("img");
+    image.src = url;
+    try { await image.decode(); return true; } catch { return false; }
+  }
+  function pcWallpaperToBase64(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result).split(",")[1] || "");
+      reader.onerror = () => reject(new Error("读取所选图片失败"));
+      reader.readAsDataURL(blob);
+    });
+  }
+  async function pcWallpaperPost(owner, body) {
+    const response = await pcWallpaperRaw(owner, pcWallpaperPath, {method: "POST", body: JSON.stringify(body)});
+    const result = await response.json().catch(() => null);
+    if (!response.ok || !result?.ok) throw new Error(result?.error || ("壁纸服务返回 " + response.status));
+    return result.data;
+  }
+  async function pcWallpaperSyncBlob(owner, blob) {
+    try {
+      await pcWallpaperPost(owner, {character_id: owner.cid, action: "set", base64: await pcWallpaperToBase64(blob)});
+      return true;
+    } catch { return false; }
+  }
+  async function pcWallpaperApplyBlob(owner, blob, statusText) {
+    const url = URL.createObjectURL(blob);
+    if (!(await pcWallpaperDecode(url))) { URL.revokeObjectURL(url); return "corrupt"; }
+    if (!pcWallpaperIsCurrent(owner)) { URL.revokeObjectURL(url); return "stale"; }
+    updatePcWallpaperStyle(url);
+    owner.hasWallpaper = true;
+    pcWallpaperStatus.textContent = statusText;
+    return "ok";
+  }
+  async function loadPcWallpaper(owner) {
+    const query = "?character_id=" + encodeURIComponent(owner.cid);
+    const idbKey = pcWallpaperStorageKey(owner);
+    owner.lastSyncTry = Date.now();
+    let serverState = "down", serverHasWallpaper = false, loadError = "";
+    try {
+      const metaResponse = await pcWallpaperRaw(owner, pcWallpaperPath + query + "&meta=1");
+      const meta = metaResponse.ok ? await metaResponse.json().catch(() => null) : null;
+      if (!pcWallpaperIsCurrent(owner)) return;
+      if (meta && meta.ok && meta.data && typeof meta.data.has_wallpaper === "boolean") {
+        if (meta.data.has_wallpaper) {
+          serverHasWallpaper = true;
+          owner.hasWallpaper = true;
+          const imageResponse = await pcWallpaperRaw(owner, pcWallpaperPath + query + "&v=" + Date.now());
+          if (!imageResponse.ok) throw new Error("读取桌面壁纸失败");
+          const blob = await imageResponse.blob();
+          if (!pcWallpaperIsCurrent(owner)) return;
+          const applied = await pcWallpaperApplyBlob(owner, blob, "正在使用自定义桌面壁纸");
+          if (applied === "stale") return;
+          if (applied === "ok") {
+            owner.pendingSync = false;
+            // 后端已是权威来源，清掉本机回退缓存
+            void pcWallpaperIdbDelete(idbKey).catch(() => {});
+            return;
+          }
+          throw new Error("桌面壁纸无法显示，可恢复预设壁纸");
+        }
+        serverState = "none";
+      }
+    } catch (error) {
+      if (!pcWallpaperIsCurrent(owner)) return;
+      serverState = "down";
+      loadError = error.message || "";
+    }
+    if (!pcWallpaperIsCurrent(owner)) return;
+    let blob = null;
+    try { blob = await pcWallpaperIdbGet(idbKey); } catch { blob = null; }
+    if (!pcWallpaperIsCurrent(owner)) return;
+    if (blob && blob.size) {
+      const applied = await pcWallpaperApplyBlob(owner, blob, serverState === "none" ? "正在同步本机壁纸…" : "正在使用本机缓存的壁纸");
+      if (applied === "stale") return;
+      if (applied === "ok") {
+        if (serverState === "none") {
+          // 后端可用但尚无壁纸：把本机暂存的壁纸迁移到后端
+          const synced = await pcWallpaperSyncBlob(owner, blob);
+          if (!pcWallpaperIsCurrent(owner)) return;
+          if (synced) {
+            owner.pendingSync = false;
+            pcWallpaperStatus.textContent = "正在使用自定义桌面壁纸";
+            void pcWallpaperIdbDelete(idbKey).catch(() => {});
+          } else {
+            owner.pendingSync = true;
+            pcWallpaperStatus.textContent = "正在使用本机缓存的壁纸（服务就绪后自动同步）";
+          }
+        } else {
+          owner.pendingSync = true;
+          pcWallpaperStatus.textContent = "正在使用本机缓存的壁纸（服务更新后自动同步）";
+        }
+        return;
+      }
+      if (applied === "corrupt") void pcWallpaperIdbDelete(idbKey).catch(() => {});
+    }
+    if (!pcWallpaperIsCurrent(owner)) return;
+    updatePcWallpaperStyle();
+    owner.hasWallpaper = serverHasWallpaper;
+    owner.pendingSync = false;
+    pcWallpaperStatus.textContent = loadError || (serverState === "down"
+      ? "正在使用预设壁纸（壁纸服务暂未就绪，本机上传仍可用）" : "正在使用预设壁纸");
+  }
+  async function syncPcWallpaper() {
+    const cid = selectedId, target = window.cityLifeV2Target();
+    if (pcWallpaperOwner?.cid === cid && pcWallpaperOwner.target === target) {
+      if (!pcWallpaperOwner.pendingSync || pcWallpaperOwner.busy || !target?.serverId) return;
+      if (Date.now() - (pcWallpaperOwner.lastSyncTry || 0) < 60000) return;
+      const owner = pcWallpaperOwner;
+      owner.busy = true;
+      updatePcWallpaperControls();
+      try { await loadPcWallpaper(owner); } catch {}
+      finally { owner.busy = false; if (pcWallpaperIsCurrent(owner)) updatePcWallpaperControls(); }
+      return;
+    }
+    const owner = pcWallpaperOwner = {cid, target, busy: !!target?.serverId, hasWallpaper: false, pendingSync: false, lastSyncTry: 0};
+    updatePcWallpaperStyle();
+    pcWallpaperInput.value = "";
+    pcWallpaperStatus.textContent = owner.busy ? "正在读取壁纸…" : "连接本机城市服务后可更换壁纸";
+    updatePcWallpaperControls();
+    if (!owner.busy) return;
+    try {
+      await loadPcWallpaper(owner);
+    } catch (error) {
+      if (pcWallpaperIsCurrent(owner)) pcWallpaperStatus.textContent = error.message || "读取壁纸失败";
+    } finally {
+      owner.busy = false;
+      if (pcWallpaperIsCurrent(owner)) updatePcWallpaperControls();
+    }
+  }
+  async function changePcWallpaper(action) {
+    const owner = pcWallpaperOwner, file = pcWallpaperInput.files[0];
+    if (!owner?.target?.serverId || !pcWallpaperIsCurrent(owner) || owner.busy) return;
+    const idbKey = pcWallpaperStorageKey(owner);
+    if (action === "set") {
+      if (!file || !file.size || file.size > 6 * 1024 * 1024) {
+        pcWallpaperStatus.textContent = "请选择不超过 6 MB 的 PNG、JPEG 或 WebP 图片";
+        return;
+      }
+      if (file.type && !/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+        pcWallpaperStatus.textContent = "仅支持 PNG、JPEG 或 WebP 图片";
+        return;
+      }
+    }
+    owner.busy = true;
+    updatePcWallpaperControls();
+    pcWallpaperStatus.textContent = "正在保存…";
+    try {
+      if (action === "set") {
+        const base64 = await pcWallpaperToBase64(file);
+        if (!pcWallpaperIsCurrent(owner)) return;
+        let saved = false;
+        try {
+          await pcWallpaperPost(owner, {character_id: owner.cid, action: "set", base64});
+          saved = true;
+        } catch { saved = false; }
+        if (!pcWallpaperIsCurrent(owner)) return;
+        pcWallpaperInput.value = "";
+        if (saved) {
+          owner.pendingSync = false;
+          void pcWallpaperIdbDelete(idbKey).catch(() => {});
+          await loadPcWallpaper(owner);
+          return;
+        }
+        // 后端尚未热重载（例如 404）：写入本机 IndexedDB，立即生效
+        let cached = true;
+        try { await pcWallpaperIdbPut(idbKey, file); } catch { cached = false; }
+        if (!pcWallpaperIsCurrent(owner)) return;
+        if (!cached) throw new Error("壁纸服务暂未就绪，且本机缓存不可用");
+        const applied = await pcWallpaperApplyBlob(owner, file, "已设为桌面壁纸（暂存本机，服务更新后自动同步）");
+        if (applied === "stale") return;
+        if (applied === "corrupt") {
+          void pcWallpaperIdbDelete(idbKey).catch(() => {});
+          throw new Error("图片无法显示，请换一张试试");
+        }
+        owner.pendingSync = true;
+        owner.lastSyncTry = Date.now();
+      } else {
+        let serverReset = false, idbDeleted = false;
+        try {
+          await pcWallpaperPost(owner, {character_id: owner.cid, action: "reset"});
+          serverReset = true;
+        } catch { serverReset = false; }
+        try { await pcWallpaperIdbDelete(idbKey); idbDeleted = true; } catch { idbDeleted = false; }
+        if (!pcWallpaperIsCurrent(owner)) return;
+        if (!serverReset && !idbDeleted) throw new Error("恢复预设壁纸失败，请稍后重试");
+        updatePcWallpaperStyle();
+        owner.hasWallpaper = false;
+        owner.pendingSync = false;
+        pcWallpaperInput.value = "";
+        pcWallpaperStatus.textContent = serverReset ? "已恢复预设壁纸" : "已恢复预设壁纸（本机缓存已清除）";
+      }
+    } catch (error) {
+      if (pcWallpaperIsCurrent(owner)) pcWallpaperStatus.textContent = error.message || "保存壁纸失败";
+    } finally {
+      owner.busy = false;
+      if (pcWallpaperIsCurrent(owner)) updatePcWallpaperControls();
+    }
+  }
+  pcWallpaperInput.addEventListener("change", updatePcWallpaperControls);
+  el("pc-wallpaper-set").onclick = () => changePcWallpaper("set");
+  el("pc-wallpaper-reset").onclick = () => changePcWallpaper("reset");
+  void syncPcWallpaper();
+
   function renderPhone(data, error = "") {
+    window.cityLifeTv?.syncCharacter(selectedId, window.cityLifeV2Target(), stateData?.companions || []);
     void syncWallpaper();
+    void syncPcWallpaper();
     renderPocket(data);
     const vid = el("video-url");
     if(data && (phoneData?.review_scope!==data.review_scope||phoneData?.vision_scope!==data.vision_scope)){
@@ -5186,15 +5810,35 @@
     market:"M6 8h12l1 12H5L6 8ZM9 8V6a3 3 0 0 1 6 0v2M9 12a3 3 0 0 0 6 0",
     history:"M3 20h18M5 16v-5m7 5V4m7 12V8",prefs:"M3 7h7m4 0h7M3 17h12m4 0h2M10 5h4v4h-4zM15 15h4v4h-4z"
   };
-  const names={alerts:"通知",virtual:"虚拟 QQ",real:"真实 QQ",starpost:"星邮",album:"相册",notes:"记事本",echo:"心情",overview:"概览",home:"首页",read:"阅读",video:"视频",me:"我",shelf:"收藏",invite:"邀约",diary:"手记",room:"放映室",tv:"电视",pc:"电脑",library:"桌面",history:"战绩",prefs:"偏好",novel:"口袋小说",memo:"随手记",commute:"实况通勤",music:"听歌练歌",takeout:"外卖",market:"市集"};
+  const names={alerts:"通知",virtual:"QQ",real:"真实 QQ",starpost:"星邮",album:"相册",notes:"记事本",echo:"心情",overview:"概览",home:"首页",read:"阅读",video:"视频",me:"设置",shelf:"收藏",invite:"邀约",diary:"手记",room:"放映室",tv:"电视",pc:"电脑",library:"桌面",history:"战绩",prefs:"偏好",novel:"口袋小说",memo:"随手记",commute:"实况通勤",music:"听歌练歌",takeout:"外卖",market:"市集"};
   const phoneApps={virtual:"消息",read:"阅读",video:"视频",music:"音乐",takeout:"外卖",market:"市集",notes:"笔记",album:"相册",overview:"今日",me:"设置"};
+  // 手机桌面：底部 Dock = 首页 / QQ / 阅读 / 设置；桌面网格只放其余 7 个应用，图标零重复。
+  const phoneHomeApps=["video","music","takeout","market","notes","album","overview"];
+  const phoneDockApps=["home","virtual","read","me"];
   const phoneTabs={
-    virtual:{virtual:"虚拟 QQ",real:"真实 QQ",starpost:"星邮",invite:"邀约",alerts:"通知"},
+    virtual:{virtual:"消息",real:"真实QQ",starpost:"星邮",invite:"邀约",alerts:"通知"},
     read:{novel:"口袋小说",read:"网页阅读",shelf:"收藏"},
     video:{video:"B 站",douyin:"抖音"},
-    notes:{memo:"随手记与摘抄",notes:"城市记事本",diary:"观影手记"},
-    overview:{commute:"实况与通勤",overview:"今日概览",echo:"心情"}
+    notes:{memo:"随手记",notes:"城市记事本",diary:"观影手记"},
+    overview:{commute:"通勤",overview:"今日概览",echo:"心情"}
   };
+  const pocketDests={starpost:"post-friends",real:"real-qq",virtual:"pocket-inbox",album:"city-album",notes:"pocket-book",echo:"echo-box",novel:"pocket-novel",memo:"pocket-memo",commute:"pocket-commute",music:"pocket-music",takeout:"pocket-takeout",market:"pocket-market"};
+  // 手机上：只显示当前应用的 <details> 并自动展开；空分区整组隐藏，绝不出现空的分类外壳。
+  function applyPhonePocket(key){
+    if(bay.dataset.device!=="phone")return;
+    const dest=pocketDests[key], pocketBox=el("city-pocket");
+    for(const item of pocketBox.querySelectorAll(".pocket-group-items > details")){
+      const show=!!dest&&item.id===dest&&!item.hidden&&!pocketBox.hidden;
+      item.classList.toggle("app-away",!show);
+      if(show)item.open=true;
+      else if(item.open)item.open=false;
+    }
+    for(const group of pocketBox.querySelectorAll(".pocket-group")){
+      const hasVisible=[...group.querySelectorAll(":scope > .pocket-group-items > details")].some(d=>!d.classList.contains("app-away")&&!d.hidden);
+      group.classList.toggle("app-away",!hasVisible);
+    }
+    el("material-box").classList.toggle("app-away",key!=="overview");
+  }
   function appFor(pane){
     return Object.keys(phoneTabs).find(app=>Object.hasOwn(phoneTabs[app],pane))||pane;
   }
@@ -5245,7 +5889,7 @@
         k==="pc"&&!data.pc?.enabled?"关":k==="diary"&&el("diary-mode").value==="off"?"关":
         k==="invite"&&el("invite-mode").value==="off"?"关":"开";
       b.dataset.state=state;
-      b.title=b.closest("#desk-apps")&&bay.dataset.device==="phone"?b.textContent+" · "+state:b.textContent;
+      b.title=(b.closest("#desk-apps")||b.closest("#bay-dock"))&&bay.dataset.device==="phone"?b.textContent+" · "+state:b.textContent;
     });
   }
   const desktopWindows={work:"shift-card",column:"column-card",trip:"trip-desk",games:"game-area",stocks:"pc-stocks-box",files:"material-box",tavern:"tavern-app",trpg:"trpg-app"};
@@ -5267,13 +5911,132 @@
       });
       el("desktop-close").hidden=false;
       el("desktop-caption").textContent=b.textContent;
+      syncMacChrome();
       el("desktop-close").focus({preventScroll:true});
     };
   }
-  el("desktop-close").onclick=()=>{
+  // macOS 桌面外壳：根据当前窗口/面板同步菜单栏应用名、窗口标题、左下角最小化托盘与持久化放大状态
+  const macTitles={work:"办公",column:"城市微专栏",trip:"旅行计划",games:"游戏库",stocks:"星市证券",files:"素材收藏",tavern:"迷你酒馆",trpg:"跑团桌",prefs:"系统设置",history:"最近战绩",room:"家庭放映室",invite:"伙伴邀约",diary:"观影手记"};
+  const macIconMap={work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album",tavern:"tavern",trpg:"trpg",prefs:"prefs",history:"history",room:"room",invite:"invite",diary:"diary"};
+  let macZoomPref=false;
+  try{macZoomPref=localStorage.getItem("citylife_mac_zoom")==="wide";}catch{}
+  let macMinimized=[];
+  function renderMacMinTray(){
+    const tray=el("mac-min-tray");
+    if(!tray)return;
+    const pc=bay.dataset.device==="pc";
+    tray.replaceChildren();
+    tray.hidden=!pc||!macMinimized.length;
+    if(tray.hidden)return;
+    for(const item of macMinimized){
+      const wrap=document.createElement("div");
+      wrap.className="mac-min-pill";
+      wrap.dataset.minId=item.id;
+      const openBtn=document.createElement("button");
+      openBtn.type="button";
+      openBtn.className="mac-min-restore";
+      openBtn.title="恢复 "+item.title;
+      openBtn.append(glyph(macIconMap[item.key]||"pc"));
+      const label=document.createElement("span");
+      label.textContent=item.title;
+      openBtn.append(label);
+      openBtn.onclick=()=>{
+        macMinimized=macMinimized.filter(x=>x.id!==item.id);
+        renderMacMinTray();
+        if(item.kind==="window"){
+          shortcuts.querySelector('[data-window="'+item.key+'"]')?.click();
+        }else{
+          openPane(item.key);
+        }
+      };
+      const killBtn=document.createElement("button");
+      killBtn.type="button";
+      killBtn.className="mac-min-kill";
+      killBtn.textContent="×";
+      killBtn.title="关闭 "+item.title;
+      killBtn.setAttribute("aria-label","关闭 "+item.title);
+      killBtn.onclick=(e)=>{
+        e.stopPropagation();
+        macMinimized=macMinimized.filter(x=>x.id!==item.id);
+        renderMacMinTray();
+      };
+      wrap.append(openBtn,killBtn);
+      tray.append(wrap);
+    }
+  }
+  function syncMacChrome(){
+    const pc=bay.dataset.device==="pc";
+    const win=pc?(bay.dataset.window||""):"";
+    const pane=pc?(bay.dataset.pane||""):"";
+    const title=win?(macTitles[win]||""):(pc?(macTitles[pane]||""):"");
+    const open=pc&&!!title;
+    if(open){
+      const activeId=win?("window:"+win):("pane:"+pane);
+      if(macMinimized.some(x=>x.id===activeId)){
+        macMinimized=macMinimized.filter(x=>x.id!==activeId);
+      }
+    }
+    if(pc)bay.dataset.macOpen=open?"1":"0";
+    else delete bay.dataset.macOpen;
+    if(open){
+      if(macZoomPref)bay.dataset.macZoom="wide";
+      else delete bay.dataset.macZoom;
+    }else delete bay.dataset.macZoom;
+    el("mac-app-name").textContent=title||"访达";
+    if(pc){
+      el("desktop-caption").textContent=title;
+      el("desktop-close").hidden=!open;
+      el("mac-zoom").setAttribute("aria-pressed",String(macZoomPref));
+      el("mac-zoom").title=macZoomPref?"恢复标准窗口大小":"放大窗口（记住偏好）";
+    }
+    renderMacMinTray();
+  }
+  function closeMacWindow(){
     const prev=bay.dataset.window;
+    const pane=bay.dataset.pane;
+    const activeId=prev?("window:"+prev):("pane:"+pane);
+    macMinimized=macMinimized.filter(x=>x.id!==activeId);
     openPane("library");
-    shortcuts.querySelector('[data-window="'+prev+'"]')?.focus({preventScroll:true});
+    if(prev)shortcuts.querySelector('[data-window="'+prev+'"]')?.focus({preventScroll:true});
+  }
+  function minimizeMacWindow(){
+    if(bay.dataset.device!=="pc"||bay.dataset.macOpen!=="1")return;
+    const win=bay.dataset.window||"";
+    const pane=bay.dataset.pane||"";
+    const kind=win?"window":"pane";
+    const key=win||pane;
+    const title=macTitles[key];
+    if(!key||!title)return;
+    const id=kind+":"+key;
+    macMinimized=[...macMinimized.filter(x=>x.id!==id),{id,kind,key,title}].slice(-4);
+    openPane("library");
+    renderMacMinTray();
+  }
+  el("desktop-close").onclick=closeMacWindow;
+  el("mac-min").onclick=minimizeMacWindow;
+  el("mac-zoom").onclick=()=>{
+    if(bay.dataset.device!=="pc"||bay.dataset.macOpen!=="1")return;
+    macZoomPref=!macZoomPref;
+    try{localStorage.setItem("citylife_mac_zoom",macZoomPref?"wide":"normal");}catch{}
+    if(macZoomPref)bay.dataset.macZoom="wide";
+    else delete bay.dataset.macZoom;
+    el("mac-zoom").setAttribute("aria-pressed",String(macZoomPref));
+    el("mac-zoom").title=macZoomPref?"恢复标准窗口大小":"放大窗口（记住偏好）";
+  };
+  el("mac-window-menu").onclick=()=>{
+    if(bay.dataset.device!=="pc")return;
+    if(bay.dataset.macOpen==="1")closeMacWindow();
+    else shortcuts.querySelector("button:not(:disabled)")?.focus({preventScroll:true});
+  };
+  el("mac-wallpaper-quick").onclick=()=>{
+    if(bay.dataset.device!=="pc")showDevice(true);
+    openPane("prefs");
+    requestAnimationFrame(()=>{
+      const desk=el("pc-desk"), box=el("pc-wallpaper-box");
+      if(desk)desk.scrollTop=0;
+      box?.scrollIntoView({block:"start",behavior:"smooth"});
+      el("desk-theme")?.focus({preventScroll:true});
+    });
   };
   function openPane(key){
     bay.dataset.window="";
@@ -5281,7 +6044,7 @@
     el("desktop-caption").textContent="";
     const phone=bay.dataset.device==="phone";
     const screen=phone && key!=="home";
-    const dest={starpost:"post-friends",real:"real-qq",virtual:"pocket-inbox",album:"city-album",notes:"pocket-book",echo:"echo-box",novel:"pocket-novel",memo:"pocket-memo",commute:"pocket-commute",music:"pocket-music",takeout:"pocket-takeout",market:"pocket-market"}[key];
+    const dest=pocketDests[key];
     const view=phone && (dest||key==="overview")?"home":key;
     closeExternalViews();
     el("phone-nav").hidden=!screen;
@@ -5291,14 +6054,14 @@
     if(phone){
       const notices=el("notice-center");
       notices.open=key==="alerts";
-      for(const item of el("city-pocket").children){
-        item.classList.toggle("app-away",item.id!==dest&&!(key==="virtual"&&item.id==="pocket-group"));
-        item.open=item.id===dest&&!item.hidden&&!el("city-pocket").hidden;
-      }
-      el("material-box").classList.toggle("app-away",key!=="overview");
+      if(key!=="virtual")qqState.open=null;
+      applyPhonePocket(key);
+      if(key==="virtual")renderQQShell(phoneData);
+      else bay.dataset.qqThread="";
     }else el("material-box").classList.remove("app-away");
     if(key!=="overview")closeMaterials();
     pages[bay.dataset.device]=bay.dataset.pane=key;
+    if(bay.dataset.device==="tv")window.cityLifeTv?.syncPane(key);
     bay.querySelectorAll("[data-view]").forEach(n=>n.classList.toggle("bay-away",!n.dataset.view.split(" ").includes(view)));
     if(key==="library")tripBox.open=false;
     if(key==="video"){
@@ -5308,10 +6071,12 @@
     if(key==="shelf")el("life-shelf").open=true;
     el("bay-body").scrollTop=0;
     updateDesk();
+    syncMacChrome();
   }
   el("phone-back").onclick=()=>openPane("home");
   function launch(key){
     if(key==="tv"||key==="pc")return showDevice(key==="pc",key==="tv");
+    if(key==="virtual"&&bay.dataset.device==="phone"&&bay.dataset.pane==="virtual"&&qqState.open){closeQQThread();return;}
     const data=phoneData;
     if(data&&!phoneBusy&&bay.dataset.device==="phone"&&
       ((!data.enabled&&["read","video","invite","diary"].includes(key))||(key==="read"&&!data.online_access))){
@@ -5454,17 +6219,23 @@ function renderPort(root,pc,send,busy){
       if(bay.dataset.device!=="phone")pages.phone="home";
     }else document.querySelector(".device-toolbar").append(notice);
     bay.dataset.device=device;
+    if(device!=="phone")bay.dataset.qqThread="";
     setupMaterials(phoneData);
     for(const key of Object.keys(pages))el("show-"+key).setAttribute("aria-pressed",String(device===key));
     el("phone-scene").hidden=pc||tv;
     el("pc-desk").hidden=!pc;
-    el("device-home").hidden=pc;
+    const smartTv=tv && !!window.cityLifeTv;
+    el("device-home").hidden=pc||smartTv;
+    el("bay-body").hidden=el("bay-dock").hidden=smartTv;
+    el("tv-shell").hidden=!tv;
     el("bay-brand").textContent=tv?"客厅影院":"";
-    menu("desk-apps",tv?["room","invite","diary"]:pc?[]:Object.keys(phoneApps));
-    menu("bay-dock",pc?["library","history","prefs","room","invite","diary"]:tv?[]:["home","virtual","read","me"]);
+    menu("desk-apps",tv?["room","invite","diary"]:pc?[]:phoneHomeApps);
+    menu("bay-dock",pc?["library","history","prefs","room","invite","diary"]:tv?[]:phoneDockApps);
     renderNotice(phoneData);
     renderInvites(phoneData);
-    openPane(pages[device]);
+    window.cityLifeTv?.onDeviceChange(tv, {cid:selectedId, target:window.cityLifeV2Target(),
+      companions:stateData?.companions || [], openPane});
+    if(!smartTv)openPane(pages[device]);
     el("bay-body").scrollTop=offsets[device]||0;
   }
   for(const key of Object.keys(pages)){
@@ -5494,7 +6265,10 @@ function renderPort(root,pc,send,busy){
     syncPhone(on?"writing_on":"writing_off",on?phoneData.writing.scope:null);
   };
   el("column-clear").onclick=()=>{if(confirm("清除当前伙伴的草稿、全部作品集、创作偏好和学到的方法，并关闭 AI 创作和作品交流（已分享的消息仍保留）？此操作无法撤销。"))syncPhone("column_reset");};
-  el("desk-theme").onchange=e=>syncPhone("desk_theme",e.target.value);
+  el("desk-theme").onchange=e=>{
+    if(["forest","dusk","sea"].includes(e.target.value))bay.dataset.pcTheme=e.target.value;
+    syncPhone("desk_theme",e.target.value);
+  };
   el("desk-mix").onchange=e=>syncPhone(e.target.checked?"mix_on":"mix_off");
   el("desk-clear").onclick=()=>{if(confirm("停止当前混音并清除这位伙伴的草稿？"))syncPhone("mix_reset");};
   el("pc-power").onchange = e => syncPhone(e.target.checked ? "pc_on":"pc_off");
@@ -6662,7 +7436,7 @@ function renderPort(root,pc,send,busy){
       el("trip-cards").replaceChildren();
       el("trip-budget").textContent=el("trip-advice").textContent="";
     }
-    if (!pc) {showDevice(false);return;}
+    if (!pc) {if(bay.dataset.device!=="tv")showDevice(false);return;}
     loadPcStore(false);
     loadPcLobby(false);
     loadPcStocks(false);
@@ -6682,6 +7456,12 @@ function renderPort(root,pc,send,busy){
     el("desk-clear").disabled=phoneBusy || !data.enabled;
     if (!phoneBusy) el("desk-mix").checked=!!desk?.enabled;
     if (!phoneBusy) el("desk-theme").value=desk?.theme || "auto";
+    {
+      // macOS 桌面预设壁纸：跟随后端解析后的 desk.wallpaper（auto 时按伙伴挑选）
+      const preset=["forest","dusk","sea"];
+      const pcTheme=preset.includes(desk?.wallpaper)?desk.wallpaper:(preset.includes(desk?.theme)?desk.theme:"forest");
+      bay.dataset.pcTheme=pcTheme;
+    }
     if (desk) {
       const g=desk.garden, p=g?.pending, done=g?.last_delivery, d=desk.draft;
       const sound=d ? "雨声 "+d.rain_volume+"% · 合成器 "+d.synth_volume+"%" : "";
@@ -7038,12 +7818,14 @@ function renderPort(root,pc,send,busy){
   function setTab(name) {
     if(name!=="digital"){
       if(bay.dataset.device==="phone")openPane("home");
+      if(bay.dataset.device==="tv")window.cityLifeTv?.closePlayer();
       closeExternalViews();
       el("notice-center").open=false;
     }
     if(name!=="digital" && materialsBox.open)closeMaterials();
     document.querySelectorAll(".tab").forEach((tab) => { const active = tab.dataset.tab === name; tab.classList.toggle("is-active", active); tab.setAttribute("aria-selected", String(active)); });
     document.querySelectorAll(".tab-panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; panel.classList.toggle("is-active", !panel.hidden); });
+    syncLifeNav(name);
     if (name === "digital" || name === "settings") syncPhone();
     if (name === "home") loadHome();
     if (name === "places" && window.cityLifeV2Target()?.serverId) {
@@ -7066,6 +7848,65 @@ function renderPort(root,pc,send,busy){
 
   el("toggle-window").addEventListener("click", () => setCollapsed(!el("widget-content").hidden));
   document.querySelectorAll(".tab").forEach((tab) => tab.addEventListener("click", () => setTab(tab.dataset.tab)));
+
+  // 一级生活分组 + 页内二级分段：保留原有 .tab/data-tab 切换，只负责把当前分组对应的二级标签显示出来。
+  const lifeNavGroups = {
+    city: {main: "map", tabs: ["map", "home", "places"]},
+    today: {main: "status", tabs: ["status"]},
+    digital: {main: "digital", tabs: ["digital"]},
+    life: {main: "economy", tabs: ["economy", "starpost", "owner", "transports"]},
+    settings: {main: "settings", tabs: ["settings"]},
+  };
+  const lifeNavLast = {city: "map", today: "status", digital: "digital", life: "economy", settings: "settings"};
+  const lifeNavGroupOf = (name) => Object.keys(lifeNavGroups).find((group) => lifeNavGroups[group].tabs.includes(name)) || "city";
+  function syncLifeNav(name) {
+    const group = lifeNavGroupOf(name);
+    lifeNavLast[group] = name;
+    document.querySelectorAll(".life-nav-btn").forEach((btn) => {
+      const on = btn.dataset.group === group;
+      btn.classList.toggle("is-active", on);
+      btn.setAttribute("aria-pressed", String(on));
+    });
+    let visible = 0;
+    document.querySelectorAll(".tabs .tab").forEach((tab) => {
+      const show = lifeNavGroupOf(tab.dataset.tab) === group;
+      tab.hidden = !show;
+      if (show) visible++;
+    });
+    const tabsBar = document.querySelector(".tabs");
+    if (tabsBar) tabsBar.classList.toggle("is-single", visible <= 1);
+  }
+  document.querySelectorAll(".life-nav-btn").forEach((btn) => btn.addEventListener("click", () => {
+    const group = btn.dataset.group;
+    const current = document.querySelector(".tabs .tab.is-active")?.dataset.tab;
+    if (lifeNavGroupOf(current) === group) return;
+    setTab(lifeNavLast[group] || lifeNavGroups[group].main);
+  }));
+  syncLifeNav(document.querySelector(".tabs .tab.is-active")?.dataset.tab || "map");
+
+  // 今日页：明日剧本 / 本周回顾 分段切换。
+  document.querySelectorAll(".seg-control .seg-btn").forEach((btn) => btn.addEventListener("click", () => {
+    const more = btn.dataset.more;
+    document.querySelectorAll(".seg-control .seg-btn").forEach((other) => {
+      const on = other === btn;
+      other.classList.toggle("is-active", on);
+      other.setAttribute("aria-selected", String(on));
+    });
+    if (el("tomorrow-card")) el("tomorrow-card").hidden = more !== "tomorrow";
+    if (el("week-card")) el("week-card").hidden = more !== "week";
+  }));
+
+  // 地图图例默认收起为小胶囊，点击展开/收起。
+  const legendToggle = el("map-legend-toggle");
+  if (legendToggle) legendToggle.addEventListener("click", () => {
+    const legend = el("map-legend");
+    if (!legend) return;
+    const open = legend.hidden;
+    legend.hidden = !open;
+    legendToggle.setAttribute("aria-expanded", String(open));
+    legendToggle.classList.toggle("is-open", open);
+    draw();
+  });
   function switchCharacter(characterId) {
     if (selectedId === characterId) return;
     travelQueryVersion++;

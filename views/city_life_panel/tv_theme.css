@@ -1,0 +1,1967 @@
+/* ==========================================================================
+   Living Room Smart TV — tv_theme.css
+   Strictly scoped visual theme for #bay[data-device=tv].
+   Every rule is prefixed with #bay[data-device=tv] (plus the single hide rule
+   for #tv-shell on Phone / PC), so virtual phone and Mac PC stay untouched.
+   Supports both the tv_ui.js DOM (tv-nav-item / tv-metro / tv-hero / tv-hdmi /
+   tv-console-row / tv-utilities / tv-console-tile / tv-hardware / tv-theme …)
+   and the generic class names (.tv-nav-btn / .tv-quick-col / .tv-hero-wrap /
+   .tv-hdmi-strip / .tv-bottom-tiles / .tv-right-col / .tv-hardware-card …).
+   ========================================================================== */
+
+/* 0. Hard isolation ------------------------------------------------------- */
+#bay:not([data-device=tv]) #tv-shell { display: none !important; }
+
+/* 1. Design tokens + Smart TV screen presets ------------------------------ */
+#bay[data-device=tv] {
+  --tv-ink: #f2f7ff;
+  --tv-muted: rgba(206, 224, 255, .72);
+  --tv-line: rgba(150, 190, 255, .18);
+  --tv-glass: rgba(10, 22, 52, .62);
+  --tv-glass-2: rgba(8, 18, 44, .80);
+  --tv-cyan: #38bdf8;
+  --tv-cyan-soft: #7dd3fc;
+  --tv-blue: #2f7df6;
+  --tv-violet: #7c5cff;
+  --tv-gold: #f6d365;
+  --tv-plat: #38bdf8;
+  --tv-plat-2: #7dd3fc;
+  --tv-plat-accent: #bae6fd;
+  --tv-plat-glow: rgba(56, 189, 248, .42);
+  --tv-screen-overlay: linear-gradient(180deg, rgba(4, 12, 30, .42) 0%, rgba(4, 12, 30, .12) 26%, rgba(4, 12, 30, .20) 66%, rgba(4, 12, 30, .50) 100%);
+  /* aurora (default): deep ocean-navy to luminous cyan-teal radial sweep */
+  --tv-preset:
+    radial-gradient(58% 52% at 78% 4%, rgba(96, 165, 250, .40), transparent 62%),
+    radial-gradient(46% 52% at 8% 28%, rgba(45, 212, 191, .30), transparent 62%),
+    radial-gradient(62% 52% at 50% 108%, rgba(14, 116, 144, .58), transparent 70%),
+    linear-gradient(160deg, #0b2b4b 0%, #0d3159 30%, #0f3a68 58%, #0b2f55 82%, #092544 100%);
+  /* Re-tint shared variables inherited from #tab-digital for TV-scoped widgets */
+  --muted: rgba(206, 224, 255, .72);
+  --sky: #38bdf8;
+  --surface: rgba(12, 26, 58, .80);
+  --tile: rgba(20, 40, 86, .72);
+  --line: rgba(150, 190, 255, .22);
+  color-scheme: dark;
+}
+
+#bay[data-device=tv][data-tv-theme="aurora"],
+#bay[data-device=tv] [data-tv-theme="aurora"] {
+  --tv-preset:
+    radial-gradient(58% 52% at 78% 4%, rgba(96, 165, 250, .40), transparent 62%),
+    radial-gradient(46% 52% at 8% 28%, rgba(45, 212, 191, .30), transparent 62%),
+    radial-gradient(62% 52% at 50% 108%, rgba(14, 116, 144, .58), transparent 70%),
+    linear-gradient(160deg, #0b2b4b 0%, #0d3159 30%, #0f3a68 58%, #0b2f55 82%, #092544 100%);
+}
+
+/* cinema / warm: velvet-indigo & plum theater glow (tv_ui.js writes data-tv-theme="warm") */
+#bay[data-device=tv][data-tv-theme="cinema"],
+#bay[data-device=tv][data-tv-theme="warm"],
+#bay[data-device=tv] [data-tv-theme="cinema"],
+#bay[data-device=tv] [data-tv-theme="warm"] {
+  --tv-preset:
+    radial-gradient(58% 52% at 76% 6%, rgba(244, 114, 182, .34), transparent 62%),
+    radial-gradient(48% 54% at 10% 26%, rgba(251, 146, 60, .24), transparent 62%),
+    radial-gradient(70% 58% at 50% 110%, rgba(124, 58, 237, .50), transparent 70%),
+    linear-gradient(160deg, #1c1036 0%, #2a1550 34%, #3a1d5e 62%, #241243 100%);
+}
+
+/* midnight: sleek slate-sapphire OLED ambience */
+#bay[data-device=tv][data-tv-theme="midnight"],
+#bay[data-device=tv] [data-tv-theme="midnight"] {
+  --tv-preset:
+    radial-gradient(60% 55% at 80% 0%, rgba(96, 165, 250, .28), transparent 60%),
+    radial-gradient(55% 55% at 8% 92%, rgba(56, 189, 248, .22), transparent 62%),
+    linear-gradient(165deg, #0b1020 0%, #101a33 38%, #16274a 70%, #0c1428 100%);
+}
+
+/* Platform accent variables (tabs, hardware card, game cards) */
+#bay[data-device=tv] :is([data-platform="ns"], .is-ns, .plat-ns, .tv-ns) { --tv-plat: #e60012; --tv-plat-2: #ff5d3d; --tv-plat-accent: #00c3e3; --tv-plat-glow: rgba(230, 0, 18, .42); }
+#bay[data-device=tv] :is([data-platform="ps"], .is-ps, .plat-ps, .tv-ps) { --tv-plat: #0070d1; --tv-plat-2: #2e9bff; --tv-plat-accent: #5ea8ff; --tv-plat-glow: rgba(0, 112, 209, .46); }
+#bay[data-device=tv] :is([data-platform="xbox"], .is-xbox, .plat-xbox, .tv-xbox) { --tv-plat: #107c10; --tv-plat-2: #2fae2c; --tv-plat-accent: #52d14a; --tv-plat-glow: rgba(16, 124, 16, .46); }
+
+/* 2. Realistic TV bezel, screen background, twin stand legs, power LED ----- */
+#tab-digital #bay[data-device=tv] {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0;
+  width: min(100%, 1344px);
+  max-width: 1344px;
+  aspect-ratio: 21 / 9;
+  height: auto;
+  min-height: 430px;
+  max-height: 590px;
+  padding: 0;
+  border: 10px solid #e8edf3;
+  border-bottom-width: 18px;
+  border-radius: 16px;
+  margin: 0 auto 66px;
+  background-color: #0a2142;
+  background-image: var(--tv-screen-overlay), var(--tv-wallpaper, var(--tv-preset));
+  background-position: center, center;
+  background-size: cover, cover;
+  background-repeat: no-repeat, no-repeat;
+  box-shadow: 0 24px 56px rgba(10, 18, 34, .42), inset 0 0 0 2px #1a2438;
+  color: var(--tv-ink);
+  overflow: visible;
+}
+
+/* Twin angled stand legs (pseudo-elements on the TV frame) */
+#bay[data-device=tv]::before,
+#bay[data-device=tv]::after {
+  content: "";
+  position: absolute;
+  bottom: -68px;
+  height: 50px;
+  width: 88px;
+  background: linear-gradient(180deg, #f7f9fc 0%, #e3e9f1 55%, #c8d2df 100%);
+  border: 2px solid #18233a;
+  border-top: 0;
+  border-radius: 0 0 9px 9px;
+  box-shadow: inset 0 10px 10px -9px rgba(10, 18, 34, .45);
+  pointer-events: none;
+  z-index: 1;
+}
+#bay[data-device=tv]::before { left: 58px; transform: skewX(-36deg); transform-origin: top left; }
+#bay[data-device=tv]::after { right: 58px; transform: skewX(36deg); transform-origin: top right; }
+
+/* Optional .tv-stand-legs element (tv_ui.js may render it instead of the pseudo-elements) */
+#bay[data-device=tv] .tv-stand-legs {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -68px;
+  height: 50px;
+  pointer-events: none;
+  z-index: 1;
+}
+#bay[data-device=tv] .tv-stand-legs::before,
+#bay[data-device=tv] .tv-stand-legs::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  height: 50px;
+  width: 88px;
+  background: linear-gradient(180deg, #f7f9fc 0%, #e3e9f1 55%, #c8d2df 100%);
+  border: 2px solid #18233a;
+  border-top: 0;
+  border-radius: 0 0 9px 9px;
+  box-shadow: inset 0 10px 10px -9px rgba(10, 18, 34, .45);
+}
+#bay[data-device=tv] .tv-stand-legs::before { left: 58px; transform: skewX(-36deg); transform-origin: top left; }
+#bay[data-device=tv] .tv-stand-legs::after { right: 58px; transform: skewX(36deg); transform-origin: top right; }
+#bay[data-device=tv]:has(.tv-stand-legs)::before,
+#bay[data-device=tv]:has(.tv-stand-legs)::after { display: none; }
+
+/* 3. Smart TV shell, top status bar, LED pill ------------------------------ */
+#bay[data-device=tv] #tv-shell {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  color: var(--tv-ink);
+  font-size: 14px;
+  line-height: 1.5;
+}
+#bay[data-device=tv] #tv-shell[hidden] { display: none !important; }
+
+/* Power LED pill resting on the bottom bezel, bottom-right like the reference TV */
+#bay[data-device=tv] #tv-shell::after {
+  content: "";
+  position: absolute;
+  right: 22px;
+  bottom: -14px;
+  width: 44px;
+  height: 8px;
+  border-radius: 999px;
+  border: 1.5px solid #1a2438;
+  background:
+    radial-gradient(circle at 10px 50%, #9df0ff 0 1.1px, rgba(56, 189, 248, .6) 1.8px, transparent 2.6px),
+    linear-gradient(180deg, #fbfdff 0%, #cfd8e4 55%, #a9b6c8 100%);
+  box-shadow: 0 1px 0 rgba(255, 255, 255, .55);
+  pointer-events: none;
+}
+
+#bay[data-device=tv] .tv-topbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px 12px;
+  flex-wrap: wrap;
+  min-height: 56px;
+  padding: 14px 22px 8px;
+}
+#bay[data-device=tv] .tv-brand {
+  margin-right: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  color: #fff;
+  font-size: 22px;
+  font-weight: 800;
+  letter-spacing: .08em;
+  line-height: 1.15;
+  white-space: nowrap;
+  text-shadow: 0 0 16px rgba(56, 189, 248, .55), 0 1px 0 rgba(4, 12, 30, .45);
+}
+#bay[data-device=tv] .tv-brand .tv-icon,
+#bay[data-device=tv] .tv-brand svg {
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  color: #7fe3ff;
+  filter: drop-shadow(0 0 10px rgba(56, 189, 248, .85));
+}
+#bay[data-device=tv] .tv-brand :is(i, em, b, .tv-brand-accent, .tv-brand-b) { font-style: normal; color: #6fd6ff; }
+#bay[data-device=tv] .tv-brand :is(.tv-brand-dot, .dot) { color: #38bdf8; }
+
+#bay[data-device=tv] .tv-status-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+#bay[data-device=tv] .tv-owner {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(8, 22, 52, .5);
+  border: 1px solid rgba(140, 190, 255, .22);
+  color: rgba(226, 240, 255, .92);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+#bay[data-device=tv] .tv-owner:empty { display: none; }
+#bay[data-device=tv] .tv-date {
+  color: rgba(226, 238, 255, .88);
+  font-size: 13px;
+  line-height: 1.25;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+#bay[data-device=tv] .tv-clock {
+  color: #f6d365;
+  font-family: "Bahnschrift", "DIN Alternate", "Segoe UI", system-ui, sans-serif;
+  font-size: 22px;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: .05em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 14px rgba(246, 211, 101, .42);
+  white-space: nowrap;
+}
+#bay[data-device=tv] .tv-wifi {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  color: #eaf4ff;
+  filter: drop-shadow(0 0 8px rgba(125, 211, 252, .65));
+}
+#bay[data-device=tv] .tv-wifi svg { width: 26px; height: 26px; }
+#bay[data-device=tv] .tv-topbar > svg { width: 26px; height: 26px; color: #eaf4ff; filter: drop-shadow(0 0 8px rgba(125, 211, 252, .65)); }
+/* Wi-Fi glyph on the far right of the top bar (hidden when a real .tv-wifi icon is rendered) */
+#bay[data-device=tv] .tv-topbar::after {
+  content: "";
+  flex: 0 0 28px;
+  width: 28px;
+  height: 28px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23eaf4ff' stroke-width='1.9' stroke-linecap='round'%3E%3Cpath d='M2.9 8.7a13.2 13.2 0 0 1 18.2 0M6.1 12.2a8.7 8.7 0 0 1 11.8 0M9.2 15.6a4.3 4.3 0 0 1 5.6 0'/%3E%3Ccircle cx='12' cy='19.1' r='1.3' fill='%23eaf4ff'/%3E%3C/svg%3E") center / contain no-repeat;
+  filter: drop-shadow(0 0 8px rgba(125, 211, 252, .65));
+  opacity: .95;
+}
+#bay[data-device=tv] .tv-topbar:has(.tv-wifi)::after { display: none; }
+
+/* Connection banner + status toast line */
+#bay[data-device=tv] .tv-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 14px;
+  flex-wrap: wrap;
+  margin: 0 18px 8px;
+  padding: 9px 12px 9px 16px;
+  border-radius: 12px;
+  background: linear-gradient(90deg, rgba(246, 211, 101, .18), rgba(124, 92, 255, .16));
+  border: 1px solid rgba(246, 211, 101, .38);
+  color: #fff3cf;
+  font-size: 13px;
+  line-height: 1.5;
+  box-shadow: 0 8px 22px rgba(2, 8, 24, .28);
+}
+#bay[data-device=tv] .tv-banner[hidden] { display: none !important; }
+#bay[data-device=tv] .tv-banner span { flex: 1 1 220px; }
+#bay[data-device=tv] .tv-banner button { flex: 0 0 auto; padding: 6px 14px; font-size: 12.5px; }
+
+#bay[data-device=tv] .tv-status {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  max-width: calc(100% - 44px);
+  margin: 0 22px 6px;
+  padding: 6px 12px;
+  border-radius: 10px;
+  background: rgba(6, 16, 40, .58);
+  border: 1px solid rgba(125, 211, 252, .24);
+  color: #d7ecff;
+  font-size: 12.5px;
+  line-height: 1.5;
+  box-shadow: 0 6px 16px rgba(2, 8, 24, .22);
+}
+#bay[data-device=tv] .tv-status[hidden] { display: none !important; }
+#bay[data-device=tv] .tv-status:not(:empty)::before {
+  content: "●";
+  margin-right: 7px;
+  font-size: 8px;
+  color: #7dd3fc;
+  vertical-align: 1px;
+}
+
+/* 4. Workspace: left curved luminous sidebar + right stage ------------------ */
+#bay[data-device=tv] .tv-workspace {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 156px minmax(0, 1fr);
+  gap: 14px;
+  padding: 4px 18px 16px;
+}
+
+#bay[data-device=tv] .tv-sidebar {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 10px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, rgba(8, 24, 56, .64) 0%, rgba(6, 18, 44, .44) 100%);
+  border: 1px solid rgba(125, 211, 252, .14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10), 0 12px 28px rgba(2, 8, 24, .28);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  z-index: 1;
+}
+/* Curved glowing right divider of the sidebar rail */
+#bay[data-device=tv] .tv-sidebar::after {
+  content: "";
+  position: absolute;
+  top: 8px;
+  bottom: 8px;
+  right: -5px;
+  width: 16px;
+  border-right: 2px solid rgba(125, 211, 252, .62);
+  border-radius: 0 100% 100% 0 / 0 50% 50% 0;
+  filter: drop-shadow(0 0 9px rgba(56, 189, 248, .78));
+  pointer-events: none;
+}
+
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn) {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: rgba(206, 222, 250, .74);
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: .05em;
+  line-height: 1.25;
+  text-align: left;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background .2s ease, color .2s ease, box-shadow .2s ease, transform .2s ease, border-color .2s ease;
+}
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn) > .tv-icon { width: 22px; height: 22px; flex: 0 0 22px; opacity: .92; }
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn) > span:not(.tv-icon) { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn):hover {
+  background: rgba(125, 211, 252, .12);
+  border-color: rgba(125, 211, 252, .22);
+  color: #f2faff;
+  transform: translateX(2px);
+  filter: none;
+}
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn):is(.is-active, [aria-pressed="true"], [aria-current="page"], [aria-selected="true"]) {
+  color: #fff;
+  background: linear-gradient(90deg, #2f9bf5 0%, #38bdf8 58%, #5ad7ff 100%);
+  border-color: rgba(186, 230, 253, .6);
+  box-shadow: 0 0 18px rgba(56, 189, 248, .45), inset 0 1px 0 rgba(255, 255, 255, .38);
+  transform: none;
+  text-shadow: 0 1px 6px rgba(4, 28, 64, .35);
+}
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn):is(.is-active, [aria-pressed="true"]) > .tv-icon { opacity: 1; }
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn):focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(186, 230, 253, .95), 0 0 20px rgba(56, 189, 248, .55);
+}
+
+#bay[data-device=tv] .tv-stage {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 2px 6px 6px 2px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(125, 211, 252, .45) transparent;
+  overscroll-behavior: contain;
+  transition: opacity .2s ease;
+}
+#bay[data-device=tv] #tv-shell[aria-busy="true"] .tv-stage { opacity: .78; }
+#bay[data-device=tv] .tv-stage::-webkit-scrollbar { width: 8px; height: 8px; }
+#bay[data-device=tv] .tv-stage::-webkit-scrollbar-track { background: transparent; }
+#bay[data-device=tv] .tv-stage::-webkit-scrollbar-thumb { background: rgba(125, 211, 252, .34); border-radius: 999px; border: 2px solid transparent; background-clip: padding-box; }
+#bay[data-device=tv] .tv-stage::-webkit-scrollbar-thumb:hover { background: rgba(125, 211, 252, .58); background-clip: padding-box; }
+
+/* 5. Pages + glass cards --------------------------------------------------- */
+#bay[data-device=tv] :is(.tv-page, .tv-movies-page, .tv-console-page, .tv-settings-page) {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-height: 100%;
+  padding-bottom: 6px;
+}
+#bay[data-device=tv] :is(.tv-page, .tv-movies-page, .tv-console-page, .tv-settings-page)[hidden] { display: none !important; }
+#bay[data-device=tv] :is(.tv-page, .tv-movies-page, .tv-console-page, .tv-settings-page) > h2,
+#bay[data-device=tv] :is(.tv-card, .tv-import-card) > h3 { margin: 0; color: #fff; font-size: 16px; font-weight: 800; letter-spacing: .02em; line-height: 1.35; }
+#bay[data-device=tv] :is(.tv-page, .tv-movies-page, .tv-console-page, .tv-settings-page) > h2 { font-size: 21px; }
+#bay[data-device=tv] :is(.tv-page, .tv-movies-page, .tv-console-page, .tv-settings-page) p { margin: 0; font-size: 13.5px; line-height: 1.65; }
+#bay[data-device=tv] :is(.tv-page-head, .tv-movies-page > header, .tv-console-page > header, .tv-settings-page > header) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+#bay[data-device=tv] :is(.tv-page-head, .tv-movies-page > header, .tv-console-page > header, .tv-settings-page > header) h2 { margin: 0; color: #fff; font-size: 20px; font-weight: 800; }
+#bay[data-device=tv] .tv-muted { color: var(--tv-muted); font-size: 12.5px; line-height: 1.6; }
+
+#bay[data-device=tv] .tv-card {
+  position: relative;
+  padding: 16px 18px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(18, 38, 84, .80) 0%, rgba(9, 18, 44, .88) 100%);
+  border: 1px solid rgba(140, 190, 255, .18);
+  box-shadow: 0 12px 28px rgba(2, 8, 24, .30), inset 0 1px 0 rgba(255, 255, 255, .07);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: var(--tv-ink);
+}
+
+/* Shared SVG wrappers produced by tv_ui.js */
+#bay[data-device=tv] svg.tv-ico { display: inline-block; width: 20px; height: 20px; flex: 0 0 auto; vertical-align: middle; }
+#bay[data-device=tv] .tv-icon { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+#bay[data-device=tv] .tv-icon > svg.tv-ico { display: block; width: 100%; height: 100%; }
+#bay[data-device=tv] .tv-console-art { display: inline-flex; align-items: center; justify-content: center; flex: 0 0 auto; }
+#bay[data-device=tv] svg.tv-console-svg { display: block; width: 100%; height: auto; }
+
+/* 6. HOME tile dashboard --------------------------------------------------- */
+#bay[data-device=tv] .tv-home,
+#bay[data-device=tv] .tv-home-grid { min-height: 100%; }
+#bay[data-device=tv] .tv-home-grid {
+  flex: 1 1 auto;
+  display: grid;
+  grid-template-columns: minmax(104px, 124px) minmax(0, 1fr) minmax(128px, 150px) minmax(124px, 158px);
+  grid-template-rows: minmax(190px, 2fr) minmax(110px, 1fr);
+  grid-template-areas:
+    "metro hero hdmi utilities"
+    "metro consoles consoles utilities";
+  gap: 12px;
+  min-height: 430px;
+}
+#bay[data-device=tv] .tv-metro,
+#bay[data-device=tv] .tv-home-grid > .tv-quick-col {
+  grid-area: metro;
+  display: grid;
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+}
+#bay[data-device=tv] .tv-home-grid > :is(.tv-hero, .tv-hero-banner) { grid-area: hero; }
+#bay[data-device=tv] .tv-home-grid > :is(.tv-hdmi, .tv-hdmi-strip) { grid-area: hdmi; }
+#bay[data-device=tv] .tv-console-row,
+#bay[data-device=tv] .tv-home-grid > .tv-bottom-tiles {
+  grid-area: consoles;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+#bay[data-device=tv] .tv-utilities,
+#bay[data-device=tv] .tv-home-grid > .tv-right-col {
+  grid-area: utilities;
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* Generic 3-area variant: quick column + center column (hero/hdmi + bottom tiles) + right column */
+#bay[data-device=tv] .tv-home-grid:has(> .tv-center-col) {
+  grid-template-columns: minmax(104px, 124px) minmax(0, 1fr) minmax(124px, 158px);
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-areas: "metro center utilities";
+}
+#bay[data-device=tv] .tv-center-col { grid-area: center; display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#bay[data-device=tv] .tv-center-col .tv-hero-wrap { flex: 1.6 1 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(128px, 150px); min-height: 190px; }
+#bay[data-device=tv] .tv-center-col .tv-hero-wrap > :is(.tv-hero-banner, .tv-hero) { grid-area: auto; border-radius: 14px 0 0 14px; border-right: 0; }
+#bay[data-device=tv] .tv-center-col .tv-hero-wrap > :is(.tv-hdmi-strip, .tv-hdmi) { grid-area: auto; margin-left: 0; border-radius: 0 14px 14px 0; }
+#bay[data-device=tv] .tv-center-col .tv-bottom-tiles { grid-area: auto; flex: 1 1 0; min-height: 112px; }
+
+/* Metro tiles (buttons rendered by tv_ui.js and plain tiles alike) */
+#bay[data-device=tv] .tv-tile,
+#bay[data-device=tv] .tv-console-tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 84px;
+  padding: 12px 10px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .16);
+  background: linear-gradient(150deg, #2f9be8, #1c5fc0);
+  color: #fff;
+  text-align: center;
+  cursor: pointer;
+  overflow: hidden;
+  box-shadow: 0 10px 22px rgba(2, 8, 24, .30), inset 0 1px 0 rgba(255, 255, 255, .24);
+  transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s ease, filter .2s ease, border-color .2s ease;
+  -webkit-tap-highlight-color: transparent;
+}
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile)::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(155deg, rgba(255, 255, 255, .22) 0%, rgba(255, 255, 255, 0) 40%, rgba(0, 0, 0, .16) 100%);
+  pointer-events: none;
+}
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile) > * { position: relative; z-index: 1; }
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile) > strong {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1.25;
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .28);
+}
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile) .tv-icon { width: 42px; height: 42px; filter: drop-shadow(0 3px 6px rgba(0, 0, 0, .28)); }
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile) > small {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: rgba(4, 10, 26, .42);
+  border: 1px solid rgba(255, 255, 255, .24);
+  color: #fff;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1.5;
+  white-space: nowrap;
+}
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile):hover {
+  transform: translateY(-2px) scale(1.015);
+  filter: brightness(1.06);
+  border-color: rgba(186, 230, 253, .65);
+  box-shadow: 0 16px 30px rgba(2, 8, 24, .46), 0 0 0 2px rgba(186, 230, 253, .85), 0 0 26px rgba(56, 189, 248, .45), inset 0 1px 0 rgba(255, 255, 255, .3);
+}
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile):active { transform: translateY(0) scale(.985); }
+#bay[data-device=tv] :is(.tv-tile, .tv-console-tile):focus-visible {
+  outline: none;
+  transform: translateY(-2px) scale(1.015);
+  box-shadow: 0 16px 30px rgba(2, 8, 24, .46), 0 0 0 3px #bae6fd, 0 0 30px rgba(56, 189, 248, .6);
+}
+
+/* Left quick column: teal / sky / indigo / violet */
+#bay[data-device=tv] :is(.tv-tile-import, .tile-teal) {
+  background: radial-gradient(circle at 86% 12%, rgba(255, 255, 255, .28), transparent 46%), linear-gradient(150deg, #2fd6c8 0%, #14a6b8 55%, #0b7f9e 100%);
+}
+#bay[data-device=tv] :is(.tv-tile-pet, .tile-sky) {
+  background: radial-gradient(circle at 86% 12%, rgba(255, 255, 255, .26), transparent 46%), linear-gradient(150deg, #56c4ff 0%, #2f93e6 55%, #1c6fc4 100%);
+}
+#bay[data-device=tv] :is(.tv-tile-movies, .tile-indigo) {
+  background: radial-gradient(circle at 86% 12%, rgba(255, 255, 255, .24), transparent 46%), linear-gradient(150deg, #4c7df2 0%, #365fd6 55%, #2a45a8 100%);
+}
+#bay[data-device=tv] :is(.tv-tile-settings, .tile-violet) {
+  background: radial-gradient(circle at 86% 12%, rgba(255, 255, 255, .24), transparent 46%), linear-gradient(150deg, #8b6cf7 0%, #6a4ce0 55%, #5136b8 100%);
+}
+/* Right utility column: plum / purple-indigo */
+#bay[data-device=tv] :is(.tv-tile-invite, .tv-tile-consoles, .tv-tile-wallpaper, .tile-plum) {
+  background: radial-gradient(circle at 86% 12%, rgba(196, 181, 253, .26), transparent 48%), linear-gradient(150deg, #5b3fb4 0%, #452c93 55%, #35217a 100%);
+}
+/* Bottom console tiles: Switch red/amber, PlayStation royal blue, Xbox emerald green */
+#bay[data-device=tv] :is(.tv-ns, .tile-ns) {
+  background: radial-gradient(circle at 86% 12%, rgba(0, 195, 227, .55), transparent 48%), linear-gradient(140deg, #ff7a3d 0%, #e60012 52%, #a8000e 100%);
+}
+#bay[data-device=tv] :is(.tv-ps, .tile-ps) {
+  background: radial-gradient(circle at 86% 12%, rgba(94, 168, 255, .58), transparent 48%), linear-gradient(140deg, #1b86ee 0%, #0070d1 52%, #0a3f8f 100%);
+}
+#bay[data-device=tv] :is(.tv-xbox, .tile-xbox) {
+  background: radial-gradient(circle at 86% 12%, rgba(82, 209, 74, .5), transparent 48%), linear-gradient(140deg, #1f9a1f 0%, #107c10 52%, #0a4d12 100%);
+}
+#bay[data-device=tv] .tv-console-tile .tv-console-art { width: min(92%, 122px); max-height: 60px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .35)); }
+#bay[data-device=tv] .tv-console-tile .tv-console-art .tv-console-svg { width: 100%; height: auto; max-height: 58px; }
+#bay[data-device=tv] .tv-tile .tv-console-svg { width: min(88%, 120px); height: auto; max-height: 62px; filter: drop-shadow(0 8px 10px rgba(0, 0, 0, .35)); }
+#bay[data-device=tv] :is(.tv-console-tile, .tv-tile)[data-owned="true"] > small,
+#bay[data-device=tv] :is(.tv-console-tile, .tv-tile).is-owned > small,
+#bay[data-device=tv] :is(.tv-console-tile, .tv-tile) > small.is-owned {
+  background: rgba(16, 124, 16, .62);
+  border-color: rgba(82, 209, 74, .65);
+  color: #e2ffdf;
+}
+
+/* Hero showcase banner */
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner) {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  padding: 20px clamp(14px, 2vw, 24px);
+  border-radius: 14px 0 0 14px;
+  overflow: hidden;
+  text-align: center;
+  background:
+    radial-gradient(120% 130% at 86% 10%, rgba(94, 234, 255, .42) 0%, transparent 55%),
+    linear-gradient(118deg, #4a2aa0 0%, #3a3bb8 34%, #2b6fd6 68%, #1f9fe0 88%, #22c3e6 100%);
+  border: 1px solid rgba(186, 230, 253, .28);
+  border-right: 0;
+  box-shadow: 0 14px 30px rgba(2, 8, 24, .34), inset 0 1px 0 rgba(255, 255, 255, .22);
+}
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(115deg, rgba(255, 255, 255, .16) 0%, rgba(255, 255, 255, 0) 36%), radial-gradient(circle at 20% 110%, rgba(255, 255, 255, .14), transparent 45%);
+  pointer-events: none;
+}
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner) > * { position: relative; z-index: 1; }
+#bay[data-device=tv] .tv-eyebrow {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  max-width: 100%;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: rgba(8, 16, 56, .34);
+  border: 1px solid rgba(255, 255, 255, .22);
+  color: rgba(236, 246, 255, .94);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: .04em;
+  line-height: 1.5;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+#bay[data-device=tv] .tv-eyebrow::before {
+  content: "";
+  flex: 0 0 7px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #86efac;
+  box-shadow: 0 0 10px #4ade80;
+  animation: tv-pulse 2.6s ease-in-out infinite;
+}
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner) :is(h2, h3, .tv-hero-title) {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(21px, 2.5vw, 31px);
+  font-weight: 800;
+  letter-spacing: .06em;
+  line-height: 1.2;
+  text-shadow: 0 4px 18px rgba(8, 16, 60, .5), 0 0 26px rgba(125, 211, 252, .35);
+}
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner) :is(p, .tv-hero-note, .tv-hero-sub) {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  max-width: 92%;
+  margin: 0;
+  color: rgba(236, 246, 255, .92);
+  font-size: 13.5px;
+  line-height: 1.6;
+  text-shadow: 0 1px 8px rgba(8, 16, 60, .45);
+}
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner) .tv-btn { margin-top: 2px; }
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner) .tv-btn.tv-primary {
+  background: linear-gradient(180deg, #ffffff 0%, #d9f1ff 100%);
+  border-color: rgba(255, 255, 255, .85);
+  color: #16306e;
+  box-shadow: 0 8px 20px rgba(4, 12, 48, .38), inset 0 1px 0 #fff;
+}
+#bay[data-device=tv] :is(.tv-hero, .tv-hero-banner) .tv-btn.tv-primary:hover {
+  background: linear-gradient(180deg, #ffffff 0%, #e8f7ff 100%);
+  box-shadow: 0 10px 26px rgba(4, 12, 48, .45), 0 0 22px rgba(186, 230, 253, .75), inset 0 1px 0 #fff;
+}
+
+/* HDMI channel strip attached to the hero card */
+#bay[data-device=tv] :is(.tv-hdmi, .tv-hdmi-strip) {
+  display: grid;
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 0;
+  padding: 6px;
+  margin-left: -12px;
+  border-radius: 0 14px 14px 0;
+  background: linear-gradient(180deg, rgba(22, 46, 120, .90) 0%, rgba(15, 32, 88, .94) 100%);
+  border: 1px solid rgba(140, 190, 255, .22);
+  border-left: 1px solid rgba(186, 230, 253, .3);
+  box-shadow: 0 14px 30px rgba(2, 8, 24, .34), inset 0 1px 0 rgba(255, 255, 255, .1);
+  overflow: hidden;
+}
+#bay[data-device=tv] :is(.tv-hdmi-item, .tv-hdmi-btn) {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #e3efff;
+  font-size: 12.5px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1.25;
+  text-align: left;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: none;
+  transition: background .18s ease, color .18s ease, box-shadow .18s ease, transform .18s ease;
+}
+#bay[data-device=tv] :is(.tv-hdmi-item, .tv-hdmi-btn)::before {
+  content: "";
+  flex: 0 0 26px;
+  width: 26px;
+  height: 26px;
+  border-radius: 7px;
+  background: rgba(125, 211, 252, .12) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a5dcff' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5.4 6.4h13.2l2.2 3.2v2.2a2 2 0 0 1-2 2H16v1.9H8v-1.9H5.2a2 2 0 0 1-2-2V9.6z'/%3E%3Cpath d='M8.2 10v2.2M11 10v2.2M13 10v2.2M15.8 10v2.2' stroke-width='1.6'/%3E%3C/svg%3E") center / 18px 18px no-repeat;
+  box-shadow: inset 0 0 0 1px rgba(125, 211, 252, .32);
+}
+#bay[data-device=tv] :is(.tv-hdmi-item, .tv-hdmi-btn):last-child::before {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath fill='%23a5dcff' d='M7.2 4.7v14.6a.9.9 0 0 0 1.4.8l11-7.3a.9.9 0 0 0 0-1.6l-11-7.3a.9.9 0 0 0-1.4.8z'/%3E%3C/svg%3E");
+  background-size: 15px 15px;
+}
+#bay[data-device=tv] :is(.tv-hdmi-item, .tv-hdmi-btn):has(svg)::before { display: none; }
+#bay[data-device=tv] :is(.tv-hdmi-item, .tv-hdmi-btn):hover {
+  background: rgba(125, 211, 252, .16);
+  color: #fff;
+  transform: translateX(2px);
+  filter: none;
+}
+#bay[data-device=tv] :is(.tv-hdmi-item, .tv-hdmi-btn):focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 2px #7dd3fc, 0 0 16px rgba(56, 189, 248, .45);
+}
+
+/* 7. Shared buttons, badges, prices, actions ------------------------------- */
+#bay[data-device=tv] .tv-btn,
+#bay[data-device=tv] :is(.tv-movie-card, .tv-game-card, .tv-hardware-card, .tv-import-card, .tv-theater-player, .tv-theater-bar, .tv-theater-actions, .tv-wallpaper-card, .tv-auto-card, .tv-settings-page, .tv-console-page) button:not(.tv-theme):not(.tv-tile):not(.tv-hdmi-btn):not(.tv-console-tab):not(.tv-hdmi-item):not(.tv-nav-item):not(.tv-nav-btn) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 8px 16px;
+  border-radius: 999px;
+  border: 1px solid rgba(160, 200, 255, .28);
+  background: rgba(18, 36, 78, .74);
+  color: #eaf4ff;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: .01em;
+  text-decoration: none;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08);
+  transition: transform .18s ease, background .18s ease, box-shadow .18s ease, border-color .18s ease, filter .18s ease;
+}
+#bay[data-device=tv] .tv-btn:hover,
+#bay[data-device=tv] :is(.tv-movie-card, .tv-game-card, .tv-hardware-card, .tv-import-card, .tv-theater-player, .tv-theater-bar, .tv-theater-actions, .tv-wallpaper-card, .tv-auto-card, .tv-settings-page, .tv-console-page) button:not(.tv-theme):not(.tv-tile):not(.tv-hdmi-btn):not(.tv-console-tab):not(.tv-hdmi-item):not(.tv-nav-item):not(.tv-nav-btn):hover {
+  transform: translateY(-1px);
+  background: rgba(38, 66, 128, .86);
+  border-color: rgba(125, 211, 252, .62);
+  box-shadow: 0 8px 18px rgba(2, 8, 24, .35), 0 0 14px rgba(56, 189, 248, .25), inset 0 1px 0 rgba(255, 255, 255, .12);
+  filter: none;
+}
+#bay[data-device=tv] .tv-btn:active { transform: translateY(0) scale(.98); }
+#bay[data-device=tv] .tv-btn:focus-visible { outline: 2px solid #7dd3fc; outline-offset: 2px; box-shadow: 0 0 18px rgba(56, 189, 248, .5); }
+#bay[data-device=tv] :is(.tv-btn.tv-primary, .tv-primary) {
+  background: linear-gradient(135deg, #5fd0ff 0%, #38bdf8 40%, #2f7df6 100%);
+  border-color: rgba(186, 230, 253, .72);
+  color: #04152e;
+  font-weight: 800;
+  box-shadow: 0 8px 20px rgba(47, 125, 246, .38), inset 0 1px 0 rgba(255, 255, 255, .5);
+  text-shadow: none;
+}
+#bay[data-device=tv] :is(.tv-btn.tv-primary, .tv-primary):hover {
+  background: linear-gradient(135deg, #7fdcff 0%, #4fc4fb 40%, #3d8bff 100%);
+  border-color: #e0f5ff;
+  color: #04152e;
+  box-shadow: 0 10px 26px rgba(47, 125, 246, .5), 0 0 22px rgba(56, 189, 248, .55), inset 0 1px 0 rgba(255, 255, 255, .6);
+}
+#bay[data-device=tv] :is(.tv-btn.tv-danger, .tv-danger, .danger) {
+  background: rgba(127, 29, 29, .5);
+  border-color: rgba(248, 113, 113, .5);
+  color: #ffdada;
+}
+#bay[data-device=tv] :is(.tv-btn.tv-danger, .tv-danger, .danger):hover {
+  background: rgba(185, 28, 28, .68);
+  border-color: rgba(252, 165, 165, .75);
+  color: #fff;
+  box-shadow: 0 8px 18px rgba(127, 29, 29, .4), 0 0 16px rgba(248, 113, 113, .35);
+}
+/* First plain button inside prompt-style cards acts as the primary CTA */
+#bay[data-device=tv] :is(.tv-movie-card > button:first-of-type, .tv-movie-card .tv-actions button:first-child, .tv-game-card > button:first-of-type, .tv-game-card .tv-actions button:first-child, .tv-hardware-card > button:first-of-type, .tv-hardware-card .tv-actions button:first-child, .tv-theater-actions button:first-child, .tv-wallpaper-card > button:first-of-type) {
+  background: linear-gradient(135deg, #5fd0ff 0%, #38bdf8 40%, #2f7df6 100%);
+  border-color: rgba(186, 230, 253, .72);
+  color: #04152e;
+  font-weight: 800;
+  box-shadow: 0 8px 20px rgba(47, 125, 246, .38), inset 0 1px 0 rgba(255, 255, 255, .5);
+}
+
+#bay[data-device=tv] .tv-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#bay[data-device=tv] .tv-card > .tv-actions,
+#bay[data-device=tv] .tv-hardware-info > .tv-actions { margin-top: 4px; }
+
+#bay[data-device=tv] .tv-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  line-height: 1.55;
+  white-space: nowrap;
+}
+#bay[data-device=tv] small.tv-badge {
+  background: rgba(246, 211, 101, .14);
+  border: 1px solid rgba(246, 211, 101, .42);
+  color: #f8dc85;
+}
+#bay[data-device=tv] strong.tv-badge,
+#bay[data-device=tv] :is(.tv-owned-badge, .tv-hardware-card .is-owned, .tv-hardware .is-owned, .tv-hardware-card [data-owned="true"], .tv-game-card [data-owned="true"]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 11px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(16, 124, 16, .55), rgba(22, 163, 74, .42));
+  border: 1px solid rgba(82, 209, 74, .6);
+  color: #e2ffdf;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.55;
+  box-shadow: 0 0 16px rgba(82, 209, 74, .22);
+  white-space: nowrap;
+}
+#bay[data-device=tv] .tv-price {
+  color: #f6d365;
+  font-size: 23px;
+  font-weight: 800;
+  line-height: 1.1;
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+  text-shadow: 0 0 14px rgba(246, 211, 101, .32);
+  white-space: nowrap;
+}
+#bay[data-device=tv] :is(.tv-hardware-info, .tv-hardware-card .tv-actions, .tv-game-card .tv-actions) .tv-price { margin-right: auto; }
+
+/* 8. Movie library & theater page ------------------------------------------ */
+/* Live cinema player card (#tv-player / .tv-player) */
+#bay[data-device=tv] :is(#tv-player, .tv-player) {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 10px 12px;
+  align-items: center;
+  padding: 14px 16px 16px;
+  border-radius: 16px;
+  background: radial-gradient(ellipse at 50% 0%, rgba(44, 72, 150, .55) 0%, rgba(6, 10, 24, .94) 72%);
+  border: 1px solid rgba(140, 190, 255, .24);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .45), inset 0 0 60px rgba(2, 6, 20, .75);
+}
+#bay[data-device=tv] :is(#tv-player, .tv-player)[hidden] { display: none !important; }
+#bay[data-device=tv] :is(#tv-player, .tv-player) > h3 { grid-column: 1; margin: 0; color: #fff; font-size: 17px; font-weight: 800; letter-spacing: .02em; line-height: 1.3; }
+#bay[data-device=tv] :is(#tv-player, .tv-player) > button { grid-column: 2; justify-self: end; }
+#bay[data-device=tv] :is(#tv-player, .tv-player) > :is(video, .tv-video-el) {
+  grid-column: 1 / -1;
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 380px;
+  object-fit: contain;
+  background: #000;
+  border-radius: 12px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, .5);
+}
+#bay[data-device=tv] :is(#tv-player, .tv-player) > p { grid-column: 1 / -1; margin: 0; color: rgba(224, 238, 255, .88); font-size: 13.5px; line-height: 1.65; }
+#bay[data-device=tv] :is(#tv-player, .tv-player) > .tv-screening {
+  justify-self: start;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: rgba(56, 189, 248, .16);
+  border: 1px solid rgba(125, 211, 252, .38);
+  color: #9bd8ff;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .03em;
+}
+#bay[data-device=tv] :is(#tv-player, .tv-player) > :is(input[type="file"], a.tv-btn) { grid-column: 1 / -1; justify-self: start; }
+
+/* Generic 16:9 theater frame (.tv-theater-player) */
+#bay[data-device=tv] .tv-theater-player {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 400px;
+  min-height: 200px;
+  border-radius: 14px;
+  overflow: hidden;
+  background: radial-gradient(ellipse at 50% 35%, #1a2b58 0%, #070c1c 72%);
+  border: 1px solid rgba(140, 190, 255, .24);
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .45), inset 0 0 60px rgba(2, 6, 20, .8);
+}
+#bay[data-device=tv] .tv-theater-player > :is(video, .tv-video-el, iframe) {
+  flex: 1 1 auto;
+  min-height: 0;
+  width: 100%;
+  display: block;
+  background: #000;
+  border: 0;
+  object-fit: contain;
+}
+#bay[data-device=tv] .tv-theater-player > p { align-self: center; margin: auto; padding: 16px 22px; text-align: center; color: rgba(214, 230, 255, .82); font-size: 13.5px; }
+
+/* Caption / reaction bar + action row of the player */
+#bay[data-device=tv] :is(.tv-theater-bar, .tv-caption-bar, .tv-player-bar, .tv-reaction-bar, .tv-theater-actions) {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(10, 18, 42, .92), rgba(6, 10, 26, .98));
+  border: 1px solid rgba(140, 190, 255, .18);
+  color: #e6f1ff;
+  font-size: 13px;
+  line-height: 1.5;
+}
+#bay[data-device=tv] .tv-theater-bar button:last-child,
+#bay[data-device=tv] .tv-theater-actions button:last-child { margin-left: auto; }
+
+/* Import card (details.tv-import from index.html and .tv-import-card) */
+#bay[data-device=tv] .tv-import {
+  padding: 0;
+  border-radius: 14px;
+  overflow: hidden;
+  background: linear-gradient(160deg, rgba(16, 34, 78, .74) 0%, rgba(8, 16, 40, .86) 100%);
+  border: 1px solid rgba(140, 190, 255, .18);
+  box-shadow: 0 12px 28px rgba(2, 8, 24, .28), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+#bay[data-device=tv] .tv-import-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  border-radius: 14px;
+  background: linear-gradient(160deg, rgba(16, 34, 78, .74) 0%, rgba(8, 16, 40, .86) 100%);
+  border: 1px solid rgba(140, 190, 255, .18);
+  box-shadow: 0 12px 28px rgba(2, 8, 24, .28), inset 0 1px 0 rgba(255, 255, 255, .07);
+}
+#bay[data-device=tv] .tv-import > summary {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 13px 16px;
+  cursor: pointer;
+  color: #f2f8ff;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  list-style: none;
+  user-select: none;
+  transition: background .18s ease;
+}
+#bay[data-device=tv] .tv-import > summary::-webkit-details-marker { display: none; }
+#bay[data-device=tv] .tv-import > summary::before {
+  content: "+";
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 22px;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  background: rgba(56, 189, 248, .18);
+  border: 1px solid rgba(125, 211, 252, .36);
+  color: #9bd8ff;
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+  transition: background .18s ease, color .18s ease;
+}
+#bay[data-device=tv] .tv-import[open] > summary::before { content: "−"; background: rgba(56, 189, 248, .34); color: #fff; }
+#bay[data-device=tv] .tv-import > summary:hover { background: rgba(125, 211, 252, .08); filter: none; }
+#bay[data-device=tv] .tv-import[open] > summary { border-bottom: 1px solid rgba(140, 190, 255, .14); }
+#bay[data-device=tv] .tv-import-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding: 14px 16px 10px;
+}
+#bay[data-device=tv] :is(.tv-import-form label, .tv-import > label, .tv-import-card label) {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  min-width: 0;
+  color: rgba(206, 226, 255, .80);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: .02em;
+  line-height: 1.4;
+}
+#bay[data-device=tv] .tv-import-form > label:has(textarea),
+#bay[data-device=tv] .tv-import-form > label:has(input[type="file"]),
+#bay[data-device=tv] .tv-import-form > small,
+#bay[data-device=tv] .tv-import-form > button { grid-column: 1 / -1; }
+#bay[data-device=tv] .tv-import-form > small { color: var(--tv-muted); font-size: 12px; line-height: 1.55; }
+#bay[data-device=tv] .tv-import-form > button { justify-self: start; }
+#bay[data-device=tv] .tv-import > label { padding: 4px 16px 0; }
+#bay[data-device=tv] .tv-import > button { margin: 10px 16px 16px; }
+
+/* Inputs, textareas, selects, file pickers */
+#bay[data-device=tv] :is(.tv-page, .tv-card, .tv-import-card, .tv-import-form, .tv-theater-bar, .tv-auto-card) :is(input[type="text"], input[type="url"], input[type="number"], input[type="search"], input:not([type]), textarea, select) {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: rgba(6, 14, 34, .74);
+  border: 1px solid rgba(140, 190, 255, .22);
+  color: #f0f6ff;
+  font-size: 13.5px;
+  line-height: 1.5;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, .3);
+  transition: border-color .18s ease, box-shadow .18s ease, background .18s ease;
+}
+#bay[data-device=tv] :is(.tv-page, .tv-card, .tv-import-card) :is(input, textarea, select):focus {
+  outline: none;
+  border-color: rgba(125, 211, 252, .78);
+  background: rgba(8, 18, 44, .88);
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .22), inset 0 1px 2px rgba(0, 0, 0, .3);
+}
+#bay[data-device=tv] :is(.tv-page, .tv-card, .tv-import-card) :is(input, textarea)::placeholder { color: rgba(160, 186, 226, .48); }
+#bay[data-device=tv] :is(.tv-page, .tv-card, .tv-import-card) textarea { min-height: 64px; resize: vertical; }
+#bay[data-device=tv] :is(.tv-page, .tv-card) select option { background: #0c1836; color: #eaf4ff; }
+#bay[data-device=tv] :is(input[type="file"], #tv-local-file, #tv-wallpaper-input) {
+  width: 100%;
+  max-width: 460px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(6, 14, 34, .6);
+  border: 1px dashed rgba(125, 211, 252, .45);
+  color: #cfe3ff;
+  font-size: 12.5px;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease;
+}
+#bay[data-device=tv] :is(input[type="file"], #tv-local-file, #tv-wallpaper-input):hover { border-color: rgba(125, 211, 252, .8); background: rgba(10, 22, 52, .75); }
+#bay[data-device=tv] :is(input[type="file"], #tv-local-file, #tv-wallpaper-input)::file-selector-button {
+  margin-right: 12px;
+  padding: 7px 14px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #38bdf8, #2f7df6);
+  color: #04152e;
+  font-weight: 800;
+  font-size: 12.5px;
+  cursor: pointer;
+  box-shadow: 0 4px 12px rgba(47, 125, 246, .35);
+}
+#bay[data-device=tv] :is(input[type="file"], #tv-local-file, #tv-wallpaper-input)::file-selector-button:hover { filter: brightness(1.1); }
+
+/* Companion chips for "watch together" */
+#bay[data-device=tv] .tv-friends { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+#bay[data-device=tv] .tv-friends > strong { margin-right: 2px; color: #eaf4ff; font-size: 13px; font-weight: 700; }
+#bay[data-device=tv] .tv-friends label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 13px 6px 10px;
+  border-radius: 999px;
+  background: rgba(14, 30, 66, .72);
+  border: 1px solid rgba(140, 190, 255, .22);
+  color: #e6f1ff;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease, box-shadow .18s ease;
+}
+#bay[data-device=tv] .tv-friends label:hover { border-color: rgba(125, 211, 252, .5); }
+#bay[data-device=tv] .tv-friends label:has(input:checked) {
+  background: rgba(56, 189, 248, .2);
+  border-color: rgba(125, 211, 252, .8);
+  color: #fff;
+  box-shadow: 0 0 14px rgba(56, 189, 248, .28);
+}
+#bay[data-device=tv] .tv-friends input[type="checkbox"] { width: 16px; height: 16px; flex: 0 0 16px; margin: 0; accent-color: #38bdf8; cursor: pointer; }
+
+/* Movie shelf */
+#bay[data-device=tv] :is(.tv-movie-grid, #tv-shelf) {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(212px, 1fr));
+  gap: 12px;
+}
+#bay[data-device=tv] .tv-movie-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 12px 12px 14px;
+  border-radius: 14px;
+  transition: transform .2s cubic-bezier(.2, .8, .2, 1), box-shadow .2s ease, border-color .2s ease;
+}
+#bay[data-device=tv] .tv-movie-card:hover {
+  transform: translateY(-3px);
+  border-color: rgba(125, 211, 252, .5);
+  box-shadow: 0 18px 34px rgba(2, 8, 24, .46), 0 0 22px rgba(56, 189, 248, .22);
+}
+#bay[data-device=tv] .tv-poster {
+  --tone-1: #3b6fd4;
+  --tone-2: #1a2a5e;
+  position: relative;
+  display: flex;
+  align-items: flex-end;
+  aspect-ratio: 16 / 10;
+  padding: 12px 14px;
+  border-radius: 11px;
+  overflow: hidden;
+  background: linear-gradient(150deg, var(--tone-1) 0%, var(--tone-2) 100%);
+  color: #fff;
+  font-size: 19px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  line-height: 1.25;
+  text-shadow: 0 2px 10px rgba(0, 0, 0, .4);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14), inset 0 -30px 40px -20px rgba(0, 0, 0, .5);
+}
+#bay[data-device=tv] .tv-poster::before {
+  content: "";
+  position: absolute;
+  right: -18%;
+  top: -32%;
+  width: 72%;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, .34) 0%, rgba(255, 255, 255, 0) 68%);
+  pointer-events: none;
+}
+#bay[data-device=tv] .tv-poster::after {
+  content: "";
+  position: absolute;
+  left: 14px;
+  top: 12px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, .5);
+  background: radial-gradient(circle, #fff 0 2.5px, transparent 3px);
+  opacity: .75;
+  pointer-events: none;
+}
+#bay[data-device=tv] .tv-poster[data-tone="blue"] { --tone-1: #2b6fd6; --tone-2: #0d2f73; }
+#bay[data-device=tv] .tv-poster[data-tone="mint"] { --tone-1: #2fbf9a; --tone-2: #0f5c58; }
+#bay[data-device=tv] .tv-poster[data-tone="violet"] { --tone-1: #7c5cff; --tone-2: #331c7a; }
+#bay[data-device=tv] .tv-poster[data-tone="rose"] { --tone-1: #f26d8e; --tone-2: #7a1f49; }
+#bay[data-device=tv] .tv-poster[data-tone="amber"] { --tone-1: #f5a524; --tone-2: #7a3b0a; }
+#bay[data-device=tv] .tv-poster[data-tone="teal"] { --tone-1: #14b8c4; --tone-2: #0a4d63; }
+#bay[data-device=tv] .tv-poster[data-tone="crimson"],
+#bay[data-device=tv] .tv-poster[data-tone="red"] { --tone-1: #e0485a; --tone-2: #6b1220; }
+#bay[data-device=tv] .tv-poster[data-tone="gold"] { --tone-1: #d9a441; --tone-2: #5c3a0c; }
+#bay[data-device=tv] .tv-poster[data-tone="slate"] { --tone-1: #5b6f96; --tone-2: #1b2540; }
+#bay[data-device=tv] .tv-movie-card > small { color: #9bd8ff; font-size: 11.5px; font-weight: 700; letter-spacing: .03em; line-height: 1.5; }
+#bay[data-device=tv] .tv-movie-card > p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  min-height: 2.6em;
+  margin: 0;
+  color: rgba(206, 224, 255, .78);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+#bay[data-device=tv] .tv-movie-card > :is(h3, strong) { margin: 0; color: #fff; font-size: 15.5px; font-weight: 800; line-height: 1.3; }
+#bay[data-device=tv] .tv-movie-card > .tv-actions { margin-top: auto; padding-top: 4px; gap: 6px; }
+#bay[data-device=tv] .tv-movie-card > .tv-actions .tv-btn { padding: 6px 11px; font-size: 12px; }
+
+/* 9. Console hall page ----------------------------------------------------- */
+#bay[data-device=tv] :is(.tv-balance, .tv-wallet-bar) {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px 14px;
+  flex-wrap: wrap;
+  max-width: 100%;
+  padding: 9px 18px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, rgba(12, 28, 68, .84), rgba(22, 52, 112, .74));
+  border: 1px solid rgba(140, 190, 255, .24);
+  color: #eaf4ff;
+  font-size: 13.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .14), 0 8px 20px rgba(2, 8, 24, .28);
+}
+#bay[data-device=tv] :is(.tv-balance, .tv-wallet-bar) strong,
+#bay[data-device=tv] :is(.tv-balance, .tv-wallet-bar) b {
+  color: #f6d365;
+  font-size: 17px;
+  font-weight: 800;
+  text-shadow: 0 0 12px rgba(246, 211, 101, .35);
+}
+
+#bay[data-device=tv] .tv-console-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+#bay[data-device=tv] .tv-console-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, .14);
+  background: linear-gradient(180deg, rgba(18, 36, 80, .78), rgba(10, 20, 48, .84));
+  color: rgba(226, 238, 255, .84);
+  font-size: 14px;
+  font-weight: 800;
+  letter-spacing: .03em;
+  line-height: 1.25;
+  white-space: nowrap;
+  cursor: pointer;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .08), 0 6px 14px rgba(2, 8, 24, .22);
+  transition: transform .18s ease, box-shadow .18s ease, background .18s ease, color .18s ease, border-color .18s ease;
+}
+#bay[data-device=tv] .tv-console-tab::before {
+  content: "";
+  flex: 0 0 9px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--tv-plat, #38bdf8);
+  box-shadow: 0 0 10px var(--tv-plat-glow, rgba(56, 189, 248, .45));
+}
+/* Platform-branded tabs: Nintendo Red / PlayStation Blue / Xbox Green */
+#bay[data-device=tv] .tv-console-tab[data-platform="ns"] { --tv-plat: #e60012; --tv-plat-2: #ff5d3d; --tv-plat-accent: #00c3e3; --tv-plat-glow: rgba(230, 0, 18, .42); }
+#bay[data-device=tv] .tv-console-tab[data-platform="ps"] { --tv-plat: #0070d1; --tv-plat-2: #2e9bff; --tv-plat-accent: #5ea8ff; --tv-plat-glow: rgba(0, 112, 209, .46); }
+#bay[data-device=tv] .tv-console-tab[data-platform="xbox"] { --tv-plat: #107c10; --tv-plat-2: #2fae2c; --tv-plat-accent: #52d14a; --tv-plat-glow: rgba(16, 124, 16, .46); }
+#bay[data-device=tv] .tv-console-tab:hover {
+  color: #fff;
+  border-color: var(--tv-plat-2, rgba(186, 230, 253, .6));
+  background: linear-gradient(180deg, rgba(28, 52, 110, .86), rgba(14, 28, 64, .9));
+  transform: translateY(-1px);
+  filter: none;
+}
+#bay[data-device=tv] .tv-console-tab:is([aria-pressed="true"], .is-active, [aria-selected="true"]) {
+  color: #fff;
+  background: linear-gradient(135deg, var(--tv-plat-2, #7dd3fc) 0%, var(--tv-plat, #38bdf8) 62%, var(--tv-plat, #38bdf8) 100%);
+  border-color: rgba(255, 255, 255, .42);
+  box-shadow: 0 0 20px var(--tv-plat-glow, rgba(56, 189, 248, .45)), inset 0 1px 0 rgba(255, 255, 255, .34);
+  text-shadow: 0 1px 6px rgba(0, 0, 0, .3);
+}
+#bay[data-device=tv] .tv-console-tab:is([aria-pressed="true"], .is-active, [aria-selected="true"])::before { background: #fff; box-shadow: 0 0 10px #fff; }
+#bay[data-device=tv] .tv-console-tab:focus-visible { outline: none; box-shadow: 0 0 0 2px #bae6fd, 0 0 20px var(--tv-plat-glow, rgba(56, 189, 248, .5)); }
+
+/* Hardware banner card */
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 14px 22px;
+  flex-wrap: wrap;
+  padding: 20px 22px;
+  border-radius: 18px;
+  overflow: hidden;
+  background:
+    radial-gradient(90% 130% at 0% 50%, var(--tv-plat-glow, rgba(56, 189, 248, .4)) 0%, transparent 60%),
+    linear-gradient(135deg, rgba(18, 36, 84, .90) 0%, rgba(9, 16, 40, .94) 100%);
+  border: 1px solid rgba(140, 190, 255, .2);
+  box-shadow: 0 16px 36px rgba(2, 8, 24, .38), inset 0 1px 0 rgba(255, 255, 255, .10);
+}
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card)::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  height: 3px;
+  background: linear-gradient(90deg, var(--tv-plat-2, #7dd3fc), var(--tv-plat-accent, #bae6fd) 45%, transparent 92%);
+  pointer-events: none;
+}
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > .tv-console-art {
+  flex: 0 1 210px;
+  width: 210px;
+  max-width: 46%;
+  min-width: 128px;
+  padding: 14px 12px;
+  border-radius: 16px;
+  background: radial-gradient(circle at 50% 62%, var(--tv-plat-glow, rgba(56, 189, 248, .3)) 0%, transparent 68%), rgba(4, 10, 26, .5);
+  border: 1px solid rgba(140, 190, 255, .14);
+}
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > .tv-console-art .tv-console-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 150px;
+  filter: drop-shadow(0 10px 14px rgba(0, 0, 0, .45));
+}
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > svg.tv-console-svg {
+  flex: 0 1 210px;
+  width: 210px;
+  max-width: 46%;
+  height: auto;
+  max-height: 150px;
+  filter: drop-shadow(0 16px 22px rgba(0, 0, 0, .5));
+}
+#bay[data-device=tv] .tv-hardware-info,
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > div:not(:has(> svg)) {
+  flex: 1 1 260px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+}
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) h2 {
+  margin: 0;
+  color: #fff;
+  font-size: clamp(20px, 2.2vw, 26px);
+  font-weight: 800;
+  letter-spacing: .02em;
+  line-height: 1.2;
+}
+#bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) p { margin: 0; color: rgba(214, 230, 255, .84); font-size: 13.5px; line-height: 1.6; }
+
+/* Exclusive game store & library */
+#bay[data-device=tv] .tv-game-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
+  gap: 12px;
+}
+#bay[data-device=tv] .tv-game-card {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  padding: 15px 15px 14px 19px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+#bay[data-device=tv] .tv-game-card::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: linear-gradient(180deg, var(--tv-plat-2, #7dd3fc), var(--tv-plat, #38bdf8));
+  box-shadow: 0 0 14px var(--tv-plat-glow, rgba(56, 189, 248, .5));
+}
+#bay[data-device=tv] :is(#tv-page-consoles, .tv-console-page):has(:is(.tv-hardware, .tv-hardware-card)[data-platform="ns"]) .tv-game-card { --tv-plat: #e60012; --tv-plat-2: #ff5d3d; --tv-plat-accent: #00c3e3; --tv-plat-glow: rgba(230, 0, 18, .42); }
+#bay[data-device=tv] :is(#tv-page-consoles, .tv-console-page):has(:is(.tv-hardware, .tv-hardware-card)[data-platform="ps"]) .tv-game-card { --tv-plat: #0070d1; --tv-plat-2: #2e9bff; --tv-plat-accent: #5ea8ff; --tv-plat-glow: rgba(0, 112, 209, .46); }
+#bay[data-device=tv] :is(#tv-page-consoles, .tv-console-page):has(:is(.tv-hardware, .tv-hardware-card)[data-platform="xbox"]) .tv-game-card { --tv-plat: #107c10; --tv-plat-2: #2fae2c; --tv-plat-accent: #52d14a; --tv-plat-glow: rgba(16, 124, 16, .46); }
+#bay[data-device=tv] .tv-genre { color: #9bd8ff; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; line-height: 1.5; }
+#bay[data-device=tv] .tv-game-card h3 { margin: 0; color: #fff; font-size: 16px; font-weight: 800; letter-spacing: .01em; line-height: 1.3; }
+#bay[data-device=tv] .tv-game-card p {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  margin: 0;
+  color: rgba(206, 224, 255, .78);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+#bay[data-device=tv] .tv-game-card > .tv-actions { margin-top: auto; padding-top: 6px; gap: 6px; }
+#bay[data-device=tv] .tv-game-card > .tv-actions .tv-btn { padding: 7px 13px; font-size: 12.5px; }
+#bay[data-device=tv] .tv-game-card .tv-actions select {
+  flex: 1 1 96px;
+  width: auto;
+  min-width: 0;
+  max-width: 100%;
+  padding: 7px 9px;
+  border-radius: 10px;
+  background: rgba(6, 14, 34, .85);
+  border: 1px solid rgba(140, 190, 255, .28);
+  color: #eaf4ff;
+  font-size: 12.5px;
+}
+#bay[data-device=tv] .tv-game-card .tv-actions .tv-price { font-size: 21px; }
+
+/* Play / watch history lists (.tv-history and .tv-log-list) */
+#bay[data-device=tv] :is(.tv-history, .tv-log-list) { display: flex; flex-direction: column; gap: 8px; }
+#bay[data-device=tv] :is(.tv-history, .tv-log-list) > h3 { margin: 4px 0 2px; color: #fff; font-size: 16px; font-weight: 800; letter-spacing: .02em; }
+#bay[data-device=tv] .tv-history-item,
+#bay[data-device=tv] :is(.tv-history, .tv-log-list) > :is(article, li, div) {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 4px 12px;
+  align-items: baseline;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: linear-gradient(160deg, rgba(16, 34, 76, .72) 0%, rgba(8, 16, 40, .82) 100%);
+  border: 1px solid rgba(140, 190, 255, .14);
+  font-size: 13px;
+  line-height: 1.55;
+}
+#bay[data-device=tv] .tv-history-item time { color: #8fd6ff; font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+#bay[data-device=tv] .tv-history-item strong { color: #f2f7ff; font-weight: 700; }
+#bay[data-device=tv] .tv-history-item p { grid-column: 1 / -1; margin: 0; color: rgba(206, 224, 255, .76); font-size: 12.5px; }
+
+/* 10. TV settings & wallpaper page ----------------------------------------- */
+#bay[data-device=tv] .tv-settings-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.12fr) minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+#bay[data-device=tv] :is(.tv-wallpaper-card, .tv-auto-card, .tv-autonomy) {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+#bay[data-device=tv] .tv-wallpaper-preview {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  max-height: 240px;
+  border-radius: 12px;
+  border: 2px solid rgba(160, 200, 255, .28);
+  background: var(--tv-wallpaper, var(--tv-preset)) center / cover no-repeat;
+  box-shadow: 0 12px 28px rgba(2, 8, 24, .45), inset 0 0 0 1px rgba(0, 0, 0, .4);
+  overflow: hidden;
+}
+#bay[data-device=tv] .tv-wallpaper-preview::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(118deg, rgba(255, 255, 255, .14) 0%, rgba(255, 255, 255, 0) 32%);
+  pointer-events: none;
+}
+#bay[data-device=tv] .tv-wallpaper-card > p,
+#bay[data-device=tv] #tv-wallpaper-status { margin: 0; color: var(--tv-muted); font-size: 12.5px; line-height: 1.55; }
+#bay[data-device=tv] #tv-wallpaper-status:not(:empty)::before {
+  content: "●";
+  margin-right: 7px;
+  font-size: 8px;
+  color: #7dd3fc;
+  vertical-align: 1px;
+}
+#bay[data-device=tv] .tv-wallpaper-card > .tv-btn { align-self: flex-start; }
+
+#bay[data-device=tv] .tv-themes { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 2px; }
+#bay[data-device=tv] :is(.tv-themes .tv-theme, .tv-themes .tv-theme-btn, .tv-themes .tv-preset-btn) {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 14px 6px 8px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 700;
+}
+#bay[data-device=tv] :is(.tv-themes .tv-theme, .tv-themes .tv-theme-btn, .tv-themes .tv-preset-btn, .tv-themes [data-theme])::before {
+  content: "";
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: linear-gradient(140deg, #0b2b4b 0%, #1c6fa8 50%, #38bdf8 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .32), 0 0 8px rgba(56, 189, 248, .35);
+}
+#bay[data-device=tv] .tv-themes :is([data-theme="warm"], [data-theme="cinema"])::before {
+  background: linear-gradient(140deg, #2a1550 0%, #7c3a8f 50%, #f472b6 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .32), 0 0 8px rgba(244, 114, 182, .4);
+}
+#bay[data-device=tv] .tv-themes [data-theme="midnight"]::before {
+  background: linear-gradient(140deg, #0b1020 0%, #1b2f5e 50%, #60a5fa 100%);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .32), 0 0 8px rgba(96, 165, 250, .4);
+}
+#bay[data-device=tv] .tv-themes :is(.tv-theme, .tv-theme-btn, .tv-preset-btn, [data-theme]):is([aria-pressed="true"], .is-active) {
+  color: #fff;
+  border-color: rgba(125, 211, 252, .85);
+  background: linear-gradient(135deg, rgba(56, 189, 248, .3), rgba(47, 125, 246, .22));
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, .32), 0 0 18px rgba(56, 189, 248, .32), inset 0 1px 0 rgba(255, 255, 255, .2);
+}
+
+/* Autonomy toggles rendered as pill switches */
+#bay[data-device=tv] :is(.tv-autonomy, .tv-auto-card) label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(8, 18, 44, .55);
+  border: 1px solid rgba(140, 190, 255, .14);
+  color: #eaf3ff;
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 1.5;
+  cursor: pointer;
+  transition: border-color .18s ease, background .18s ease;
+}
+#bay[data-device=tv] :is(.tv-autonomy, .tv-auto-card) label:hover { border-color: rgba(125, 211, 252, .4); background: rgba(12, 26, 60, .68); }
+#bay[data-device=tv] :is(.tv-autonomy, .tv-auto-card) > p,
+#bay[data-device=tv] .tv-auto-card p { margin: 0; color: var(--tv-muted); font-size: 12px; line-height: 1.6; }
+
+#bay[data-device=tv] :is(#tv-page-settings, .tv-settings-page, .tv-auto-card, .tv-autonomy) input[type="checkbox"] {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  order: 2;
+  flex: 0 0 46px;
+  width: 46px;
+  height: 26px;
+  margin: 0 0 0 auto;
+  padding: 0;
+  border-radius: 999px;
+  border: 1px solid rgba(140, 190, 255, .3);
+  background: rgba(100, 125, 170, .4);
+  cursor: pointer;
+  transition: background .2s ease, box-shadow .2s ease, border-color .2s ease;
+}
+#bay[data-device=tv] :is(#tv-page-settings, .tv-settings-page, .tv-auto-card, .tv-autonomy) input[type="checkbox"]::before {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, .4);
+  transition: transform .2s cubic-bezier(.2, .8, .2, 1);
+}
+#bay[data-device=tv] :is(#tv-page-settings, .tv-settings-page, .tv-auto-card, .tv-autonomy) input[type="checkbox"]:checked {
+  background: linear-gradient(90deg, #2f9bf5, #38bdf8);
+  border-color: rgba(186, 230, 253, .8);
+  box-shadow: 0 0 16px rgba(56, 189, 248, .45), inset 0 1px 0 rgba(255, 255, 255, .35);
+}
+#bay[data-device=tv] :is(#tv-page-settings, .tv-settings-page, .tv-auto-card, .tv-autonomy) input[type="checkbox"]:checked::before { transform: translateX(20px); }
+#bay[data-device=tv] :is(#tv-page-settings, .tv-settings-page, .tv-auto-card, .tv-autonomy) input[type="checkbox"]:disabled { opacity: .5; cursor: not-allowed; }
+#bay[data-device=tv] :is(#tv-page-settings, .tv-settings-page, .tv-auto-card, .tv-autonomy) input[type="checkbox"]:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px rgba(56, 189, 248, .35), 0 0 16px rgba(56, 189, 248, .5);
+}
+
+/* 11. Preserved native panels inside the TV stage -------------------------- */
+#bay[data-device=tv] .tv-native { gap: 12px; }
+#bay[data-device=tv] #tv-native-hint {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: rgba(8, 18, 44, .6);
+  border: 1px dashed rgba(140, 190, 255, .3);
+  color: var(--tv-muted);
+  font-size: 13px;
+  line-height: 1.6;
+}
+#bay[data-device=tv] #movie-room {
+  max-width: none;
+  margin: 0;
+  padding: 18px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(28, 40, 86, .84) 0%, rgba(12, 20, 48, .92) 100%);
+  border: 1px solid rgba(140, 190, 255, .18);
+  box-shadow: 0 14px 32px rgba(2, 8, 24, .32), inset 0 1px 0 rgba(255, 255, 255, .07);
+  color: #eef5ff;
+  overflow-wrap: anywhere;
+}
+#bay[data-device=tv] #movie-room h2 { margin: 6px 0; color: #fff; font-size: clamp(22px, 2.6vw, 32px); font-weight: 800; line-height: 1.2; }
+#bay[data-device=tv] #movie-room p { margin: 8px 0; color: #eaf4ff; font-size: 13.5px; line-height: 1.65; }
+#bay[data-device=tv] #movie-room small { color: rgba(214, 230, 255, .78); line-height: 1.6; }
+#bay[data-device=tv] #movie-room .cinema-screen { border-radius: 12px; }
+#bay[data-device=tv] #movie-room .cinema-choice { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 12px 0 6px; color: #fff; font-weight: 600; }
+#bay[data-device=tv] #movie-room #cinema-mode {
+  width: auto;
+  max-width: 68%;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(8, 16, 38, .85);
+  border: 1px solid rgba(140, 190, 255, .3);
+  color: #f0f6ff;
+  font-size: 13px;
+}
+#bay[data-device=tv] #movie-seats,
+#bay[data-device=tv] #movie-buttons { display: flex; flex-wrap: wrap; gap: 10px; margin: 13px 0; }
+#bay[data-device=tv] #movie-seats > * {
+  flex: 1 1 132px;
+  justify-content: center;
+  padding: 16px 10px;
+  border-radius: 14px;
+  background: rgba(14, 28, 64, .72);
+  border: 1px solid rgba(140, 190, 255, .16);
+  color: #fff;
+}
+#bay[data-device=tv] #movie-seats label:has(input:checked) { background: rgba(56, 189, 248, .22); outline: 1px solid rgba(125, 211, 252, .7); }
+#bay[data-device=tv] #movie-buttons button {
+  padding: 10px 18px;
+  border: 0;
+  border-radius: 999px;
+  background: linear-gradient(135deg, #5fd0ff 0%, #38bdf8 42%, #2f7df6 100%);
+  color: #04152e;
+  font-weight: 800;
+  box-shadow: 0 8px 18px rgba(47, 125, 246, .36), inset 0 1px 0 rgba(255, 255, 255, .5);
+}
+#bay[data-device=tv] #movie-buttons button:hover { filter: brightness(1.08); transform: translateY(-1px); }
+#bay[data-device=tv] #movie-buttons details { width: 100%; color: #e6f1ff; }
+#bay[data-device=tv] #movie-buttons summary { padding: 8px 0; color: #eaf4ff; font-weight: 700; cursor: pointer; }
+#bay[data-device=tv] :is(#movie-room, #invite-box) .watch-chat > div {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: rgba(18, 36, 78, .78);
+  border: 1px solid rgba(140, 190, 255, .16);
+  color: #e6f1ff;
+}
+#bay[data-device=tv] :is(#movie-room, #invite-box) .watch-chat > div:nth-of-type(even) { background: rgba(56, 44, 96, .6); }
+#bay[data-device=tv] #movie-room .watch-chat > strong { color: #f8dc85; }
+
+#bay[data-device=tv] #invite-box {
+  max-width: none;
+  margin: 0;
+  padding: 18px;
+  border-radius: 16px;
+  background: linear-gradient(160deg, rgba(20, 44, 86, .84) 0%, rgba(10, 20, 46, .92) 100%);
+  border: 1px solid rgba(140, 190, 255, .18);
+  box-shadow: 0 14px 32px rgba(2, 8, 24, .32), inset 0 1px 0 rgba(255, 255, 255, .07);
+  color: #eef5ff;
+  overflow-wrap: anywhere;
+}
+#bay[data-device=tv] #invite-box header { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+#bay[data-device=tv] #invite-box header strong { color: #fff; font-size: 17px; font-weight: 800; }
+#bay[data-device=tv] #invite-box p { margin: 8px 0; color: #eaf4ff; font-size: 13.5px; line-height: 1.65; }
+#bay[data-device=tv] #invite-box small { color: rgba(214, 230, 255, .76); line-height: 1.6; }
+#bay[data-device=tv] #invite-box :is(select, button),
+#bay[data-device=tv] #invite-tools :is(select, button) {
+  width: auto;
+  max-width: 100%;
+  padding: 8px 14px;
+  border-radius: 999px;
+  background: rgba(18, 36, 78, .74);
+  border: 1px solid rgba(160, 200, 255, .28);
+  color: #eaf4ff;
+  font-size: 13px;
+}
+#bay[data-device=tv] #invite-box select { border-radius: 10px; background: rgba(8, 16, 38, .85); }
+#bay[data-device=tv] #invite-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+#bay[data-device=tv] #invite-tools button:first-of-type {
+  background: linear-gradient(135deg, #5fd0ff 0%, #38bdf8 42%, #2f7df6 100%);
+  border-color: rgba(186, 230, 253, .72);
+  color: #04152e;
+  font-weight: 800;
+  box-shadow: 0 8px 18px rgba(47, 125, 246, .36);
+}
+
+#bay[data-device=tv] #watch-diary { margin-top: 14px; padding-top: 14px; border-top: 1px solid rgba(140, 190, 255, .18); }
+#bay[data-device=tv] #watch-diary header { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 6px; }
+#bay[data-device=tv] #watch-diary header strong { color: #fff; font-size: 15px; font-weight: 800; }
+#bay[data-device=tv] #watch-diary :is(select, button) {
+  width: auto;
+  max-width: 100%;
+  padding: 7px 12px;
+  border-radius: 10px;
+  background: rgba(8, 16, 38, .85);
+  border: 1px solid rgba(140, 190, 255, .28);
+  color: #eaf4ff;
+  font-size: 12.5px;
+}
+#bay[data-device=tv] #watch-diary small { color: rgba(214, 230, 255, .76); line-height: 1.6; }
+#bay[data-device=tv] #diary-list { display: grid; gap: 8px; margin-top: 8px; font-size: 13px; line-height: 1.65; }
+#bay[data-device=tv] #diary-list article {
+  padding: 11px 14px;
+  border-radius: 12px;
+  background: rgba(14, 28, 64, .72);
+  border: 1px solid rgba(140, 190, 255, .14);
+  border-left: 4px solid #38bdf8;
+  color: #e6f1ff;
+  overflow-wrap: anywhere;
+}
+#bay[data-device=tv] #diary-list b { color: #9bd8ff; font-size: 14px; }
+#bay[data-device=tv] #diary-list :is(small, p) { color: rgba(206, 224, 255, .78); }
+
+/* 12. Hide legacy phone/PC-only chrome while on TV ------------------------- */
+#bay[data-device=tv] #device-home,
+#bay[data-device=tv] #bay-dock,
+#bay[data-device=tv] .bay-actions { display: none !important; }
+
+/* 13. Motion --------------------------------------------------------------- */
+@keyframes tv-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.78); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #bay[data-device=tv] *,
+  #bay[data-device=tv] *::before,
+  #bay[data-device=tv] *::after { animation: none !important; transition: none !important; }
+}
+
+/* 14. Responsive breakpoints ----------------------------------------------- */
+@media (max-width: 860px) {
+  #tab-digital #bay[data-device=tv] { height: auto; min-height: 560px; margin-bottom: 58px; }
+  #bay[data-device=tv] .tv-stage { overflow-y: visible; padding-right: 2px; }
+  #bay[data-device=tv] .tv-topbar { padding: 12px 14px 8px; }
+  #bay[data-device=tv] .tv-brand { font-size: 18px; }
+  #bay[data-device=tv] .tv-workspace { grid-template-columns: 86px minmax(0, 1fr); gap: 10px; padding: 4px 12px 14px; }
+  #bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn) { flex-direction: column; gap: 5px; padding: 9px 4px; font-size: 11px; letter-spacing: 0; text-align: center; }
+  #bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn) > span:not(.tv-icon) { white-space: normal; line-height: 1.2; text-overflow: clip; }
+  #bay[data-device=tv] .tv-home-grid {
+    grid-template-columns: 104px minmax(0, 1fr);
+    grid-template-rows: auto;
+    grid-template-areas:
+      "metro hero"
+      "metro hdmi"
+      "metro consoles"
+      "utilities utilities";
+    min-height: 0;
+  }
+  #bay[data-device=tv] .tv-metro,
+  #bay[data-device=tv] .tv-home-grid > .tv-quick-col { grid-template-rows: repeat(4, minmax(72px, 1fr)); }
+  #bay[data-device=tv] .tv-home-grid > :is(.tv-hero, .tv-hero-banner) { border-radius: 14px; border-right: 1px solid rgba(186, 230, 253, .28); min-height: 170px; padding: 16px 14px; }
+  #bay[data-device=tv] .tv-home-grid > :is(.tv-hdmi, .tv-hdmi-strip) { margin-left: 0; border-radius: 14px; grid-template-rows: none; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+  #bay[data-device=tv] .tv-console-row,
+  #bay[data-device=tv] .tv-home-grid > .tv-bottom-tiles { gap: 8px; }
+  #bay[data-device=tv] .tv-utilities,
+  #bay[data-device=tv] .tv-home-grid > .tv-right-col { grid-template-rows: none; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  #bay[data-device=tv] .tv-home-grid:has(> .tv-center-col) { grid-template-columns: 104px minmax(0, 1fr); grid-template-areas: "metro center" "utilities utilities"; }
+  #bay[data-device=tv] .tv-center-col .tv-hero-wrap { grid-template-columns: minmax(0, 1fr); }
+  #bay[data-device=tv] .tv-center-col .tv-hero-wrap > :is(.tv-hero-banner, .tv-hero) { border-radius: 14px 14px 0 0; border-right: 1px solid rgba(186, 230, 253, .28); }
+  #bay[data-device=tv] .tv-center-col .tv-hero-wrap > :is(.tv-hdmi-strip, .tv-hdmi) { border-radius: 0 0 14px 14px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #bay[data-device=tv] .tv-settings-grid { grid-template-columns: 1fr; }
+  #bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) { padding: 16px; }
+  #bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > .tv-console-art,
+  #bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > svg.tv-console-svg { flex-basis: 170px; width: 170px; }
+}
+
+@media (max-width: 620px) {
+  #tab-digital #bay[data-device=tv] { border-width: 7px; border-bottom-width: 14px; border-radius: 12px; aspect-ratio: auto; min-height: 520px; max-height: none; margin-bottom: 52px; }
+  #bay[data-device=tv]::before,
+  #bay[data-device=tv]::after { width: 62px; height: 38px; bottom: -52px; }
+  #bay[data-device=tv]::before { left: 26px; }
+  #bay[data-device=tv]::after { right: 26px; }
+  #bay[data-device=tv] .tv-stand-legs { bottom: -52px; height: 38px; }
+  #bay[data-device=tv] .tv-stand-legs::before,
+  #bay[data-device=tv] .tv-stand-legs::after { width: 62px; height: 38px; }
+  #bay[data-device=tv] .tv-stand-legs::before { left: 26px; }
+  #bay[data-device=tv] .tv-stand-legs::after { right: 26px; }
+  #bay[data-device=tv] #tv-shell::after { right: 14px; bottom: -11px; width: 36px; height: 7px; }
+  #bay[data-device=tv] .tv-topbar { padding: 10px 12px 6px; gap: 6px 8px; min-height: 48px; }
+  #bay[data-device=tv] .tv-brand { font-size: 16px; white-space: normal; letter-spacing: .04em; }
+  #bay[data-device=tv] .tv-brand .tv-icon,
+  #bay[data-device=tv] .tv-brand svg { width: 24px; height: 24px; flex-basis: 24px; }
+  #bay[data-device=tv] .tv-clock { font-size: 19px; }
+  #bay[data-device=tv] .tv-date { font-size: 12px; }
+  #bay[data-device=tv] .tv-topbar::after { flex-basis: 24px; width: 24px; height: 24px; }
+  #bay[data-device=tv] .tv-banner { margin: 0 10px 8px; }
+  #bay[data-device=tv] .tv-status { margin: 0 12px 6px; max-width: calc(100% - 24px); }
+  #bay[data-device=tv] .tv-workspace { grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 4px 10px 12px; }
+  #bay[data-device=tv] .tv-sidebar { flex-direction: row; align-items: stretch; padding: 6px; border-radius: 12px; overflow-x: auto; scrollbar-width: none; }
+  #bay[data-device=tv] .tv-sidebar::-webkit-scrollbar { display: none; }
+  #bay[data-device=tv] .tv-sidebar::after { display: none; }
+  #bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn) { flex: 0 0 auto; width: auto; min-width: 66px; padding: 7px 8px; }
+  #bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn):hover { transform: none; }
+  #bay[data-device=tv] .tv-home-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "metro" "hero" "hdmi" "consoles" "utilities"; }
+  #bay[data-device=tv] .tv-home-grid:has(> .tv-center-col) { grid-template-columns: minmax(0, 1fr); grid-template-areas: "metro" "center" "utilities"; }
+  #bay[data-device=tv] .tv-metro,
+  #bay[data-device=tv] .tv-home-grid > .tv-quick-col { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; }
+  #bay[data-device=tv] .tv-utilities,
+  #bay[data-device=tv] .tv-home-grid > .tv-right-col { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  #bay[data-device=tv] .tv-console-row,
+  #bay[data-device=tv] .tv-home-grid > .tv-bottom-tiles { gap: 6px; }
+  #bay[data-device=tv] .tv-console-row .tv-console-tile { gap: 5px; padding: 8px 4px; }
+  #bay[data-device=tv] .tv-console-row .tv-console-tile > strong { font-size: 11.5px; }
+  #bay[data-device=tv] .tv-console-row .tv-console-tile > small { font-size: 10.5px; padding: 1px 7px; }
+  #bay[data-device=tv] .tv-import-form { grid-template-columns: 1fr; }
+  #bay[data-device=tv] .tv-movie-grid,
+  #bay[data-device=tv] .tv-game-grid { grid-template-columns: repeat(auto-fill, minmax(168px, 1fr)); }
+  #bay[data-device=tv] .tv-console-tabs { gap: 6px; }
+  #bay[data-device=tv] .tv-console-tab { gap: 5px; padding: 9px 6px; font-size: 12px; }
+  #bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) { flex-direction: column; align-items: stretch; }
+  #bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > .tv-console-art,
+  #bay[data-device=tv] :is(.tv-hardware, .tv-hardware-card) > svg.tv-console-svg { flex-basis: auto; width: 100%; max-width: 220px; align-self: center; }
+  #bay[data-device=tv] .tv-hardware-info { flex-basis: auto; }
+  #bay[data-device=tv] #movie-seats > * { flex-basis: 96px; padding: 12px 6px; }
+  #bay[data-device=tv] #movie-room,
+  #bay[data-device=tv] #invite-box { padding: 14px; }
+}
+
+/* 21:9 影院宽屏紧凑排布 + 主机/独占愿望单样式 */
+#bay[data-device=tv] .tv-topbar { min-height: 36px; padding: 5px 16px 3px; }
+#bay[data-device=tv] .tv-brand { font-size: 17px; }
+#bay[data-device=tv] .tv-clock { font-size: 19px; }
+#bay[data-device=tv] .tv-sidebar { padding: 8px 8px; gap: 3px; }
+#bay[data-device=tv] :is(.tv-nav-item, .tv-nav-btn) { padding: 6px 10px; font-size: 12.5px; }
+#bay[data-device=tv] .tv-stage { padding: 6px 12px 10px; }
+#bay[data-device=tv] #tv-page-home { height: 100%; display: flex; flex-direction: column; }
+#bay[data-device=tv] #tv-page-home[hidden] { display: none; }
+#bay[data-device=tv] .tv-home-grid {
+  flex: 1 1 auto;
+  height: 100%;
+  min-height: 0;
+  gap: 8px;
+  grid-template-rows: minmax(0, 1.65fr) minmax(0, 1fr);
+}
+#bay[data-device=tv] .tv-metro,
+#bay[data-device=tv] .tv-home-grid > .tv-quick-col { gap: 6px; min-height: 0; height: 100%; }
+#bay[data-device=tv] .tv-metro .tv-tile { padding: 4px 6px; gap: 3px; min-height: 0; font-size: 12px; }
+#bay[data-device=tv] .tv-metro .tv-tile .tv-icon,
+#bay[data-device=tv] .tv-metro .tv-tile svg { width: 22px; height: 22px; }
+#bay[data-device=tv] .tv-hero { padding: 12px 16px; gap: 6px; min-height: 0; }
+#bay[data-device=tv] .tv-hero-title { font-size: 20px; }
+#bay[data-device=tv] .tv-hero-note { font-size: 12px; line-height: 1.4; }
+#bay[data-device=tv] .tv-hdmi { padding: 8px; gap: 4px; min-height: 0; }
+#bay[data-device=tv] .tv-hdmi-item { padding: 5px 10px; font-size: 12px; min-height: 0; }
+#bay[data-device=tv] .tv-console-row { gap: 8px; min-height: 0; height: 100%; }
+#bay[data-device=tv] .tv-console-row .tv-console-tile { padding: 6px 4px; gap: 3px; min-height: 0; }
+#bay[data-device=tv] .tv-console-row .tv-console-tile .tv-console-art { width: 48px; height: 32px; }
+#bay[data-device=tv] .tv-console-row .tv-console-tile > strong { font-size: 12.5px; line-height: 1.2; }
+#bay[data-device=tv] .tv-console-row .tv-console-tile > small { font-size: 10.5px; padding: 1px 8px; line-height: 1.3; }
+#bay[data-device=tv] .tv-utilities { gap: 6px; min-height: 0; height: 100%; }
+#bay[data-device=tv] .tv-utilities .tv-tile { padding: 6px 4px; gap: 4px; min-height: 0; font-size: 12.5px; }
+#bay[data-device=tv] .tv-utilities .tv-tile .tv-icon,
+#bay[data-device=tv] .tv-utilities .tv-tile svg { width: 24px; height: 24px; }
+#bay[data-device=tv] .tv-wishlist-bar {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px; margin: 0 0 12px;
+  background: rgba(16, 26, 48, .66);
+  border: 1px solid rgba(114, 186, 255, .24);
+  border-radius: 14px;
+}
+#bay[data-device=tv] .tv-wishlist-head {
+  display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px;
+}
+#bay[data-device=tv] .tv-wishlist-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+#bay[data-device=tv] .tv-wish-chip {
+  display: inline-flex; align-items: center; gap: 8px;
+  padding: 5px 8px 5px 12px; border-radius: 999px;
+  background: rgba(246, 211, 101, .14);
+  border: 1px solid rgba(246, 211, 101, .34);
+  color: #fde9a2; font-size: 12.5px;
+}
+#bay[data-device=tv] .tv-wish-rm {
+  padding: 2px 8px; min-height: 22px; font-size: 11px; border-radius: 999px;
+  background: rgba(255, 255, 255, .12); color: #eef5ff;
+}
+#bay[data-device=tv] .tv-wish-btn.is-wished {
+  background: rgba(246, 211, 101, .2);
+  border-color: rgba(246, 211, 101, .52);
+  color: #fde9a2;
+}
+
+/* 21:9 曲面带鱼屏质感 + 移除底部双支架 */
+#tab-digital #bay[data-device=tv] {
+  border: 7px solid #e1e7f0;
+  border-top-width: 6px;
+  border-bottom-width: 11px;
+  border-radius: 30px / 18px;
+  margin: 0 auto 24px;
+  box-shadow:
+    0 28px 54px -16px rgba(6, 14, 30, .50),
+    0 10px 24px rgba(10, 22, 46, .26),
+    inset 0 0 0 2px #141d2f;
+}
+#bay[data-device=tv]::before,
+#bay[data-device=tv]::after,
+#bay[data-device=tv] .tv-stand-legs {
+  display: none !important;
+  content: none !important;
+}
+#bay[data-device=tv] #tv-shell {
+  border-radius: 22px / 13px;
+  overflow: hidden;
+  box-shadow:
+    inset 0 2px 10px rgba(255, 255, 255, .16),
+    inset 0 -10px 22px rgba(3, 8, 20, .42),
+    inset 18px 0 26px -12px rgba(120, 200, 255, .26),
+    inset -18px 0 26px -12px rgba(120, 200, 255, .26);
+}
+#bay[data-device=tv] #tv-shell::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
+  border-radius: inherit;
+  background:
+    radial-gradient(120% 52% at 50% -18%, rgba(255, 255, 255, .17) 0%, rgba(168, 220, 255, .05) 38%, transparent 64%),
+    radial-gradient(115% 40% at 50% 118%, rgba(120, 205, 255, .10) 0%, transparent 58%),
+    linear-gradient(90deg, rgba(3, 9, 22, .34) 0%, rgba(3, 9, 22, .08) 7%, transparent 18%, transparent 82%, rgba(3, 9, 22, .08) 93%, rgba(3, 9, 22, .34) 100%);
+}
+#bay[data-device=tv] #tv-shell::after {
+  bottom: -8px;
+  right: 26px;
+}
+#bay[data-device=tv] .tv-workspace {
+  perspective: 1400px;
+}
+#bay[data-device=tv] .tv-sidebar {
+  transform: rotateY(3.6deg);
+  transform-origin: left center;
+  overflow: hidden;
+  padding: 10px 14px 10px 8px;
+  border-radius: 16px 28px 28px 16px / 16px 50% 50% 16px;
+  border: 1px solid rgba(125, 211, 252, .16);
+  border-right: 2px solid rgba(125, 211, 252, .76);
+  background: linear-gradient(90deg, rgba(7, 20, 48, .72) 0%, rgba(10, 28, 62, .56) 78%, rgba(32, 92, 148, .30) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, .12),
+    inset -12px 0 24px -12px rgba(56, 189, 248, .44),
+    6px 0 22px -8px rgba(56, 189, 248, .46);
+}
+#bay[data-device=tv] .tv-sidebar::after {
+  display: none !important;
+  content: none !important;
+}
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn) {
+  border-radius: 999px;
+  width: auto;
+}
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn):nth-child(1),
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn):nth-child(7) {
+  margin-right: 11px;
+}
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn):nth-child(2),
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn):nth-child(6) {
+  margin-right: 4px;
+}
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn):nth-child(3),
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn):nth-child(4),
+#bay[data-device=tv] .tv-sidebar :is(.tv-nav-item, .tv-nav-btn):nth-child(5) {
+  margin-right: 0;
+}
+#bay[data-device=tv] .tv-home-grid .tv-utilities {
+  transform: rotateY(-3.6deg);
+  transform-origin: right center;
+}
+@media (max-width: 860px) {
+  #bay[data-device=tv] .tv-sidebar,
+  #bay[data-device=tv] .tv-home-grid .tv-utilities { transform: none; }
+}
