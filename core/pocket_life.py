@@ -156,7 +156,7 @@ def chat(engine, db, cid, state, now):
             text="听起来好玩，等有空再约一局吧。"
         else:
             text="我在听呢，你接着说呀。"
-        pocket_threads.deliver(db,cid,state,peer,day,stamp,text,reply)
+        pocket_threads.deliver(db,cid,state,peer,day,stamp,text,reply,engine=engine)
         return
     game = state.get("pc",{}).get("favorite")
     if game in pc_games.LIBRARY:
@@ -166,5 +166,5 @@ def chat(engine, db, cid, state, now):
     else:
         lines = ("终于有空放松一下了，你在忙什么？","今天想怎么放松？我准备歇一会儿。","有空聊聊吗？一起放松一下。")
         text = lines[(now.date().toordinal()+sum(map(ord,cid)))%len(lines)]
-    pocket_threads.deliver(db,cid,state,peer,day,stamp,text,"")
+    pocket_threads.deliver(db,cid,state,peer,day,stamp,text,"",engine=engine)
 

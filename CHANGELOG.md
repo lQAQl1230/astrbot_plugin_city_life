@@ -1,3 +1,11 @@
+## 5.4.0 正式版
+
+- **虚拟手机表情包库**内置 17 个情绪分类。分类栏支持左右滑动，也可以一键展开查看全部分类。
+- **按喜好收录**。伙伴看 B 站视频时，会评估评论区配图和表情的喜好度，自动收藏喜欢的内容。也可一次选择多张图片或导入 ZIP 压缩包。
+- **虚拟 QQ 斗图**。伙伴可以从收藏中挑选表情，用聊天气泡发出。
+- **真实 QQ 主动发图**。新增 `city_life_send_sticker` 工具，支持全部 4 个实例通过本地或远程连接取图发送。自动发送开关默认关闭。
+- **AstrBot 内嵌面板**。在插件页打开虚拟手机即可查看真实 QQ 消息预览和表情图片。
+
 ## 5.3.1 正式版
 
 - **虚拟手机「真实QQ」支持在 AstrBot 内嵌面板直接查看**：
@@ -29,7 +37,7 @@
 ## 5.1.2 正式版
 
 - **AstrBot 插件市场全量沙箱与日志合规**：
-  - `tests/test_stage1_engine.py` 移除标准库 `logging.getLogger`，统一改用 `from astrbot.api import logger`（含离线单测兜底），全仓库零标准库 `logging` 引用；
+  - `tests/test_stage1_engine.py` 移除标准库 日志记录器调用，统一改用 `from astrbot.api import logger`（含离线单测兜底），全仓库零标准库 `logging` 引用；
   - `core/bili_mode.py` 与 `core/douyin_browse.py` 独立 Edge 浏览器登录资料目录统一迁入插件数据目录内（`<data_dir>/browser_profiles/bili` 与 `<data_dir>/browser_profiles/douyin`），不再写入 `LOCALAPPDATA` 或用户主目录；
   - `core/film_channels.py` 移除用户主目录第三方 Cookie 路径读取，改为仅从插件数据目录 `<data_dir>/credentials/` 显式读取。
 

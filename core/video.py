@@ -23,10 +23,38 @@ def permitted(url, kind, target):
     u = urlsplit(url)
     if u.scheme != "https" or not u.hostname or u.netloc != u.hostname:
         return False
+    if kind=="image" and u.hostname in {"i0.hdslb.com","i1.hdslb.com","i2.hdslb.com"}:
+        return True
     if kind not in {"script","stylesheet","xhr","fetch","media","font","image"}:
         return False
     return (u.hostname.endswith((".bilivideo.com",".hdslb.com",".bilivideo.cn"))
             or u.hostname in {"api.bilibili.com","www.bilibili.com","s1.hdslb.com","i0.hdslb.com"})
+
+
+COMMENT_IMAGES = r"""() => {
+  const found=[], seen=new Set();
+  function walk(root,comment=null) {
+    for(const node of root.children || []){
+      if(found.length>=6)return;
+      const scope=node.matches('bili-comment-renderer,bili-comment-reply-renderer,.reply-item,.reply-content,.root-reply-container') ? node : comment;
+      if(scope && node.matches('img')){
+        const url=node.currentSrc || node.src, alt=node.alt || '';
+        const kind=/emoji|emote|\/bfs\/emote/i.test(node.className+' '+url) ? 'bili_emote':'bili_comment';
+        if(/^https:\/\/[a-z0-9.-]+\.hdslb\.com\//.test(url) && !seen.has(url) &&
+           (kind==='bili_emote'||/\/bfs\/new_dyn\/|\/bfs\/album\/|picture|photo|reply-image/.test(url+' '+node.className))){
+          seen.add(url);
+          const body=scope.shadowRoot||scope;
+          const rich=body.querySelector('bili-rich-text,.reply-content,#content');
+          found.push({url,kind,alt:alt.slice(0,100),comment_text:((rich?.shadowRoot||rich||body).textContent||'').trim().slice(0,200)});
+        }
+      }
+      if(node.shadowRoot)walk(node.shadowRoot,scope);
+      walk(node,scope);
+    }
+  }
+  walk(document);
+  return found;
+}"""
 
 
 SAMPLE = """() => {
@@ -150,6 +178,14 @@ def measure(page, key, blocked, stop, deadline, check_slot=None, collect=False, 
         if media is not None:
             result["media"]=media
         result.update(cues=evidence["cues"],ocr=evidence["ocr"])
+    try:
+        from .stickers import valid_url
+        candidates = page.evaluate(COMMENT_IMAGES)
+        if isinstance(candidates,list):
+            result["bili_stickers"] = [c for c in candidates if isinstance(c,dict)
+                and valid_url(c.get("url")) and c.get("kind") in ("bili_comment","bili_emote")][:6]
+    except Exception:
+        pass
     return result
 
 

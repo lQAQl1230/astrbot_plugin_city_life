@@ -85,7 +85,7 @@ def completed(db,cid,state,before,stamp):
         remember(db,a,b,card["id"],kind,stamp)
 
 
-def deliver(db,cid,state,peer,day,stamp,text,reply,automatic=False,*,plan=False):
+def deliver(db,cid,state,peer,day,stamp,text,reply,automatic=False,*,plan=False,engine=None):
     from .pocket_ai import tags
     history=pocket.view(db,cid)["messages"]
     other=invites.load(db,peer)
@@ -96,7 +96,11 @@ def deliver(db,cid,state,peer,day,stamp,text,reply,automatic=False,*,plan=False)
     more=any(m["sender"]==cid and m["id"].startswith("chat:"+day+":") for m in history)
     suffix="follow" if more else "reply" if previous else "open"
     event="chat:"+day+":"+cid+":"+suffix
-    if not pocket.send(db,cid,peer,event,text,stamp,reply_to=reply,automatic=automatic):
+    from . import stickers
+    if event in pocket._load(db)["seen"]:
+        return False
+    image = stickers.automatic(engine,db,cid,text,[peer])
+    if not pocket.send(db,cid,peer,event,text,stamp,reply_to=reply,automatic=automatic,sticker=image):
         return False
     state["mail_day"]=day
     if previous and multi and not plan:

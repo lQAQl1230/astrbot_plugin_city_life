@@ -3349,6 +3349,17 @@
   let lastPost=null;
   const noticeDestinations={private:"pocket-inbox",circle:"pocket-group",invite:"invite-box",
     post:"post-friends",qq:"real-qq",notes:"pocket-book"};
+  function appendSticker(bubble,msg){
+    if(!msg.sticker?.url?.startsWith("/api/v2/stickers/image?") || !window.cityLifeV2Target())return;
+    const figure=phoneEl("figure","qq-sticker-bubble");
+    const img=phoneEl("img","qq-sticker-img");
+    img.loading="lazy";
+    img.crossOrigin="anonymous";
+    img.alt=msg.sticker.caption||"表情包";
+    img.src=window.cityLifeV2Url(msg.sticker.url);
+    figure.append(img,phoneEl("figcaption","",msg.sticker.caption||""));
+    bubble.append(figure);
+  }
   function closeExternalViews(){
     closePost();
     el("real-qq").open=false;
@@ -3931,6 +3942,7 @@
         if(!m.read&&!own)meta.prepend(phoneEl("i","qq-dot"));
         const bubble=phoneEl("div","qq-bubble");
         bubble.append(phoneEl("p","qq-text",m.text));
+        appendSticker(bubble,m);
         if(m.next)bubble.append(phoneEl("small","qq-next","接话 → "+name(m.next)));
         if(m.activity&&Array.isArray(m.participants)&&m.participants.length)bubble.append(phoneEl("small","qq-next","参与："+m.participants.map(name).join("、")));
         body.append(meta,bubble);
@@ -4054,6 +4066,7 @@
         bubble.append(work);
       }
       bubble.append(phoneEl("p","qq-text",m.text));
+      appendSticker(bubble,m);
       body.append(meta,bubble);
       if(!own&&!m.read){
         const button=phoneEl("button","qq-read-btn","标为已读");
@@ -5815,6 +5828,7 @@
     tavern:"M3 4h18l-9 10L3 4Zm4 4h10m-5 6v6m-5 0h10",
     trpg:"M12 2 3 7v10l9 5 9-5V7L12 2Zm0 0L6 15h12L12 2Zm-9 5 3 8 6 7 6-7 3-8",
     alerts:"M5 10a7 7 0 0 1 14 0v5l2 3H3l2-3ZM10 21h4",
+    stickers:"M12 2a10 10 0 1 0 10 10V2ZM8 9h.1M16 9h.1M7 14q5 7 10 0",
     virtual:"M3 4h18v13H9l-5 4v-4H3ZM8 10h.1M12 10h.1M16 10h.1",
     real:"M7 2h10v20H7ZM11 19h2M10 6h4",
     starpost:"M2 10 22 2l-7 20-4-8-9-4Zm9 4L22 2",
@@ -5838,9 +5852,9 @@
     history:"M3 20h18M5 16v-5m7 5V4m7 12V8",prefs:"M3 7h7m4 0h7M3 17h12m4 0h2M10 5h4v4h-4zM15 15h4v4h-4z"
   };
   const names={alerts:"通知",virtual:"QQ",real:"真实 QQ",starpost:"星邮",album:"相册",notes:"记事本",echo:"心情",overview:"概览",home:"首页",read:"阅读",video:"视频",me:"设置",shelf:"收藏",invite:"邀约",diary:"手记",room:"放映室",tv:"电视",pc:"电脑",library:"桌面",history:"战绩",prefs:"偏好",novel:"口袋小说",memo:"随手记",commute:"实况通勤",music:"听歌练歌",takeout:"外卖",market:"市集"};
-  const phoneApps={virtual:"消息",read:"阅读",video:"视频",music:"音乐",takeout:"外卖",market:"市集",notes:"笔记",album:"相册",overview:"今日",me:"设置"};
+  const phoneApps={stickers:"表情包",virtual:"消息",read:"阅读",video:"视频",music:"音乐",takeout:"外卖",market:"市集",notes:"笔记",album:"相册",overview:"今日",me:"设置"};
   // 手机桌面：底部 Dock = 首页 / QQ / 阅读 / 设置；桌面网格只放其余 7 个应用，图标零重复。
-  const phoneHomeApps=["video","music","takeout","market","notes","album","overview"];
+  const phoneHomeApps=["stickers","video","music","takeout","market","notes","album","overview"];
   const phoneDockApps=["home","virtual","read","me"];
   const phoneTabs={
     virtual:{virtual:"消息",real:"真实QQ",starpost:"星邮",invite:"邀约",alerts:"通知"},
@@ -6065,7 +6079,9 @@
       el("desk-theme")?.focus({preventScroll:true});
     });
   };
+  window.cityStickerPhone = {cid:()=>selectedId, home:()=>openPane("home"), sync:()=>syncPhone()};
   function openPane(key){
+    if(key==="stickers") window.CityLifeStickers?.refresh();
     bay.dataset.window="";
     el("desktop-close").hidden=true;
     el("desktop-caption").textContent="";
@@ -6130,12 +6146,13 @@
   el("permit-no").onclick=()=>resolvePermit(false);
   el("permit-yes").onclick=()=>resolvePermit(true);
   sheet.oncancel=()=>{pendingAccess=null;};
+  const stickerLauncher = document.querySelector('#desk-apps [data-open-view="stickers"]');
   function menu(id,keys){
     const nav=el(id);
     nav.replaceChildren();
     nav.hidden=!keys.length;
     for(const k of keys){
-      const b=document.createElement("button");
+      const b=k==="stickers"?stickerLauncher:document.createElement("button");
       b.type="button";b.dataset.app=k;
       const symbol=document.createElement("i");
       symbol.append(glyph(k));
@@ -7939,6 +7956,7 @@ function renderPort(root,pc,send,busy){
     if (selectedId === characterId) return;
     travelQueryVersion++;
     selectedId = characterId;
+    window.CityLifeStickers?.refresh();
     phoneVersion++; phoneBusy = false; phoneTarget = null; renderPhone(null);
     el("character").value = selectedId;
     selectedPoiId = null;

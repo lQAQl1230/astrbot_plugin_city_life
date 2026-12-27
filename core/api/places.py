@@ -154,6 +154,41 @@ def dispatch(handler, server):
         if method in ('POST', 'PATCH', 'DELETE') and handler.headers.get_all('X-CityLife-Server-Id') != [server.server_id]:
             reply(409, error='Server identity mismatch')
             return True
+        if path.startswith('/api/v2/stickers/'):
+            from .. import stickers
+            if method == "GET":
+                query = parse_qs(urlparse(handler.path).query, max_num_fields=4)
+                if any(len(v)!=1 for v in query.values()):
+                    raise ValueError()
+                args = {k:v[0] for k,v in query.items()}
+            elif method == "POST" and path.endswith("/action"):
+                args = json.loads(raw)
+            else:
+                reply(405,error="Method not allowed")
+                return True
+            if not isinstance(args,dict):
+                raise ValueError()
+            cid = stickers._cid(args["character_id"])
+            if not server.engine.storage.load_profile(cid):
+                raise ValueError()
+            if path == "/api/v2/stickers/image" and method=="GET":
+                file,mime = stickers.get_sticker_file(server.engine,cid,args["id"])
+                body = file.read_bytes()
+                handler.send_response(200)
+                handler.send_header("Content-Type",mime)
+                handler.send_header("Content-Length",str(len(body)))
+                handler.send_header("X-Content-Type-Options","nosniff")
+                handler.send_header("Cache-Control","private, max-age=3600")
+                handler.end_headers()
+                handler.wfile.write(body)
+            elif path == "/api/v2/stickers/state" and method=="GET":
+                reply(200,stickers.state(server.engine,cid,args.get("category",""),
+                                         args.get("q",""),args.get("source","")))
+            elif path == "/api/v2/stickers/action" and method=="POST":
+                reply(200,stickers.action(server.engine,cid,args))
+            else:
+                reply(404,error="Unknown sticker route")
+            return True
         if path == '/api/v2/health/diagnose' and method == 'GET':
             reply(200, server.diagnose())
             return True

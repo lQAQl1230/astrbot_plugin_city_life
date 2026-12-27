@@ -51,7 +51,7 @@ def _trim(items):
     del items[_LIMIT:]
 
 
-def send(db, sender, to, event_id, text, stamp, *, reply_to=None, automatic=False, work=None):
+def send(db, sender, to, event_id, text, stamp, *, reply_to=None, automatic=False, work=None, sticker=None):
     """Store a sent copy and an unread recipient copy once per event ID."""
     sender, to = _identity(sender), _identity(to)
     if sender == to:
@@ -62,6 +62,8 @@ def send(db, sender, to, event_id, text, stamp, *, reply_to=None, automatic=Fals
         return False
     message = {"id": event_id, "sender": sender, "to": to,
                "text": text, "at": stamp, "read": False}
+    if sticker:
+        message["sticker"] = sticker
     if work is not None:
         message["work"]=work
     if automatic:

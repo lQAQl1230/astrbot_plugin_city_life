@@ -1,0 +1,601 @@
+/* ── Virtual Phone Built-in Sticker App (Dark Glass + QQ Bubble Parity) ── */
+
+/* Home Screen App Icon: warm sunshine-peach squircle */
+#bay[data-device="phone"] #desk-apps [data-open-view="stickers"] i,
+#bay[data-device="phone"] #desk-apps [data-view="stickers"] i {
+  background: linear-gradient(135deg, #ffbe6b 0%, #ff7a8a 56%, #f45c7d 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 6px 16px rgba(244, 92, 125, 0.36);
+}
+#bay[data-device="phone"] #desk-apps [data-open-view="stickers"]:hover i {
+  transform: translateY(-1px) scale(1.03);
+}
+
+/* Seamless Phone Body Fill (no double black frame / no double scrollbar) */
+#bay[data-device="phone"][data-pane="stickers"] #bay-body {
+  padding: 6px 10px 12px;
+  background:
+    radial-gradient(circle at 85% -10%, rgba(56, 189, 248, 0.14), transparent 48%),
+    radial-gradient(circle at 12% 108%, rgba(251, 113, 133, 0.10), transparent 44%),
+    linear-gradient(180deg, #0d1526 0%, #111b30 55%, #0c1424 100%);
+}
+
+/* App Shell */
+#bay[data-device="phone"] #sticker-app,
+#sticker-app {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 100%;
+  padding: 2px 2px 12px;
+  box-sizing: border-box;
+  color: #f1f5f9;
+  background: transparent;
+  border-radius: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+
+/* Reset inherited light controls inside #bay */
+#bay[data-device="phone"] #sticker-app :is(button, input, select),
+#sticker-app :is(button, input, select),
+.sticker-dialog :is(button, input, select) {
+  box-sizing: border-box;
+  font: inherit;
+  min-width: 0;
+  color: #f1f5f9;
+  background: rgba(30, 41, 59, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 12px;
+  padding: 6px 10px;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.14s ease, box-shadow 0.16s ease;
+}
+
+#bay[data-device="phone"] #sticker-app button,
+#sticker-app button,
+.sticker-dialog button {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+#bay[data-device="phone"] #sticker-app button:hover:not(:disabled),
+#sticker-app button:hover:not(:disabled),
+.sticker-dialog button:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.92);
+  border-color: rgba(148, 163, 184, 0.36);
+}
+
+#bay[data-device="phone"] #sticker-app button:disabled,
+#sticker-app button:disabled,
+.sticker-dialog button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* Top Action Bar */
+#sticker-app > header.sticker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0 4px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+}
+
+#sticker-app > header.sticker-bar > strong {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  color: #f8fafc;
+}
+
+#sticker-app > header.sticker-bar > small {
+  font-size: 11px;
+  font-weight: 600;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.26);
+  border-radius: 999px;
+  padding: 3px 8px;
+  white-space: nowrap;
+  margin-right: auto;
+}
+
+#sticker-app > header.sticker-bar > button:nth-last-child(2) {
+  background: linear-gradient(135deg, #2563eb, #38bdf8);
+  border-color: rgba(125, 211, 252, 0.4);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 5px 12px;
+  box-shadow: 0 3px 10px rgba(37, 99, 235, 0.32);
+}
+
+#sticker-app > header.sticker-bar > button:nth-last-child(2):hover:not(:disabled) {
+  background: linear-gradient(135deg, #3b82f6, #56ccf2);
+}
+
+#sticker-app > header.sticker-bar > button:last-child {
+  border-radius: 999px;
+  padding: 5px 11px;
+}
+
+/* Search Bar */
+#bay[data-device="phone"] #sticker-app input[type="search"],
+#sticker-app input[type="search"] {
+  width: 100%;
+  margin: 0;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.74);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  color: #f8fafc;
+}
+
+#sticker-app input[type="search"]::placeholder {
+  color: #64748b;
+}
+
+#sticker-app input[type="search"]:focus,
+.sticker-dialog :is(input, select):focus {
+  outline: none;
+  border-color: #38bdf8;
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.22);
+}
+
+/* Source & Category Horizontal Pill Strips (wheel + drag + slim visible scrollbar + expand toggle) */
+.sticker-cat-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sticker-cat-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 2px;
+}
+
+.sticker-cat-hint {
+  font-size: 11px;
+  color: #64748b;
+}
+
+#bay[data-device="phone"] #sticker-app button.sticker-expand-btn,
+#sticker-app button.sticker-expand-btn {
+  padding: 2px 9px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #7dd3fc;
+  background: rgba(56, 189, 248, 0.1);
+  border: 1px solid rgba(56, 189, 248, 0.24);
+  border-radius: 999px;
+}
+
+.sticker-sources,
+.sticker-categories {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 2px 0 7px;
+  cursor: grab;
+  user-select: none;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(56, 189, 248, 0.45) rgba(15, 23, 42, 0.35);
+  -webkit-overflow-scrolling: touch;
+}
+
+.sticker-sources:active,
+.sticker-categories:active {
+  cursor: grabbing;
+}
+
+.sticker-sources::-webkit-scrollbar,
+.sticker-categories::-webkit-scrollbar {
+  height: 5px;
+}
+
+.sticker-sources::-webkit-scrollbar-track,
+.sticker-categories::-webkit-scrollbar-track {
+  background: rgba(15, 23, 42, 0.35);
+  border-radius: 999px;
+}
+
+.sticker-sources::-webkit-scrollbar-thumb,
+.sticker-categories::-webkit-scrollbar-thumb {
+  background: rgba(56, 189, 248, 0.48);
+  border-radius: 999px;
+}
+
+.sticker-sources::-webkit-scrollbar-thumb:hover,
+.sticker-categories::-webkit-scrollbar-thumb:hover {
+  background: rgba(56, 189, 248, 0.78);
+}
+
+.sticker-categories.is-expanded {
+  flex-wrap: wrap;
+  overflow-x: visible;
+  cursor: default;
+  padding-bottom: 2px;
+}
+
+#bay[data-device="phone"] #sticker-app button.sticker-chip,
+#sticker-app button.sticker-chip {
+  flex: none;
+  white-space: nowrap;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #cbd5e1;
+  background: rgba(30, 41, 59, 0.62);
+  border: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+#bay[data-device="phone"] #sticker-app button.sticker-chip[aria-pressed="true"],
+#sticker-app button.sticker-chip[aria-pressed="true"] {
+  color: #ffffff;
+  background: linear-gradient(135deg, #2563eb 0%, #0ea5e9 100%);
+  border-color: rgba(125, 211, 252, 0.5);
+  box-shadow: 0 2px 10px rgba(14, 165, 233, 0.28);
+}
+
+/* Sticker 3-Column Card Grid */
+.sticker-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  align-content: start;
+}
+
+@media (max-width: 310px) {
+  .sticker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.sticker-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  background: rgba(22, 32, 52, 0.86);
+  border: 1px solid rgba(148, 163, 184, 0.15);
+  border-radius: 14px;
+  padding: 6px;
+  text-align: center;
+  transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.sticker-card:hover {
+  transform: translateY(-2px);
+  border-color: rgba(56, 189, 248, 0.36);
+  box-shadow: 0 8px 18px rgba(2, 6, 23, 0.42);
+}
+
+#bay[data-device="phone"] #sticker-app button.sticker-preview,
+#sticker-app button.sticker-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  border-radius: 10px;
+}
+
+#bay[data-device="phone"] #sticker-app button.sticker-preview:hover,
+#sticker-app button.sticker-preview:hover {
+  background: transparent;
+}
+
+.sticker-image {
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  object-fit: contain;
+  border-radius: 10px;
+  padding: 4px;
+  box-sizing: border-box;
+  background-color: rgba(15, 23, 42, 0.72);
+  background-image:
+    linear-gradient(45deg, rgba(148, 163, 184, 0.06) 25%, transparent 25%),
+    linear-gradient(-45deg, rgba(148, 163, 184, 0.06) 25%, transparent 25%),
+    linear-gradient(45deg, transparent 75%, rgba(148, 163, 184, 0.06) 75%),
+    linear-gradient(-45deg, transparent 75%, rgba(148, 163, 184, 0.06) 75%);
+  background-size: 12px 12px;
+  background-position: 0 0, 0 6px, 6px -6px, -6px 0;
+}
+
+.sticker-category {
+  display: inline-block;
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 700;
+  color: #e2e8f0;
+  line-height: 1.2;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sticker-score,
+.sticker-source {
+  display: block;
+  font-size: 10px;
+  line-height: 1.25;
+  color: #94a3b8;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sticker-score {
+  color: #7dd3fc;
+  font-weight: 600;
+}
+
+.sticker-source {
+  margin-top: 2px;
+  padding-top: 2px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.12);
+}
+
+/* Floating Favorite Heart Pill (top-right corner) */
+#bay[data-device="phone"] #sticker-app button.sticker-heart,
+#sticker-app button.sticker-heart {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  font-size: 13px;
+  line-height: 1;
+  color: #fb7185;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(251, 113, 133, 0.3);
+  backdrop-filter: blur(6px);
+}
+
+#bay[data-device="phone"] #sticker-app button.sticker-heart:hover:not(:disabled),
+#sticker-app button.sticker-heart:hover:not(:disabled) {
+  transform: scale(1.12);
+  background: rgba(244, 63, 94, 0.24);
+  border-color: rgba(251, 113, 133, 0.65);
+}
+
+/* Empty State */
+.sticker-empty {
+  grid-column: 1 / -1;
+  margin: 14px 0;
+  padding: 24px 14px;
+  text-align: center;
+  font-size: 12.5px;
+  color: #94a3b8;
+  background: rgba(15, 23, 42, 0.45);
+  border: 1px dashed rgba(148, 163, 184, 0.22);
+  border-radius: 16px;
+}
+
+/* Modal Dialog (Detail / Import / Settings) */
+.sticker-dialog {
+  width: min(368px, 92vw);
+  max-height: 82vh;
+  margin: auto;
+  padding: 14px 14px 16px;
+  color: #f1f5f9;
+  background: linear-gradient(180deg, #131e36 0%, #0d1526 100%);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 20px;
+  box-shadow: 0 22px 54px rgba(2, 6, 23, 0.72);
+  overflow-x: hidden;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+}
+
+.sticker-dialog::backdrop {
+  background: rgba(6, 10, 20, 0.72);
+  backdrop-filter: blur(6px);
+}
+
+.sticker-dialog > header.sticker-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.16);
+}
+
+.sticker-dialog > header.sticker-bar > strong {
+  font-size: 14.5px;
+  color: #f8fafc;
+}
+
+.sticker-dialog > img.sticker-image {
+  max-width: 176px;
+  max-height: 176px;
+  margin: 0 auto 10px;
+  border-radius: 14px;
+}
+
+.sticker-dialog > small {
+  display: block;
+  text-align: center;
+  font-size: 11px;
+  color: #94a3b8;
+  margin-bottom: 10px;
+}
+
+/* Pet Collection Quote Card */
+.sticker-reason {
+  margin: 0 0 10px;
+  padding: 9px 11px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: #e0f2fe;
+  background: rgba(56, 189, 248, 0.1);
+  border-left: 3px solid #38bdf8;
+  border-radius: 10px;
+}
+
+.sticker-reason:empty {
+  display: none;
+}
+
+/* Dialog Form Rows */
+.sticker-field {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 9px 0;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+.sticker-field > input:not([type="checkbox"]),
+.sticker-field > select {
+  flex: 1 1 155px;
+  max-width: 100%;
+  background: rgba(15, 23, 42, 0.85);
+  color: #f8fafc;
+  border: 1px solid rgba(148, 163, 184, 0.24);
+  border-radius: 10px;
+  padding: 6px 9px;
+}
+
+.sticker-field > select option {
+  background: #0f172a;
+  color: #f8fafc;
+}
+
+.sticker-field > input[type="range"] {
+  flex: 1 1 120px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: #38bdf8;
+}
+
+.sticker-field > input[type="checkbox"] {
+  width: 17px;
+  height: 17px;
+  padding: 0;
+  accent-color: #38bdf8;
+  cursor: pointer;
+}
+
+.sticker-field > output {
+  min-width: 34px;
+  text-align: right;
+  font-size: 12px;
+  font-weight: 700;
+  color: #7dd3fc;
+}
+
+.sticker-dialog > button {
+  margin: 6px 6px 6px 0;
+  padding: 7px 14px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #2563eb, #0ea5e9);
+  border-color: rgba(125, 211, 252, 0.36);
+  color: #ffffff;
+}
+
+.sticker-dialog > button:hover:not(:disabled) {
+  background: linear-gradient(135deg, #3b82f6, #38bdf8);
+}
+
+#bay[data-device="phone"] .sticker-dialog button.sticker-danger,
+.sticker-dialog button.sticker-danger {
+  background: rgba(190, 18, 60, 0.22);
+  border-color: rgba(251, 113, 133, 0.42);
+  color: #fda4af;
+}
+
+#bay[data-device="phone"] .sticker-dialog button.sticker-danger:hover:not(:disabled),
+.sticker-dialog button.sticker-danger:hover:not(:disabled) {
+  background: rgba(225, 29, 72, 0.38);
+  color: #fff1f2;
+}
+
+.sticker-progress {
+  margin: 6px 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: #7dd3fc;
+}
+
+.sticker-dialog > h3 {
+  margin: 14px 0 8px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.14);
+  font-size: 13px;
+  color: #e2e8f0;
+}
+
+/* Collection / Skip Timeline Cards */
+.sticker-log {
+  margin: 6px 0;
+  padding: 8px 10px;
+  font-size: 11.5px;
+  line-height: 1.45;
+  color: #cbd5e1;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.14);
+  border-left: 2px solid rgba(56, 189, 248, 0.55);
+  border-radius: 10px;
+}
+
+/* ── Virtual QQ Sticker Bubbles (Private Chat & 同城小群) ── */
+.qq-sticker-bubble {
+  margin: 6px 0 2px;
+  padding: 0;
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  border: 0;
+}
+
+.qq-sticker-img {
+  display: block;
+  max-width: min(132px, 100%);
+  max-height: 148px;
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  border-radius: 12px;
+  box-shadow: 0 4px 14px rgba(2, 6, 23, 0.36);
+  background: rgba(15, 23, 42, 0.28);
+}
+
+.qq-sticker-bubble figcaption {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: rgba(203, 213, 225, 0.72);
+  max-width: 132px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.qq-sticker-bubble figcaption:empty {
+  display: none;
+}

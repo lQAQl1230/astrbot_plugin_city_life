@@ -1339,6 +1339,8 @@ class Stage1EngineTests(unittest.TestCase):
 
             # 6) ComfyUI workflow failure keeps the saved plan and the HTTP response.
             fail_workflow = True
+            # Step 5 consumes both default slots. Let this request reach the failing workflow.
+            self.engine.update_panel_settings({"character_daily_image_quotas": {"hajimi": 3}})
             with patch.object(self.engine, "refresh_weather", new=AsyncMock(return_value=tomorrow_weather)):
                 with urlopen(req_with_img, timeout=8) as resp:
                     self.assertEqual(resp.status, 200)

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import random
+import time
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -23,14 +24,14 @@ from .core.place_service import PlaceService
 from .core.engine import CityLifeEngine, LIFE_DEFAULTS, MAP_DEFAULTS
 from .core.models import ALLOWED_MEMORY_CLASSES, now_in_tz
 from .core.server import CityLifeHTTPServer
-from .core import local_peers, social
+from .core import local_peers, social, stickers
 
 
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "AI伙伴真实城市动态生活插件（三端数字设备、深色QQ手机、16:9 Mac电脑、21:9曲面电视主机影院、迷你酒馆与跑团桌、双防线主人状态与情绪心智联动）",
-    "5.3.1",
+    "城市生活 · 虚拟手机内置 17 类表情包，按喜好收藏 B 站评论配图与表情，支持多图和 ZIP 导入、虚拟 QQ 斗图、真实 QQ 多实例主动发图及内嵌面板预览",
+    "5.4.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -630,6 +631,112 @@ class CityLifePlugin(Star):
             if place:
                 return places.latest_reference(place["id"])[1]
 
+    def _sticker_gw(self):
+        gw = getattr(self, "gateway", None)
+        if gw is not None:
+            return gw
+        if getattr(self, "engine", None) is not None:
+            return EngineGateway(engine=self.engine)
+        return None
+
+    def _sticker_component(self, cid, sid, settings):
+        gw = self._sticker_gw()
+        cache_dir = (Path(StarTools.get_data_dir("astrbot_plugin_city_life")) / "sticker_cache") if gw.is_remote else None
+        path = gw.sticker_file_path(cid, sid, cache_dir=cache_dir)
+        image = Image.fromFileSystem(str(path))
+        if settings.get("real_qq_as_sticker", True):
+            try:
+                image.subType = 1
+            except (AttributeError, TypeError, ValueError):
+                pass
+        return image
+
+    @filter.llm_tool(name="city_life_send_sticker")
+    async def city_life_send_sticker(self, event: AstrMessageEvent, category: str = "",
+                                     query: str = "", sticker_id: str = "") -> str:
+        """从自己的手机表情包库发一张图片到当前会话。
+
+        Args:
+            category(string): 情绪分类名或英文键。
+            query(string): 备注或标签关键词。
+            sticker_id(string): 已知的表情 ID，优先使用。
+        """
+        cid = str(self._cfg("character_id", "hajimi")).strip()
+        gw = self._sticker_gw()
+        if gw is None:
+            return '{"ok":false,"error":"unavailable"}'
+        try:
+            album = await asyncio.to_thread(gw.sticker_state, cid)
+            item = (stickers._item(album, sticker_id) if sticker_id else
+                    stickers._pick(album, category=category, query=query))
+            if not item:
+                return '{"ok":false,"error":"no_match"}'
+            image = await asyncio.to_thread(self._sticker_component, cid, item["id"], album["settings"])
+            await event.send(event.chain_result([image]))
+            await asyncio.to_thread(gw.sticker_mark_used, cid, item["id"])
+            return json.dumps(dict(ok=True,id=item["id"]))
+        except Exception:
+            logger.debug("表情包发送不可用")
+            return '{"ok":false,"error":"unavailable"}'
+
+    @filter.event_message_type(filter.EventMessageType.ALL)
+    async def city_sticker_receive(self, event: AstrMessageEvent):
+        try:
+            gw = self._sticker_gw()
+            if not gw or event.get_platform_name() not in ("aiocqhttp","qq_official"):
+                return
+            images = [m for m in event.get_messages() if isinstance(m,Image)]
+            if not images:
+                return
+            cid = str(self._cfg("character_id","hajimi")).strip()
+            album = await asyncio.to_thread(gw.sticker_state, cid)
+            if not (album.get("settings") or {}).get("real_qq_auto_steal"):
+                return
+            for image in images[:3]:
+                url = getattr(image,"url","") or getattr(image,"file","")
+                if not isinstance(url,str):
+                    continue
+                caption = ((event.get_message_str() or "")+" "+str(getattr(image,"summary","") or ""))[:240]
+                if url.startswith("base64://") and len(url)<=6*stickers.MB:
+                    import base64
+                    raw = base64.b64decode(url[9:],validate=True)
+                elif stickers.valid_url(url,"qpic.cn"):
+                    raw = await asyncio.to_thread(stickers.download,url,4*stickers.MB,"qpic.cn")
+                else:
+                    continue
+                await asyncio.to_thread(gw.sticker_collect_real, cid, caption, raw)
+        except Exception:
+            logger.debug("已跳过 QQ 图片收录")
+
+    @filter.on_decorating_result()
+    async def city_sticker_decorate(self, event: AstrMessageEvent):
+        try:
+            gw = self._sticker_gw()
+            if not gw or event.get_platform_name() not in ("aiocqhttp","qq_official"):
+                return
+            chain = event.get_result().chain
+            if any(isinstance(m,Image) for m in chain):
+                return
+            text = " ".join(m.text for m in chain if isinstance(m,Plain)).strip()
+            if not text:
+                return
+            cid = str(self._cfg("character_id","hajimi")).strip()
+            album = await asyncio.to_thread(gw.sticker_state, cid)
+            settings = album.get("settings") or {}
+            if not settings.get("real_qq_auto_send") or random.random()>=float(settings.get("real_qq_send_prob", 0.25)):
+                return
+            item = stickers._pick(album,text)
+            if item:
+                image = await asyncio.to_thread(self._sticker_component,cid,item["id"],settings)
+                now = time.monotonic()
+                if now-getattr(self,"_last_sticker_at",-100)<90:
+                    return
+                self._last_sticker_at = now
+                chain.append(image)
+                await asyncio.to_thread(gw.sticker_mark_used, cid, item["id"])
+        except Exception:
+            logger.debug("已跳过 QQ 自动表情")
+
     @filter.on_llm_request()
     async def inject_city_life_context(
         self, event: AstrMessageEvent, req: ProviderRequest
@@ -688,6 +795,16 @@ class CityLifePlugin(Star):
                         note = (note + "\n" + hint).strip()
             except Exception:
                 logger.debug("数字生活回忆不可用，跳过本轮")
+            gw = self._sticker_gw()
+            if gw:
+                try:
+                    album = await asyncio.to_thread(gw.sticker_state, cid)
+                    if album.get("items"):
+                        from collections import Counter
+                        counts = Counter(i["category"] for i in album["items"])
+                        note += "\n手机表情包 " + " ".join(f"{k}×{n}" for k,n in counts.items()) + "，可按心情调用 city_life_send_sticker。"
+                except Exception:
+                    logger.debug("已跳过表情提示")
             if note:
                 from astrbot.core.agent.message import TextPart
                 part = TextPart(text=note)

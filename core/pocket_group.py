@@ -148,6 +148,10 @@ def settle(engine,db,cid,state,now,extra):
     row=dict(id=uuid4().hex,sender=cid,text=text,at=int(now.timestamp()),topic=t["topic"],
              follow=plan["follow"],continued=bool(plan["previous"] and not plan["tail"]),
              next=plan["targets"][mail["to"]],closing=plan["closing"])
+    from . import stickers
+    image = stickers.automatic(engine,db,cid,text,t["roster"])
+    if image:
+        row["sticker"] = image
     t["rows"].append(row)
     t["closed"]=plan["closing"]
     for k in t["roster"]:

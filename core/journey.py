@@ -107,7 +107,7 @@ def options(db,cid,peer,state,stamp):
     return dict(可选=list(ASK) if can_travel else ["约饭","约逛街"])
 
 
-def deliver(db,cid,state,peer,day,stamp,reply,command):
+def deliver(db,cid,state,peer,day,stamp,reply,command,*,engine=None):
     opts=options(db,cid,peer,state,stamp)
     if command not in opts.get("可选",[]):
         return False
@@ -130,7 +130,7 @@ def deliver(db,cid,state,peer,day,stamp,reply,command):
         card=next(c for c in items if {c["sender"],c["to"]}=={cid,peer})
         card.update(status=RESP[command],updated=stamp)
         text={"接受约定":"好呀，具体时间再商量。","婉拒约定":"这次先不了。","取消约定":"这次约定先取消吧。"}[command]
-    if not pocket_threads.deliver(db,cid,state,peer,day,stamp,text,reply,automatic=True,plan=True):
+    if not pocket_threads.deliver(db,cid,state,peer,day,stamp,text,reply,automatic=True,plan=True,engine=engine):
         return False
     if command in ASK:
         card["id"]=pocket.view(db,cid)["messages"][0]["id"]

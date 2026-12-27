@@ -262,6 +262,7 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
     key = "digital:v1:" + cid
     stamp = int(now.timestamp())
     with engine._mutation_thread_lock:
+        bili_batch = None
         store = engine.storage
         state = store.get_setting(key, {})
         reader = engine.reader
@@ -407,6 +408,8 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
                     return
                 if task.get("video"):
                     video_result(result,task,delivery[1],stamp)
+                    if result["video_record"]["last"] and delivery[1].get("bili_stickers"):
+                        bili_batch = (result["video_record"]["key"],delivery[1]["bili_stickers"])
                     film_book.remember(result,stamp)
                     if task.get("video_link") and pid and task.get("review_pid")==pid:
                         pending = video_feedback.remember(result,task,stamp)
@@ -533,6 +536,20 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
                 result["version"] = state.get("version", 0) + 1
                 db.execute("INSERT OR REPLACE INTO meta(key,value) VALUES (?,?)",
                            (key, json.dumps(result, ensure_ascii=False)))
+        if bili_batch:
+            # The reader still holds the city mutation lock until device returns.
+            # Keep CDN latency outside that lock and the playback transaction.
+            def collect_images():
+                try:
+                    from . import stickers
+                    stickers.collect_from_bili(engine,cid,*bili_batch,now.date().isoformat())
+                except Exception:
+                    pass
+            try:
+                from threading import Thread
+                Thread(target=collect_images,name="city-bili-stickers",daemon=True).start()
+            except RuntimeError:
+                pass
         from . import douyin_browse
         if action in ("forget", "stop", "offline", "disable"):
             douyin_browse.cancel_browse(engine, cid, forget=action == "forget")

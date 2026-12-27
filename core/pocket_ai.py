@@ -151,5 +151,5 @@ def settle(engine,db,cid,state,now,plan):
     from . import journey
     text=mail["text"].strip()
     if text in journey.ASK or text in journey.RESP:
-        return journey.deliver(db,cid,state,k,day,stamp,reply,text)
-    pocket_threads.deliver(db,cid,state,k,day,stamp,text,reply,automatic=True)
+        return journey.deliver(db,cid,state,k,day,stamp,reply,text,engine=engine)
+    pocket_threads.deliver(db,cid,state,k,day,stamp,text,reply,automatic=True,engine=engine)

@@ -10,6 +10,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+from . import stickers
 from .engine import CityLifeEngine
 from .owner_observer import observation_fields
 
@@ -267,6 +268,73 @@ class EngineGateway:
             gift = await asyncio.to_thread(self.engine.deliver_gift, character_id, gift_id)
             return {"ok": True, "gift": gift}
         return await asyncio.to_thread(self._http_post, "/gifts/deliver", {"character_id": character_id, "gift_id": gift_id})
+
+    def _v2_post(self, path: str, payload: dict[str, Any], *, timeout: int = 15) -> dict[str, Any]:
+        sid = getattr(self, "_cached_server_id", "")
+        raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        for attempt in range(2):
+            if not sid or attempt == 1:
+                diag = self._http_get("/api/v2/health/diagnose")
+                sid = str((diag.get("data") or {}).get("server_id") or "")
+                self._cached_server_id = sid
+            req = urllib.request.Request(
+                f"{self.remote_url}{path}",
+                data=raw,
+                method="POST",
+                headers={"Content-Type": "application/json", "X-CityLife-Server-Id": sid},
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as resp:
+                    return json.loads(resp.read().decode("utf-8", "replace"))
+            except urllib.error.HTTPError as exc:
+                if exc.code == 409 and attempt == 0:
+                    continue
+                raise
+        raise RuntimeError("v2 server identity mismatch")
+
+    def sticker_state(self, character_id: str) -> dict[str, Any]:
+        if self.engine is not None:
+            return stickers.get_state(self.engine, character_id)
+        res = self._http_get("/api/v2/stickers/state", {"character_id": character_id})
+        return res.get("data") or {}
+
+    def sticker_file_path(self, character_id: str, sticker_id: str, cache_dir: Path | None = None) -> Path:
+        if self.engine is not None:
+            path, _ = stickers.get_sticker_file(self.engine, character_id, sticker_id)
+            return path
+        qs = urllib.parse.urlencode({"character_id": character_id, "id": sticker_id})
+        req = urllib.request.Request(f"{self.remote_url}/api/v2/stickers/image?{qs}", method="GET")
+        with urllib.request.urlopen(req, timeout=15) as resp:
+            raw = resp.read()
+            mime = resp.headers.get("Content-Type", "image/png").split(";", 1)[0].strip().lower()
+        ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}.get(mime, ".png")
+        dest_dir = cache_dir if cache_dir is not None else Path.cwd() / "sticker_cache"
+        dest_dir.mkdir(parents=True, exist_ok=True)
+        safe_cid = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in character_id)
+        safe_sid = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sticker_id)
+        dest = dest_dir / f"{safe_cid}_{safe_sid}{ext}"
+        dest.write_bytes(raw)
+        return dest
+
+    def sticker_mark_used(self, character_id: str, sticker_id: str) -> None:
+        if self.engine is not None:
+            stickers.mark_used(self.engine, character_id, sticker_id)
+            return
+        self._v2_post("/api/v2/stickers/action", {
+            "character_id": character_id, "action": "mark_used", "id": sticker_id,
+        })
+
+    def sticker_collect_real(self, character_id: str, caption: str, raw: bytes) -> bool:
+        import base64
+        if self.engine is not None:
+            return bool(stickers.collect_real(self.engine, character_id, caption, raw))
+        res = self._v2_post("/api/v2/stickers/action", {
+            "character_id": character_id,
+            "action": "collect_real",
+            "caption": caption[:240],
+            "data": base64.b64encode(raw).decode("ascii"),
+        })
+        return bool((res.get("data") or {}).get("accepted"))
 
     async def resolve_block_photo(
         self,
