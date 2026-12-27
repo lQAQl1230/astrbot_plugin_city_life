@@ -4961,3 +4961,40 @@ body {
 @media (max-width: 780px) {
   #bay[data-device=pc] #mac-min-tray { left: 8px; bottom: 72px; max-width: calc(100% - 16px); }
 }
+
+/* 真实 QQ 状态条与手动刷新按钮 */
+#bay[data-device=phone] .qq-real-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 2px 10px;
+  margin-bottom: 6px;
+  border-bottom: 1px solid #1f2229;
+}
+#bay[data-device=phone] .qq-real-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: #8b909a;
+}
+#bay[data-device=phone] .qq-real-pill::before {
+  content: "";
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #6c727f;
+}
+#bay[data-device=phone] .qq-real-pill.is-on { color: #a7f3c5; }
+#bay[data-device=phone] .qq-real-pill.is-on::before { background: #34d399; box-shadow: 0 0 8px rgba(52, 211, 153, .6); }
+#bay[data-device=phone] #city-pocket .qq-real-refresh {
+  padding: 4px 10px;
+  min-height: 0;
+  border-radius: 999px;
+  background: #23252c;
+  border: 1px solid #323640;
+  color: #e6e9ee;
+  font-size: 12px;
+  cursor: pointer;
+}

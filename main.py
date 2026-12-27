@@ -29,8 +29,8 @@ from .core import local_peers, social
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "AI伙伴真实城市动态生活插件（虚拟电脑迷你酒馆与跑团桌、主人状态双防线、节假日放假、双后端生图与四格漫画、星邮树洞、同城合租与情绪心智联动）",
-    "5.2.0",
+    "AI伙伴真实城市动态生活插件（三端数字设备、深色QQ手机、16:9 Mac电脑、21:9曲面电视主机影院、迷你酒馆与跑团桌、双防线主人状态与情绪心智联动）",
+    "5.3.1",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""

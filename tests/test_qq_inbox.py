@@ -109,10 +109,16 @@ class QQ(unittest.TestCase):
             "Origin":"http://localhost:8765","X-CityLife-Server-Id":"local"})
         h._read_json.return_value={"cid":"a"}
         s=N(port=8765,server_id="local",engine=self.e)
-        handle(h,s)
-        self.assertEqual(h._send_json.call_args.args[0],200)
-        for origin in ("null","","http://localhost:9999"):
+        for origin in ("http://localhost:8765","http://127.0.0.1:6185","null"):
+            h.headers["Origin"]=origin
+            handle(h,s)
+            self.assertEqual(h._send_json.call_args.args[0],200)
+        for origin in ("","https://evil.example","http://192.168.1.10:6185"):
             h.headers["Origin"]=origin
             handle(h,s)
             h._send_json.assert_called_with(403,{})
+        h.headers["Origin"]="null"
+        h.headers["X-CityLife-Server-Id"]="wrong"
+        handle(h,s)
+        h._send_json.assert_called_with(403,{})
 

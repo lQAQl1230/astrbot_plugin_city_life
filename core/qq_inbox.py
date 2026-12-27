@@ -180,10 +180,20 @@ def snapshot(engine,cid):
 
 
 def handle(handler,server):
+    from urllib.parse import urlparse
     host=handler.headers.get("Host","")
     origin=handler.headers.get("Origin","")
-    if (host not in ("127.0.0.1:"+str(server.port),"localhost:"+str(server.port))
-            or origin!="http://"+host or handler.client_address[0]!="127.0.0.1"
+    if origin=="null":
+        # AstrBot WebUI plugin_page renders views inside a sandboxed/srcdoc iframe (Origin: null).
+        origin_ok=True
+    else:
+        parsed_origin=urlparse(origin)
+        origin_ok=(
+            parsed_origin.scheme in ("http","https")
+            and parsed_origin.hostname in ("127.0.0.1","localhost","::1")
+        )
+    if (host not in ("127.0.0.1:"+str(server.port),"localhost:"+str(server.port),"[::1]:"+str(server.port))
+            or not origin_ok or handler.client_address[0] not in ("127.0.0.1","::1")
             or handler.headers.get("X-CityLife-Server-Id")!=server.server_id):
         return handler._send_json(403,{})
     try:

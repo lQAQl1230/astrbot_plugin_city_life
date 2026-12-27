@@ -3599,33 +3599,55 @@
   el("video-trial").addEventListener("toggle",()=>biliMode("read"));
   function pollBili() {if(biliPolling&&!document.hidden&&bay.dataset.pane==="video"&&!el("tab-digital").hidden&&!el("bili-refresh").disabled)biliMode("read");}
   let qqTicket=0;
-  function clearQQ(){
+  function clearQQ(note=""){
     ++qqTicket;
-    el("qq-items").replaceChildren();
-    el("qq-state").textContent="";
+    const list=el("qq-items");
+    list.replaceChildren();
+    el("qq-state").textContent=note;
+    if(note){
+      const empty=document.createElement("p");
+      empty.className="qq-empty-inline";
+      empty.textContent=note;
+      list.append(empty);
+    }
   }
   async function refreshQQ(){
-    const box=el("real-qq"), cid=phoneData?.character_id, target=window.cityLifeV2Target();
-    if(!box.open||document.hidden||!cid||cid!==selectedId||!target?.serverId) return clearQQ();
+    const box=el("real-qq"), cid=phoneData?.character_id||selectedId, target=window.cityLifeV2Target();
+    const activeOnPhone=bay.dataset.device==="phone"&&bay.dataset.pane==="real";
+    if((!box.open&&!activeOnPhone)||document.hidden||!cid||cid!==selectedId||!target?.serverId) return clearQQ();
     const ticket=++qqTicket;
     try{
       const url=new URL(target.baseUrl+"/api/v2/real-qq",location.href);
-      if(url.origin!==location.origin) throw Error();
+      const localHost=h=>h==="127.0.0.1"||h==="localhost"||h==="::1"||h==="[::1]";
+      if(url.origin!==location.origin&&!(localHost(url.hostname)&&(location.origin==="null"||localHost(location.hostname)))) throw Error();
       const res=await fetch(url,{method:"POST",cache:"no-store",credentials:"omit",
         headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
         body:JSON.stringify({cid}),signal:AbortSignal.timeout(3500)});
       if(!res.ok) throw Error();
       const data=await res.json();
-      if(ticket!==qqTicket||cid!==selectedId||window.cityLifeV2Target()!==target||!box.open)return;
+      if(ticket!==qqTicket||cid!==selectedId||window.cityLifeV2Target()!==target||(!box.open&&!(bay.dataset.device==="phone"&&bay.dataset.pane==="real")))return;
       if(data.cid!==cid) throw Error();
-      el("qq-state").textContent=!data.online?"未连接或未启用":!data.preview?"在线 · 仅状态":"在线 · "+data.rows.length+" 条";
+      const stateText=!data.online?"未连接或未启用":!data.preview?"在线 · 仅状态（请在插件配置开启 preview）":"在线 · "+data.rows.length+" 条";
+      el("qq-state").textContent=stateText;
       const list=el("qq-items");
       list.replaceChildren();
+      const bar=document.createElement("div");
+      bar.className="qq-real-bar";
+      const badge=document.createElement("span");
+      badge.className="qq-real-pill"+(data.online?" is-on":"");
+      badge.textContent=stateText;
+      const btn=document.createElement("button");
+      btn.type="button";
+      btn.className="qq-real-refresh";
+      btn.textContent="刷新";
+      btn.onclick=()=>void refreshQQ();
+      bar.append(badge,btn);
+      list.append(bar);
       for(const row of data.rows){
-        const card=document.createElement("article"), badge=document.createElement("span"), body=document.createElement("div"), head=document.createElement("div"), name=document.createElement("strong"), time=document.createElement("small"), text=document.createElement("p");
+        const card=document.createElement("article"), av=document.createElement("span"), body=document.createElement("div"), head=document.createElement("div"), name=document.createElement("strong"), time=document.createElement("small"), text=document.createElement("p");
         card.className="qq-real-row";
-        badge.className="qq-avatar qq-avatar-letter";
-        badge.textContent=String(row.sender||"?").trim().slice(0,1)||"?";
+        av.className="qq-avatar qq-avatar-letter";
+        av.textContent=String(row.sender||"?").trim().slice(0,1)||"?";
         body.className="qq-real-body";
         head.className="qq-real-head";
         name.textContent=row.sender||"QQ 好友";
@@ -3634,16 +3656,20 @@
         text.className="qq-real-text";
         text.textContent=row.text;
         body.append(head,text);
-        card.append(badge,body);list.append(card);
+        card.append(av,body);list.append(card);
       }
       if(!data.rows.length){
         const empty=document.createElement("p");
         empty.className="qq-empty-inline";
-        empty.textContent=data.online?"最近没有新的私聊消息。":"连接真实 QQ 后，这里会显示最近 10 条新私聊。";
+        empty.textContent=!data.online
+          ?"真实 QQ 暂未连接或未启用（需 OneBot 在线且 real_qq_mode=preview）。"
+          :!data.preview
+            ?"真实 QQ 已在线（当前仅状态模式，不显示消息预览）。"
+            :"已连接真实 QQ · 本次启动/重连后暂未收到新的私聊消息（不回溯历史记录，收到新私聊后会自动显示）。";
         list.append(empty);
       }
     }catch{
-      if(ticket===qqTicket){clearQQ();el("qq-state").textContent="请在本机城市面板查看";}
+      if(ticket===qqTicket) clearQQ("请在本机城市面板（http://127.0.0.1:8765/）查看真实 QQ 预览");
     }
   }
   el("real-qq").ontoggle=refreshQQ;
@@ -4044,6 +4070,7 @@
     if(bay.dataset.device==="phone"){
       applyPhonePocket(bay.dataset.pane);
       renderQQShell(data);
+      if(bay.dataset.pane==="real") void refreshQQ();
     }
     refreshPhoneExtras(data?.character_id);
   }
@@ -6058,6 +6085,7 @@
       applyPhonePocket(key);
       if(key==="virtual")renderQQShell(phoneData);
       else bay.dataset.qqThread="";
+      if(key==="real") void refreshQQ();
     }else el("material-box").classList.remove("app-away");
     if(key!=="overview")closeMaterials();
     pages[bay.dataset.device]=bay.dataset.pane=key;
