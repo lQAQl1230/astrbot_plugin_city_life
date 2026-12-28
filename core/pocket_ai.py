@@ -62,7 +62,7 @@ def tags(text):
 
 
 def candidates(engine,db,cid,state,now):
-    from .digital import window
+    from .side_activity import replyable
     host = getattr(engine,"_digital_host",engine)
     day, stamp = now.date().isoformat(), int(now.timestamp())
     if not pocket_life.available(db,cid,state) or not invites.online(host,cid,stamp):
@@ -83,7 +83,7 @@ def candidates(engine,db,cid,state,now):
             continue
         if invites.occupied(peer,stamp) and (peer.get("task") or {}).get("activity")!="organize_phone_album":
             continue
-        if not window(host,k,now)[0]:
+        if not replyable(host,k,now):
             continue
         multi=pocket_threads.enabled(state) and pocket_threads.enabled(peer)
         reply=pocket_threads.turn(history,cid,k,day,stamp,multi)

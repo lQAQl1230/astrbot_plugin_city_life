@@ -31,7 +31,7 @@ from .core import local_peers, social, stickers
     "astrbot_plugin_city_life",
     "QAQ",
     "城市生活 · 虚拟手机内置 17 类表情包，按喜好收藏 B 站评论配图与表情，支持多图和 ZIP 导入、虚拟 QQ 斗图、真实 QQ 多实例主动发图及内嵌面板预览",
-    "5.4.0",
+    "5.6.0-beta.9",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""

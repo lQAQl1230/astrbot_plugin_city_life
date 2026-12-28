@@ -242,6 +242,10 @@ class CityLifeHTTPServer:
         *, career_llm_fn=None, fetcher=None, vision_fn=None,
     ) -> None:
         self.bili_stop=threading.Event()
+        from .music_live import LiveMusic
+        self.live_music = LiveMusic()
+        from .listening import Listening
+        self.listening = Listening(engine)
         self.jobs = PlanJobs()
         self.engine = engine
         self.server_id = uuid4().hex
@@ -480,10 +484,23 @@ class CityLifeHTTPServer:
             def _send_json(self, code: int, payload: dict[str, Any]) -> None:
                 raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(code)
+                if self.path in ("/api/v2/phone/music/live","/api/v2/bookstores"):
+                    self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+
+            def _discard_small_body(self):
+                # Closing a socket with an unread POST can lose the 403 on Windows.
+                self.close_connection = True
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if 0 < size <= 4096:
+                        self.connection.settimeout(0.5)
+                        self.rfile.read(size)
+                except (OSError, ValueError):
+                    pass
 
             def _read_json(self) -> dict[str, Any]:
                 length = int(self.headers.get("Content-Length", "0") or 0)
@@ -638,12 +655,21 @@ class CityLifeHTTPServer:
                     self.send_error(405)
 
             def do_POST(self) -> None:  # noqa: N802
+                if self.path=="/api/v2/bookstores":
+                    from .bookstores import handle
+                    return handle(self,server)
+                if self.path=="/api/v2/local-books":
+                    from .local_books import handle
+                    return handle(self,server)
                 if self.path=="/api/v2/post-friends":
                     from .post_friends import handle
                     return handle(self,server)
                 if self.path=="/api/v2/bili-mode":
                     from .bili_mode import handle
                     return handle(self,server)
+                if self.path == "/api/v2/phone/music/live":
+                    from .music_live import handle
+                    return handle(self, server)
                 if self.path=="/api/v2/real-qq":
                     from .qq_inbox import handle
                     return handle(self,server)
@@ -675,9 +701,11 @@ class CityLifeHTTPServer:
                         return self._send_json(200, dict(ok=True, **result))
                     if parsed.path == "/owner_state/observe":
                         if not _local_observation_request(self.client_address[0], self.headers.get_all("Origin", [])):
+                            self._discard_small_body()
                             self._send_json(403, {"ok": False, "updated": False, "error": "forbidden"})
                             return
                         if not engine.get_panel_settings()["enable_owner_observation"]:
+                            self._discard_small_body()
                             self._send_json(403, {"ok": False, "updated": False,
                                                   "error": "owner_observation_disabled"})
                             return
@@ -1158,6 +1186,8 @@ class CityLifeHTTPServer:
         self._thread.start()
 
     def stop(self) -> None:
+        self.live_music.clear()
+        self.listening.clear()
         self.bili_stop.set()
         if self._httpd is not None:
             self._httpd.shutdown()

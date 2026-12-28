@@ -1,8 +1,8 @@
 name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
-desc: 城市生活 5.4.0：虚拟手机内置 17 个情绪分类的表情包库，支持多图与 ZIP 批量导入。伙伴看 B 站时按喜好度自动收录评论区配图与表情，能在虚拟 QQ 用气泡斗图。新增真实 QQ 多实例主动发图工具，AstrBot 内嵌面板兼容真实 QQ 预览与表情图。
+desc: 城市生活 5.6.0 Beta 9，新增可选 AI 读后感与情绪记忆，番茄与起点书单及追更提醒，支持手动查看微信读书非私密书目，新增多播放器来源检测、四人同听、独立听感与可选情绪联动。虚拟手机内置 17 个情绪分类的表情包库，支持多图与 ZIP 批量导入。伙伴看 B 站时按喜好度自动收录评论区配图与表情，能在虚拟 QQ 用气泡斗图。新增真实 QQ 多实例主动发图工具，AstrBot 内嵌面板兼容真实 QQ 预览与表情图。
 author: QAQ
-version: 5.4.0
+version: 5.6.0-beta.9
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel

@@ -5,6 +5,8 @@ from urllib.parse import urlencode
 from . import invites, video_feedback
 
 EVENTS={
+    "reading":("自主阅读","读到喜欢的题材，想继续探索同类作品。","valence"),
+    "listening":("音乐同听","空闲时一起听了音乐，收到了一次喜欢的反馈。","valence"),
     "revision":("专栏改稿","完成了一次专栏改稿，练习有了成果。","valence"),
     "review":("读到点评","读到了伙伴对自己作品的点评，停下来想了想。","calmness"),
     "circle":("小群交流","和几位伙伴一起聊了一个话题。","valence"),
@@ -31,6 +33,8 @@ def panel(db,cid,state,day):
 def eligible(state,kind):
     if not state.get("enabled") or state.get("digital_echo",True) is not True:
         return False
+    if kind in ("listening","reading"):
+        return True
     if kind=="circle":
         return bool(state.get("group_epoch") and state.get("auto_mail"))
     if kind=="review":
@@ -83,7 +87,7 @@ def group(db,now):
 
 
 def deliver(engine,job):
-    cid,kind,token,day=job
+    cid,kind,token,day=job[:4]
     host=getattr(engine,"_digital_host",engine)
     view=getattr(host,"_local_peer_views",{}).get(cid,host)
     base=getattr(view,"emotion_engine_url","")
@@ -100,10 +104,36 @@ def deliver(engine,job):
                 status="已取消"
             else:
                 _,reason,axis=EVENTS[kind]
-                status="未确认，不重试"
+                direction='up'
+                if kind=='reading' and len(job)==7:
+                    from . import reading_review
+                    if not reading_review.valid(engine,cid,job[4],job[5]):
+                        status='已取消'
+                        raise ValueError('revoked')
+                    _,reason,axis,direction=reading_review.FEELINGS[job[6]]
+                elif kind=='reading':
+                    from .book_reactions import still_allowed
+                    from . import phone_autonomy
+                    with host.storage._connect() as db:
+                        active=phone_autonomy.view(db,cid)['novel_auto']
+                    if not active or not still_allowed(host.storage,cid,job[4]):
+                        status='已取消'
+                        raise ValueError('consent revoked')
+                if kind=='listening' and len(job)==7:
+                    from .listening_choices import feedback
+                    prefs=host.storage.get_setting('listen:v1:'+cid,{})
+                    if not (prefs.get('echo') and prefs.get('independent') and (cid==job[6] or prefs.get('join'))):
+                        status='已取消'
+                        raise ValueError('consent revoked')
+                    reason,axis,direction=feedback(job[4],job[5])
+                if kind=='listening' and len(job)==5:
+                    reason={'varied':'一起听歌时，播放器输出强弱有明显变化，收到了喜欢的反馈。',
+                            'steady':'一起听歌时，播放器输出强弱较平稳，收到了喜欢的反馈。',
+                            'signal':'同听时检测到播放器有声音，收到了喜欢的反馈。'}.get(job[4],reason)
+                status="未确认，不重试" 
                 result=video_feedback._local(base,"/actions/life_event"+suffix,
                     dict(character_id=cid,event_type="digital_"+kind,reason=reason,memory_note=reason,
-                         deltas=[dict(axis=axis,dir="up",tier="low")]))
+                         deltas=[dict(axis=axis,dir=direction,tier="low")]))
                 if result.get("character_id")==cid and result.get("enabled") is True:
                     status="已接收"
     except Exception:
@@ -118,4 +148,4 @@ def deliver(engine,job):
                         save(db,cid,ledger)
     except Exception:
         pass
-
+    return status

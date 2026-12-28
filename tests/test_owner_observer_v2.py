@@ -63,6 +63,8 @@ def load_plugin():
     modules["astrbot.api.star"].register.return_value = lambda cls: cls
     modules["astrbot.api.event"].filter.llm_tool.return_value = lambda fn: fn
     modules["astrbot.api.event"].filter.on_llm_request.return_value = lambda fn: fn
+    modules["astrbot.api.event"].filter.event_message_type.return_value = lambda fn: fn
+    modules["astrbot.api.event"].filter.on_decorating_result.return_value = lambda fn: fn
     modules["tests.core"] = core
     modules.update({"tests." + name: module for name, module in sys.modules.items()
                     if name.startswith("core.")})

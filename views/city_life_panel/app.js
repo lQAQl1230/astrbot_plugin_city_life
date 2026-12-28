@@ -3531,7 +3531,7 @@
   document.addEventListener("visibilitychange",()=>{if(document.hidden)closePost();});
   let biliTicket=0,biliPolling=false;
   const biliActions=["guest","login","personal"];
-  let identityJump=null;
+  let identityJump=null, readingJump=null;
   function localIdentityLink(cid,target){
     const url=new URL(target.baseUrl||"/",location.href);
     if(url.protocol!=="http:"||!["127.0.0.1","localhost"].includes(url.hostname)||url.username||url.password)return false;
@@ -3895,6 +3895,9 @@
       for(const bar of document.querySelectorAll(".phone-autonomy"))bar.remove();
       el("memo-list").replaceChildren();
       el("memo-text").value=el("memo-status").textContent="";
+      el("public-results").replaceChildren();
+      el("public-query").value="";
+      el("public-query").oninput=null;
       el("novel-shelf").replaceChildren();
       el("novel-reader").replaceChildren();
       el("novel-title").value=el("novel-text").value=el("novel-status").textContent="";
@@ -3926,7 +3929,7 @@
       on.disabled=phoneBusy||(!group.enabled&&(!pocket.auto_mail||pocket.model_changed||!data.writing?.scope));
       el("circle-count").textContent=group.unread?group.unread+" 条未读":rows.length+" 条";
       el("circle-read").disabled=phoneBusy||!group.unread;
-      el("circle-state").textContent=(group.ready&&data.social?.mode!=="off"?"已开启，等 3 至 4 位伙伴在线。":group.enabled?"已暂停，请检查模型和邀约设置。":"需先开启虚拟 QQ 自主私信。")+" 每天一个话题，每人最多两句，未说话的伙伴优先。未完话题可延续到次日，活动按原权限组织。与其他娱乐共用每天两次决策。";
+      el("circle-state").textContent=(group.ready&&data.social?.mode!=="off"?"办公或步行、乘车时可接话，需 3 至 4 位伙伴在线。":group.enabled?"已暂停，请检查模型和邀约设置。":"需先开启虚拟 QQ 自主私信。")+" 每天一个话题，每人最多两句，未说话的伙伴优先。未完话题可延续到次日，活动按原权限组织。与其他娱乐共用每天两次决策。";
       const name=k=>qqPeerName(data,k);
       const orderedRows=[...rows].sort((a,b)=>(Number(a.at)||0)-(Number(b.at)||0));
       for(const m of orderedRows){
@@ -3958,7 +3961,7 @@
     if(!phoneBusy) toggle.checked=pocket.enabled;
     toggle.disabled=phoneBusy||!data.enabled;
     const off=data.social?.mode==="off";
-    el("pocket-hint").textContent=(!data.enabled?"请先开启虚拟手机。":off?"伙伴邀约已关闭，自主聊天暂停。":"空闲时自主发言，默认每天最多一条。")+
+    el("pocket-hint").textContent=(!data.enabled?"请先开启虚拟手机。":off?"伙伴邀约已关闭，自主聊天暂停。":"空闲时可主动聊，办公或步行、乘车时可简短回复。默认每天最多一条。")+
       "邀约回执单独保留，去「伙伴邀约」处理。不会发送到真实 QQ。";
     const echo=pocket.echo, link=el("echo-switch");
     el("echo-box").hidden=!echo;
@@ -4181,6 +4184,21 @@
     if(!shelf||!reader)return;
     shelf.replaceChildren(); reader.replaceChildren();
     owner.novelSnapshot=JSON.stringify(data);
+    const query=el("public-query"),results=el("public-results");
+    query.oninput=()=>{
+      results.replaceChildren();
+      const norm=x=>x.normalize("NFKC").toLowerCase().replace(/[\s\p{P}]/gu,"");
+      const needle=norm(query.value);
+      for(const b of data?.catalog||[]){
+        if(![b.title,b.author,b.tags,b.source].some(x=>norm(x).includes(needle)))continue;
+        const row=document.createElement("article");
+        row.append(phoneEl("strong","",b.title),phoneEl("small","",b.author+" · "+b.source),
+          phoneEl("small","",[b.tags,b.status].filter(Boolean).join(" · ")));
+        results.append(row);
+      }
+      if(!results.childElementCount)results.textContent="没有匹配的书目";
+    };
+    query.oninput();
     const books=Object.values(data?.books||{});
     if(!books.length){
       shelf.append(phoneEl("p","hint","书架为空，可导入有权使用的 TXT 正文。"));
@@ -4193,12 +4211,12 @@
     const grid=phoneEl("div","novel-grid");
     for(const book of books){
       const prog=data?.progress?.[book.id];
-      const pct=prog?Math.max(0,Math.min(100,Number(prog.percent)||0)):0;
+      const pct=book.totalParts?100*book.next_index/book.totalParts:prog?Math.max(0,Math.min(100,Number(prog.percent)||0)):0;
       const card=paneButton("",()=>renderNovelPane(data,book.id,null),"novel-card");
       card.setAttribute("aria-pressed",String(book===active));
       card.append(phoneEl("strong","",book.title));
       if(book.author) card.append(phoneEl("small","",book.author));
-      card.append(phoneEl("small","",`${(book.chapters||[]).length} 章 · ${pct.toFixed(0)}%`));
+      card.append(phoneEl("small","",book.totalParts?`${book.next_index}/${book.totalParts} 段 · ${pct.toFixed(0)}%`:`${(book.chapters||[]).length} 章 · ${pct.toFixed(0)}%`));
       const bar=phoneEl("div","thin-progress");
       const fill=phoneEl("span","thin-progress-fill");
       fill.style.width=pct+"%";
@@ -4209,14 +4227,14 @@
     const nav=phoneEl("div","reader-chapters");
     for(const i of cached){
       const chapter=data.chapters[active.id+":"+i];
-      const button=paneButton(chapter.title||("第"+(i+1)+"章"),()=>renderNovelPane(data,active.id,i));
+      const button=paneButton(active.totalParts?("第"+(i+1)+"段"):chapter.title||("第"+(i+1)+"章"),()=>renderNovelPane(data,active.id,i));
       button.setAttribute("aria-pressed",String(i===owner.index));
       nav.append(button);
     }
     reader.append(nav);
     const ch=data.chapters?.[active.id+":"+owner.index];
     if(!ch)return;
-    const pct=data.progress?.[active.id]?.percent??0;
+    const pct=active.totalParts?100*active.next_index/active.totalParts:(data.progress?.[active.id]?.percent??0);
     reader.append(phoneEl("div","reader-top",`${active.title} · ${ch.title} · ${Number(pct).toFixed(0)}%`));
     reader.append(phoneEl("p","reader-body",ch.text));
     const ref={book_id:active.id,chapter_index:owner.index};
@@ -4992,7 +5010,7 @@
           label.append(input,phoneEl("span","",text));
           bar.append(label);
         }
-        const runLabels={novel:"现在自主看一章",music:"现在自主练一次",takeout:"现在自主选一顿",market:"现在自主逛一次"};
+        const runLabels={novel:"现在自主读一次",music:"现在自主练一次",takeout:"现在自主选一顿",market:"现在自主逛一次"};
         if(runLabels[kind])bar.append(paneButton(runLabels[kind],
           ()=>saveAutonomy(owner,{action:"run_now",kind},status)));
         bar.append(status);
@@ -5001,7 +5019,7 @@
       for(const [name] of options)bar.elements.namedItem(name).checked=state[name]===true;
       const singing=state.runtime?.rendering?(state.runtime.cancelling?" · 正在取消":" · 渲染中"):"";
       bar.querySelector("legend").textContent="今日"+({
-        novel:`续读 ${state.novel_today}/2 章`,
+        novel:`阅读 ${state.novel_today}/2 次`,
         music:`练习 ${state.music_today}/2 次 · 真唱 ${state.sing_today}/1 首${singing}`,
         memo:`自动收录 ${state.memo_today}/3 条`,
         takeout:`自主点餐 ${state.takeout_today||0}/1 次`,
@@ -5025,7 +5043,8 @@
       if(!paneCurrent(owner))return;
       owner.autonomy=state;
       const result=state.result;
-      const doneText={novel:"已读一章并写下感想",music:"已完成一次练习",takeout:"已按预算点好一顿外卖",market:"已逛街种草一件心仪好物"};
+      if(result?.local&&libraryBox.open&&!reader.childElementCount)books("list");
+      const doneText={novel:result?.local?"已读一页本地藏书，摘录已保存":"已读一章并写下感想",music:"已完成一次练习",takeout:"已按预算点好一顿外卖",market:"已逛街种草一件心仪好物"};
       const cap={novel:2,music:2,takeout:1,market:1}[payload.kind]||1;
       status.textContent=!result?"设置已保存":result.acted?
         (doneText[payload.kind]||"已执行"):
@@ -5846,7 +5865,7 @@
     novel:"M4 5a2 2 0 0 1 2-2h12v18H6a2 2 0 0 1-2-2ZM8 7h8M8 11h8M8 15h5",
     memo:"M6 3h12v18l-6-3-6 3ZM9 8h6M9 12h4",
     commute:"M5 6h14v10H5ZM5 12h14M8 16v3M16 16v3M8 9h.1M16 9h.1",
-    music:"M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0Z",
+    music:"M5.4 17a3.6 3.6 0 1 1 7.2 0 3.6 3.6 0 1 1-7.2 0ZM12.2 17.2h1.8V3.8h-1.8ZM14 3.8c4.6.8 6.4 3.6 5.6 7.4-.3-2.8-2-4.6-5.6-5Z",
     takeout:"M4 11h16M6 11v2a6 6 0 0 0 12 0v-2M5 19h14M9 5c0 1.5 1 2 1 3M14 4c0 1.5 1 2 1 3",
     market:"M6 8h12l1 12H5L6 8ZM9 8V6a3 3 0 0 1 6 0v2M9 12a3 3 0 0 0 6 0",
     history:"M3 20h18M5 16v-5m7 5V4m7 12V8",prefs:"M3 7h7m4 0h7M3 17h12m4 0h2M10 5h4v4h-4zM15 15h4v4h-4z"
@@ -5903,6 +5922,7 @@
     const path=document.createElementNS(svg.namespaceURI,"path");
     for(const [name,value] of Object.entries({"aria-hidden":"true",viewBox:"0 0 24 24",fill:"none",stroke:"currentColor","stroke-width":1.7,"stroke-linejoin":"round","stroke-linecap":"round"}))
       svg.setAttribute(name,value);
+    if(key==="music"){path.setAttribute("fill","currentColor");path.setAttribute("stroke","none");}
     path.setAttribute("d",icons[key]);
     svg.append(path);
     return svg;
@@ -7750,6 +7770,312 @@ function renderPort(root,pc,send,busy){
       button('删除',()=>{if(confirm('删除这条手记？'))syncPhone('journal_delete',{key})},card);
     }
   }
+  const shops=el("bookstores"),shopNames={wx:"微信读书",fq:"番茄小说",qd:"起点读书"};
+  const windowInfo=el("reading-window-info");
+  function readingLocal(){
+    const target=window.cityLifeV2Target();
+    if(!target?.serverId)return false;
+    const url=new URL(target.baseUrl||"/",location.href);
+    if(url.protocol!=="http:"||!["127.0.0.1","localhost","[::1]"].includes(url.hostname))return false;
+    if(window.origin!=="null"&&url.origin===location.origin&&window.top===window)return true;
+    const link=new URL("/panel/",url.origin);
+    link.hash="reading="+encodeURIComponent(selectedId);
+    const jump=bookNode("a","打开本机书城");
+    jump.href=link.href;jump.target="_blank";jump.rel="noopener noreferrer";
+    windowInfo.replaceChildren(jump,bookNode("p","若未跳转，请复制到本机浏览器："+link.href));
+    return false;
+  }
+  async function openReading(site,url){
+    const cid=selectedId,target=window.cityLifeV2Target(),name=companionName(cid)||cid;
+    if(!readingLocal()){
+      if(!windowInfo.childElementCount)windowInfo.textContent="请连接本机城市服务。";
+      windowInfo.scrollIntoView({block:"nearest"});return;
+    }
+    if(!confirm("为"+name+"打开"+shopNames[site]+"独立 Edge 窗口？登录资料保存在这台电脑，阅读可能影响该账号的历史和推荐。"))return;
+    windowInfo.textContent="正在请求打开…";
+    try{
+      const res=await fetch(target.baseUrl+"/api/v2/bookstores",{method:"POST",credentials:"omit",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
+        body:JSON.stringify({op:"window",cid,site,url}),signal:AbortSignal.timeout(6000)});
+      if(!res.ok)throw Error();
+      const data=await res.json();
+      if(cid!==selectedId||target!==window.cityLifeV2Target())return;
+      windowInfo.textContent=data.requested?name+" · 已请求打开"+shopNames[site]+"。登录状态以官网为准。":
+        ({offline:"请先开启数字生活和联网。",edge:"无法启动 Edge，请检查本机安装。",busy:"请等两秒再打开。"}[data.error]||"未能打开");
+    }catch{if(cid===selectedId)windowInfo.textContent="请在本机城市面板重试。"}
+  }
+  el("reading-login").onclick=()=>openReading(el("reading-platform").value);
+  const reviews=el("reading-reviews"),sheets=el("review-sheets"),feedback=el("review-status");
+  let reviewTicket=0;
+  function clearReviews(){
+    reviewTicket++;sheets.replaceChildren();feedback.textContent="";
+    reviews.open=false;
+  }
+  async function reviewCall(action="list",args={}){
+    if(!readingLocal()){
+      clearReviews();windowInfo.scrollIntoView({block:"nearest"});return;
+    }
+    const cid=selectedId,ticket=++reviewTicket,target=window.cityLifeV2Target();
+    const current=()=>ticket===reviewTicket&&cid===selectedId&&target===window.cityLifeV2Target()&&reviews.open&&shops.open;
+    feedback.textContent="正在核对阅读授权…";sheets.replaceChildren();
+    try{
+      const res=await fetch("/api/v2/bookstores",{method:"POST",cache:"no-store",credentials:"omit",redirect:"error",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
+        body:JSON.stringify({cid,op:"review",action,...args}),signal:AbortSignal.timeout(6000)});
+      if(!res.ok)throw Error();
+      const data=await res.json();
+      if(!current())return;
+      feedback.textContent=data.model?"已识别自主娱乐模型 · "+data.model.slice(0,6):"未配置可用的自主娱乐模型，仍可本机阅读。";
+      for(const item of data.items){
+        const row=document.createElement("article");
+        row.append(bookNode("strong",item.title),bookNode("small",item.changed?"模型已变化，请重新授权":item.enabled?"AI 已开启":"仅本机"));
+        const edit=(enabled,echo)=>{
+          if(!current())return;
+          if(enabled&&!confirm("为"+(companionName(cid)||cid)+"的「"+item.title+"」启用读后感？每次向当前娱乐模型发送最多 800 字正文和喜好分类。请确认有权分享。"+(echo?"值得记住时还会向本机情绪插件发送固定摘要。":"")))return;
+          reviewCall("set",{key:item.key,model:data.model,enabled,echo});
+        };
+        const toggle=bookNode("button",item.enabled||item.changed?"关闭授权":"开启 AI 感想",()=>edit(!item.enabled&&!item.changed,false));
+        toggle.disabled=!data.model&&!item.changed;
+        row.append(toggle);
+        if(item.enabled)row.append(bookNode("button",item.echo?"关闭情绪记忆":"开启情绪记忆",()=>edit(true,!item.echo)));
+        for(const entry of item.rows){
+          const note=bookNode("div","");
+          note.append(bookNode("small",(entry.title||"")+" · 第 "+entry.page+" 段 · "+entry.at.slice(0,16).replace("T"," ")),
+            bookNode("p",entry.error||entry.label+" · "+entry.comment));
+          if(entry.receipt)note.append(bookNode("small","情绪记忆 · "+entry.receipt));
+          else if(!entry.error)note.append(bookNode("small",entry.remember?"本次未投递":"伙伴选择不记入情绪记忆"));
+          row.append(note);
+        }
+        sheets.append(row);
+      }
+    }catch{if(current())feedback.textContent="暂时无法读取，请刷新并核对模型与书籍授权。"}
+  }
+  reviews.ontoggle=()=>{if(reviews.open)reviewCall();else clearReviews()};
+  el("review-refresh").onclick=()=>reviewCall();
+  el("review-clear").onclick=()=>{if(confirm("关闭当前伙伴全部 AI 阅读授权并清空本栏感想？不会删除原书或已送达的情绪记忆。"))reviewCall("clear")};
+  const shelf=el("wx-shelf"),wxKey=el("wx-key"),wxResult=el("wx-result");
+  let wxTicket=0;
+  function clearShelf(){
+    wxTicket++;wxKey.value="";wxResult.textContent="";
+    el("wx-books").replaceChildren();el("wx-load").disabled=false;
+  }
+  function closeShelf(){
+    shelf.open=false;clearShelf();el("wx-controls").hidden=true;el("wx-profile").textContent="";
+  }
+  window.addEventListener("pagehide",closeShelf);
+  document.addEventListener("visibilitychange",()=>{if(document.hidden)clearShelf()});
+  el("wx-clear").onclick=clearShelf;
+  async function wxQuery(op){
+    if(!readingLocal()){
+      closeShelf();windowInfo.scrollIntoView({block:"nearest"});return;
+    }
+    const target=window.cityLifeV2Target(),cid=selectedId;
+    const req={op,cid},status=op==="wxStatus";
+    if(!status)req.key=wxKey.value.trim();
+    clearShelf();
+    const ticket=wxTicket,info=status?el("wx-profile"):wxResult;
+    const current=()=>ticket===wxTicket&&cid===selectedId&&target===window.cityLifeV2Target()&&shops.open&&shelf.open;
+    el("wx-load").disabled=true;info.textContent=status?"正在检查独立资料…":"正在向微信读书验证…";
+    try{
+      const res=await fetch("/api/v2/bookstores",{method:"POST",credentials:"omit",cache:"no-store",redirect:"error",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
+        body:JSON.stringify(req),signal:AbortSignal.timeout(13000)});
+      if(!res.ok)throw Error();
+      const data=await res.json();
+      if(!current())return;
+      if(status){
+        info.textContent=(data.profile===true?"已创建独立 Edge 资料":data.profile===false?"尚未创建独立资料":"无法检查独立资料")+" · 登录状态请在官网确认";
+        return;
+      }
+      if(data.error){
+        info.textContent=({offline:"请开启数字生活和联网。",invalid:"请填写有效密钥。",rejected:"接口未授权，请核对密钥或授权状态。",format:"未识别书架格式。"}[data.error]||"未能访问微信读书，请稍后重试。");return;
+      }
+      info.textContent="本次接口授权有效 · 显示 "+data.rows.length+" 条非私密书目（最多 50 条，不含专辑和文章收藏）。点书名在官网阅读。";
+      for(const b of data.rows){
+        const card=b.url?shopRow(b,false):bookNode("article",b.title+" · 暂无网页链接");
+        if(b.author)card.append(bookNode("small",b.author));
+        el("wx-books").append(card);
+      }
+    }catch{if(current())info.textContent="连接失败，请在本机书城重试。"}
+    finally{if(current())el("wx-load").disabled=false}
+  }
+  shelf.ontoggle=()=>{
+    if(!shelf.open){clearShelf();el("wx-controls").hidden=true;return}
+    el("wx-controls").hidden=!readingLocal();
+    wxQuery("wxStatus");
+  };
+  el("wx-load").onclick=()=>wxQuery("wxShelf");
+  let shopTicket=0;
+  function resetShops(){
+    clearReviews();
+    closeShelf();
+    windowInfo.replaceChildren();
+    shopTicket++;
+    shops.open=false;
+    el("watch-input").value="";el("watch-info").textContent="";el("watch-import").open=false;
+    for(const key of ["shop-status","shop-results","shop-saved"])el(key).replaceChildren();
+    for(const key of ["shop-title","shop-url"])el(key).value="";
+  }
+  function shopRow(b,saved){
+    const card=document.createElement("article");
+    const link=bookNode("button",b.title,()=>openReading(b.site,b.url));link.className="book-launch";
+    const action=bookNode("button",saved?"移除":"加入想读",()=>shopRequest(saved?"remove":"save",{title:b.title,url:b.url}));
+    const copy=bookNode("button","复制链接",async()=>{
+      try{await navigator.clipboard.writeText(b.url);copy.textContent="已复制"}
+      catch{const field=document.createElement("input");field.value=b.url;field.readOnly=true;card.append(field);field.select()}
+    });
+    card.append(link,bookNode("small",shopNames[b.site]),copy,action);
+    if(saved&&["fq","qd"].includes(b.site)){
+      const w=b.watch;
+      const run=op=>{
+        if(["check","track"].includes(op)&&!readingLocal()){
+          windowInfo.scrollIntoView({block:"nearest"});return;
+        }
+        shopRequest(op,{url:b.url,last:w?.last});
+      };
+      if(w){
+        const msg=bookNode("div",(w.unread?"最新章有变化 · ":"")+(w.last||"待建立基线")+
+          (w.failed?" · 暂未取得最新章":w.checked?" · "+new Date(w.checked*1000).toLocaleString():""));
+        msg.className=w.unread?"watch-line changed":"watch-line";
+        card.append(msg,bookNode("button","检查更新",()=>run("check")));
+        if(w.unread)card.append(bookNode("button","知道了",()=>run("ack")));
+      }
+      card.append(bookNode("button",w?"取消追更":"开启追更",()=>run(w?"untrack":"track")));
+    }
+    return card;
+  }
+  async function shopRequest(op,args={}){
+    const cid=selectedId,target=window.cityLifeV2Target(),ticket=++shopTicket;
+    const status=el("shop-status"),results=el("shop-results"),saved=el("shop-saved");
+    const current=()=>ticket===shopTicket&&cid===selectedId&&target===window.cityLifeV2Target()&&shops.open;
+    status.textContent=op==="discover"?"正在查找公开书目…":"正在更新…";
+    if(op==="discover")results.replaceChildren();
+    try{
+      if(!target?.serverId)throw Error();
+      const response=await fetch(target.baseUrl+"/api/v2/bookstores",{method:"POST",cache:"no-store",credentials:"omit",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},
+        body:JSON.stringify({cid,op,...args})});
+      if(!response.ok)throw Error();
+      const data=await response.json();
+      if(!current())return;
+      if(data.error){
+        status.textContent=data.error==="full"?"每位伙伴最多追更 5 本。":data.error==="offline"?"请先开启数字生活和联网。":"暂未取得公开书目，可手动添加书籍链接。";
+        return;
+      }
+      if(data.rows){
+        results.replaceChildren(...data.rows.map(b=>shopRow(b,false)));
+        status.textContent=shopNames[args.site]+" · 按本机兴趣排序，同分按角色选取";
+      }else{
+        const picks=data.saved.filter(b=>b.watch?.unread),choice=data.saved.find(b=>b.url===data.pick);
+        el("watch-info").textContent=(choice?"此刻想看《"+choice.title+"》 · ":"")+"追更 "+data.saved.filter(b=>b.watch).length+" / 5 · "+picks.length+" 条变化";
+        saved.replaceChildren(...[...picks,...data.saved.filter(b=>!b.watch?.unread)].map(b=>shopRow(b,true)));
+        if(op==="batch"){el("watch-input").value="";el("watch-import").open=false}
+        status.textContent=data.notice==="cooldown"?"刚检查过，请至少间隔 1 分钟。":"想读 "+data.saved.length+" / 40 本";
+        if(op==="save"&&args.manual){el("shop-title").value="";el("shop-url").value=""}
+      }
+    }catch{
+      if(current())status.textContent="请检查本机连接、书名、官方书籍链接及收藏上限。";
+    }
+  }
+  shops.ontoggle=()=>{if(shops.open)shopRequest("list");else resetShops()};
+  for(const site of Object.keys(shopNames))el("shop-"+site).onclick=()=>shopRequest("discover",{site});
+  el("watch-add").onclick=()=>{
+    const lines=el("watch-input").value.trim().split(/\r?\n/).filter(s=>s.trim());
+    const items=[];
+    for(const line of lines){
+      const m=line.trim().match(/^(.+?)\s+(https:\/\/\S+)$/);
+      if(!m){el("shop-status").textContent="请逐行填写书名、空格和 HTTPS 书页链接。";return}
+      items.push({title:m[1],url:m[2]});
+    }
+    if(!items.length||items.length>20){el("shop-status").textContent="一次可添加 1 到 20 本。";return}
+    shopRequest("batch",{items});
+  };
+  el("shop-add").onclick=()=>shopRequest("save",{title:el("shop-title").value.trim(),url:el("shop-url").value.trim(),manual:true});
+  let bookEpoch=0;
+  const libraryBox=el("local-library"),listBox=el("book-list"),reader=el("book-reader");
+  function closeLibrary(){
+    bookEpoch++;
+    libraryBox.open=false;
+    reader.replaceChildren();listBox.replaceChildren();
+    el("book-file").value="";
+    el("book-info").textContent="";
+  }
+  function bookNode(tag,value,fn){
+    const n=document.createElement(tag);n.textContent=value;
+    if(fn){n.type="button";n.onclick=fn}
+    return n;
+  }
+  async function books(op,key="",page,file,enabled){
+    const cid=selectedId,target=window.cityLifeV2Target(),ticket=++bookEpoch;
+    const current=()=>ticket===bookEpoch&&cid===selectedId&&target===window.cityLifeV2Target();
+    const info=el("book-info");
+    info.textContent="正在打开书架…";
+    try{
+      if(!target?.serverId)throw Error();
+      const body={cid,op,key,page,enabled};
+      if(file){
+        if(file.size>4194304||!file.size||!/[.](txt|epub)$/i.test(file.name))throw Error();
+        body.name=file.name;
+        body.data=await new Promise((ok,no)=>{
+          const r=new FileReader();r.onerror=no;r.onload=()=>ok(r.result.split(",")[1]);r.readAsDataURL(file)
+        });
+      }
+      if(!current())return;
+      const resp=await fetch(target.baseUrl+"/api/v2/local-books",{method:"POST",cache:"no-store",credentials:"omit",
+        headers:{"Content-Type":"application/json","X-CityLife-Server-Id":target.serverId},body:JSON.stringify(body)});
+      if(!resp.ok)throw Error();
+      const data=await resp.json();
+      if(!current())return;
+      listBox.replaceChildren();reader.replaceChildren();
+      info.textContent=data.books.length?"已收藏 "+data.books.length+" / 20 本":"书架还是空的，选一本书开始吧。";
+      const echo=bookNode("button",data.echo?"阅读情绪联动 · 已开":"阅读情绪联动 · 已关",()=>{
+        if(!current())return;
+        if(!data.echo&&!confirm("喜欢时向本机情绪插件发送固定摘要，不发送书名或正文。与数字生活共用每日额度，是否开启？"))return;
+        books("echo","",undefined,undefined,!data.echo);
+      });
+      const prefs=Object.entries(data.weights||{}).filter(([,n])=>n).map(([t,n])=>t+(n>0?" +":" ")+n);
+      listBox.append(echo,bookNode("p",prefs.length?"阅读倾向 · "+prefs.join("  "):"阅读倾向 · 等待更多阅读"));
+      for(const b of data.books){
+        const row=document.createElement("div");
+        row.append(bookNode("button",b.name+" · "+(b.page+1)+"/"+b.count,()=>books("open",b.key)),
+          bookNode("button","移除",()=>{if(confirm("移除本角色的《"+b.name+"》及进度？"))books("remove",b.key)}));
+        const box=document.createElement("section");
+        box.className="follow-book";
+        const toggle=bookNode("button",b.parked?"恢复追读":b.follow?"暂停追读":"允许追读",()=>{
+          if(!current())return;
+          toggle.disabled=true;
+          books("follow",b.key,undefined,undefined,!b.follow);
+        });
+        const done=b.readCount>=b.count;
+        const label=done?"已读完":b.parked?"已搁置":b.follow?(b.readCount?"追读中":"候选"):(b.readCount?"已暂停":"未授权");
+        const status=bookNode("small","伙伴 · "+label+" · "+b.readCount+"/"+b.count+" 页");
+        box.append(row,status);
+        if(!done)box.append(toggle);
+        if(b.comment)box.append(bookNode("p","短评 · "+b.comment));
+        if(b.excerpt)box.append(bookNode("p","上次读到「"+b.excerpt+"」"));
+        listBox.append(box);
+      }
+      const b=data.current;
+      if(b){
+        const nav=document.createElement("div");
+        for(const [label,step] of [["上一页",-1],["下一页",1]]){
+          const btn=bookNode("button",label,()=>books("open",b.key,b.page+step));
+          btn.disabled=b.page+step<0||b.page+step>=b.count;nav.append(btn);
+        }
+        const share=bookNode("button","把这页交给伙伴",()=>{
+          if(!current()||paneOwner?.cid!==cid||paneOwner.target!==target)return;
+          if(!confirm("将当前页复制到口袋小说？可能替换旧缓存，开启自主阅读时可能发送本页给配置的模型。"))return;
+          share.disabled=true;
+          writePane(paneOwner,"novel",{action:"import_txt",title:b.name.slice(0,90)+" · 第"+(b.page+1)+"页",text:b.text},info,()=>"已复制到口袋小说");
+        });
+        reader.append(share);
+        reader.append(bookNode("strong",b.name+" · "+(b.page+1)+"/"+b.count),bookNode("p",b.text),nav);
+        reader.scrollIntoView({block:"nearest"});
+      }
+    }catch{if(current())info.textContent="请检查本机连接或文件格式。每只限 20 本，单本不超过 4 MB。"}
+  }
+  libraryBox.ontoggle=()=>{if(libraryBox.open)books("list");else closeLibrary()};
+  el("book-file").onchange=e=>{const f=e.target.files[0];e.target.value="";if(f)books("import","",undefined,f)};
   async function syncPhone(action = "read", shelfArg = null) {
     void syncWallpaper();
     const target = window.cityLifeV2Target(), cid = selectedId;
@@ -7809,7 +8135,10 @@ function renderPort(root,pc,send,busy){
         if(bay.dataset.pane==="douyin")loadDouyin();
       }
       renderPhone(data);
-      if(identityJump===selectedId&&data.character_id===selectedId){
+      if(readingJump===selectedId&&data.character_id===selectedId){
+        readingJump=null;showDevice(false);openPane("novel");
+        shops.open=true;requestAnimationFrame(()=>shops.scrollIntoView({block:"center"}));
+      }else if(identityJump===selectedId&&data.character_id===selectedId){
         identityJump=null;
         showDevice(false);openPane("video");
         requestAnimationFrame(()=>el("bili-mode").scrollIntoView({block:"center"}));
@@ -7834,7 +8163,7 @@ function renderPort(root,pc,send,busy){
   el("phone-online").addEventListener("change", e => syncPhone(e.target.checked ? "online" : "offline"));
   el("phone-topic").addEventListener("change", () => syncPhone("topic"));
   el("phone-forget").addEventListener("click", () => {
-    if (confirm("清除当前角色的数字生活记录、收藏、兴趣分、主题暂停设置及游戏存档？手填兴趣会保留。")) syncPhone("forget");
+    if (confirm("清除当前角色的数字生活记录、收藏、兴趣分、主题暂停设置及游戏存档？本地藏书和手动页码保留，追读授权、摘录和伙伴进度会清除。想读清单会清除，手填兴趣会保留。")) syncPhone("forget");
   });
   el("phone-stop").addEventListener("click", () => syncPhone("stop"));
   el("video-mix").addEventListener("change", () => renderPhone(phoneData));
@@ -7956,6 +8285,8 @@ function renderPort(root,pc,send,busy){
     if (selectedId === characterId) return;
     travelQueryVersion++;
     selectedId = characterId;
+    resetShops();
+    closeLibrary();
     window.CityLifeStickers?.refresh();
     phoneVersion++; phoneBusy = false; phoneTarget = null; renderPhone(null);
     el("character").value = selectedId;
@@ -8307,6 +8638,11 @@ function renderPort(root,pc,send,busy){
     new ResizeObserver(() => requestAnimationFrame(resize)).observe(canvas.parentElement);
   }
   refresh().then(()=>{
+    if(location.hash.startsWith("#reading=")){
+      const id=new URLSearchParams(location.hash.slice(1)).get("reading");
+      if(!id||!Array.from(el("character").options).some(o=>o.value===id))return showToast("请手动选择对应伙伴");
+      readingJump=id;switchCharacter(id);setCollapsed(false);setTab("digital");return;
+    }
     if(!location.hash.startsWith("#bili="))return;
     const cid=new URLSearchParams(location.hash.slice(1)).get("bili");
     if(!cid||!Array.from(el("character").options).some(o=>o.value===cid))return showToast("未找到对应伙伴，请手动选择");
@@ -8332,4 +8668,254 @@ function renderPort(root,pc,send,busy){
   window.addEventListener("pagehide",pausePanel);
   window.addEventListener("pageshow",()=>resumePanel());
   resumePanel(false);
+})();
+
+
+
+// Listening: opt in for the foreground music pane only.
+(() => {
+  const root=document.getElementById('music-live');
+  if(!root)return;
+  const get=key=>root.querySelector('[data-live="'+key+'"]');
+  let epoch=0, timer, target, watch;
+  const fmt=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+  const active=()=>root.closest('details')?.open && root.getClientRects().length>0 &&
+    !document.hidden && window.cityLifeV2Target?.()===target;
+  function draw(data) {
+    const {state,title,artist,source,position,duration}=data;
+    const progress=Number.isFinite(position)&&Number.isFinite(duration)&&duration>0;
+    const labels={signal:'有声音',silent:'暂未检测到声音',playing:'播放中',paused:'已暂停',stopped:'已停止',ambiguous:'多个会话',unavailable:'等待播放',off:'未连接',error:'连接中断'};
+    get('status').textContent=labels[state]||'不可用';
+    const problem={unidentified:'检测到输出，未识别曲目',quiet:'播放器暂无声音',unsupported:'仅支持 Windows',missing:'请安装音乐扩展依赖',error:'读取失败，请重新连接'};
+    const note=problem[source];
+    get('title').textContent=title||note||({off:'和我一起听',ambiguous:'请保留一个播放会话',error:'请检查本地面板连接'}[state]||'暂无播放会话');
+    get('artist').textContent=artist||(state==='off'?'开启后读取本机播放信息':source==='unidentified'?'暂不计时或生成听感':source==='quiet'?'请在客户端开始播放':note?'检查 Windows 音乐扩展':state==='unavailable'?'请检查播放器是否提供系统会话':'');
+    get('mode').textContent=source==='file'?'本地曲库':source==='meter'?'兼容模式 · 仅检测输出':source==='media'?(data.hasMeter?'媒体会话 + 输出采样':'系统媒体会话'):'本机只读 · 不录音';
+    get('time').textContent=progress?fmt(position)+' / '+fmt(duration):title?'进度不可用':'';
+    get('progress').hidden=!progress;
+    get('fill').style.width=progress?Math.min(100,100*position/duration)+'%':'0%';
+    root.dataset.dim=String(['paused','silent','stopped'].includes(state));
+    root.dataset.empty=String(!title);
+  }
+  const audio=root.querySelector('audio'), owner=()=>document.getElementById('city-pocket')?.dataset.owner;
+  let cid='', token='', song='', tracks=new Map(), prefs={}, url, context, node, meter, samples=0, sum=0, peaks=0, previous=0, pending=0;
+  const send=async(payload,to=target||window.cityLifeV2Target())=>{
+    const r=await window.cityLifeV2Fetch('/api/v2/phone/music/live',{method:'POST',target:to,body:JSON.stringify(payload)});
+    if(r.error)throw new Error(r.error);
+    return r;
+  };
+  const note=s=>get('note').textContent=s;
+  function renderPrefs(){
+    for(const k of ['join','echo','independent'])get(k).checked=!!prefs[k];
+    get('taste').value=prefs.taste||'neutral';
+    get('like').textContent=prefs.independent?'收藏这首':'喜欢这次同听';
+    get('wish').disabled=!tracks.size;
+    get('wish').textContent=prefs.wishes?.includes(get('list').value)?'移出想听':'加入想听';
+  }
+  async function change(field,value){
+    const user=owner(), dest=window.cityLifeV2Target(), seq=++pending;
+    if(!user||!dest?.serverId)return;
+    try{
+      const r=await send({mode:'prefs',cid:user,field,value},dest);
+      if(seq!==pending||owner()!==user||dest!==window.cityLifeV2Target())return;
+      prefs=r.prefs;
+      renderPrefs();
+    }catch{renderPrefs();note('偏好未同步，请检查本机连接');}
+  }
+  let proof=null, retries=0;
+  const recent=new Map();
+  const clock=()=>new Date().toTimeString().slice(0,8);
+  function showReceipt(){
+    const key=owner();
+    get('receipt').textContent=proof&&cid===key
+      ? '同听中 · '+proof.start+' 开始 · '+evidence()
+      : recent.get(key)||'等待开启 · 音乐页可见时同听，日常办公和通勤也可听';
+  }
+  function evidence(){
+    const totals=[];
+    if(proof.seconds)totals.push('已核实播放 '+fmt(proof.seconds));
+    if(proof.estimated)totals.push('估计有声 '+fmt(proof.estimated)+'（非播放进度）');
+    if(totals.length)return totals.join(' · ');
+    if(proof.signal)return '已检测到播放器输出 · 无精确进度';
+    return '尚无有效播放证据';
+  }
+  function explain(msg){
+    if(msg==='等待白天的自由时段')return '当前活动不适合同听';
+    if(msg==='设备忙')return '伙伴正在使用设备';
+    return msg||'已离开音乐页或连接切换';
+  }
+  function stop(msg=''){
+    if(proof){
+      recent.set(cid,proof.start+' – '+clock()+' · '+evidence()+(proof.reactions?'\n'+proof.reactions:'')+'\n结束原因 · '+explain(msg));
+    }
+    proof=null;retries=0;showReceipt();
+    ++epoch;
+    if(token)send({mode:'stop',token},target).catch(()=>{});
+    token=song='';
+    clearTimeout(timer); clearInterval(watch); target=null;
+    audio.pause();audio.removeAttribute('src');audio.load();audio.hidden=true;
+    if(url)URL.revokeObjectURL(url);
+    url=null;
+    if(meter)meter.disconnect();
+    if(node){node.disconnect();node.connect(context.destination);}
+    meter=null;
+    get('detected').textContent=intro;get('check').disabled=false;get('toggle').textContent='开启同听';
+    get('toggle').setAttribute('aria-pressed','false');
+    get('members').textContent=get('features').textContent='';
+    for(const k of ['group','auto','input','analyze','list'])get(k).disabled=false;
+    get('like').hidden=true;get('meterInfo').textContent='';
+    draw({state:'off'});note(msg?explain(msg):'');
+  }
+  function forgetFiles(){
+    tracks.clear();get('input').value='';get('list').replaceChildren();renderPrefs();
+  }
+  const intro='只检测所选客户端一次，不发起同听或写入记忆。';
+  get('check').onclick=async()=>{
+    if(target)return;
+    const id=epoch,source=get('source').value;
+    const dest=window.cityLifeV2Target?.();
+    const line=get('detected');
+    get('check').disabled=true;
+    line.textContent='正在检查播放来源…';
+    try{
+      const r=await send({mode:'check',source},dest);
+      if(id!==epoch||dest!==window.cityLifeV2Target())return;
+      const issues={error:'检测失败，请重试',missing:'本机缺少音乐依赖',unsupported:'仅支持 Windows 客户端'};
+      const presence=[r.installed===true?'已安装':r.installed===false?'未查到安装记录':'',
+        r.running===true?'正在运行':r.running===false?'未检测到进程':''].filter(Boolean);
+      const detail=issues[r.source]||(r.status==='ambiguous'?'发现多个同源会话，请只保留一个':
+        [r.identified?'已识别曲目':'未识别曲目',r.progress?'有进度':'无进度',r.output?'有声音输出':'未检测到声音'].join(' · '));
+      line.textContent=[...presence,r.status==='unavailable'&&r.source==='media'&&!r.identified?'等待播放会话':detail].join(' · ');
+    }catch{if(id===epoch)line.textContent='请先连接本机城市服务';}
+    finally{if(id===epoch)get('check').disabled=false;}
+  };
+  get('source').onchange=()=>{
+    get('diagnostics').hidden=get('source').value==='file';
+    get('detected').textContent=intro;
+    stop();forgetFiles();get('files').hidden=get('source').value!=='file';
+  };
+  get('input').onchange=async()=>{
+    const id=++epoch, files=Array.from(get('input').files);
+    tracks.clear();get('list').replaceChildren();
+    if(files.length>60)return note('一次最多选择 60 首');
+    try{
+      for(const f of files){
+        const data=await new Blob([f.slice(0,65536),f.slice(-65536),String(f.size)]).arrayBuffer();
+        const key=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',data)),x=>x.toString(16).padStart(2,'0')).join('');
+        if(epoch!==id)return;
+        if(!tracks.has(key))get('list').add(new Option(f.name,key));
+        tracks.set(key,f);
+      }
+      note('');renderPrefs();
+    }catch{forgetFiles();note('无法识别曲库，请从本机面板打开');}
+  };
+  get('list').onchange=renderPrefs;
+  get('wish').onclick=()=>change('wish',get('list').value);
+  get('forget').onclick=()=>{stop();change('forget');};
+  for(const k of ['join','echo','independent','taste'])get(k).onchange=()=>change(k,k==='taste'?get(k).value:get(k).checked);
+  get('like').onclick=async()=>{
+    const id=epoch;
+    try{
+      const liked=song;
+      const r=await send({mode:'like',token,song});
+      if(id===epoch&&song===liked)note(r.independent?'已收藏 · 不改变伙伴的判断':r.reserved?'喜欢已保存 · 情绪联动 '+(r.delivery||'等待确认'):'喜欢已保存 · 联动关闭或已达今日限额');
+    }catch(e){if(id===epoch)note(e.message);}
+  };
+  function measure(id){
+    if(epoch!==id||!meter)return;
+    if(!audio.paused&&!audio.seeking&&audio.readyState>=3){
+      const buf=new Float32Array(meter.fftSize);
+      meter.getFloatTimeDomainData(buf);
+      const rms=Math.sqrt(buf.reduce((a,b)=>a+b*b,0)/buf.length);
+      if(rms>previous*1.7&&rms>.04)peaks++;
+      previous=rms;sum+=Math.min(1,rms*5);samples++;
+      if(samples%10===0)get('features').textContent='相对强度 '+Math.round(100*sum/samples)+'% · 明显起伏 '+peaks+' 次';
+    }
+    setTimeout(()=>measure(id),100);
+  }
+  async function poll(id){
+    if(epoch!==id)return;
+    if(!active()||cid!==owner())return stop();
+    const local=!!url;
+    try{
+      const r=await send({mode:'pulse',token,song,playing:local&&!audio.paused&&!audio.seeking&&audio.readyState>=3,
+        position:audio.currentTime,level:meter&&samples?Math.min(1,previous):null,energy:meter&&samples>=30?sum/samples:null});
+      if(id!==epoch)return;
+      if(!active()||cid!==owner())return stop();
+      if(retries)note('');
+      retries=0;
+      if(song!==r.song){
+        proof.previous=proof.lastEstimate=0;
+        note('');
+      }
+      song=r.song;
+      const data=local?{title:tracks.get(song).name,source:'file',state:audio.paused?'paused':'playing',position:audio.currentTime,duration:audio.duration}:r.snapshot;
+      if(['error','missing','unsupported'].includes(data.source)){stop('请检查系统媒体会话或音乐依赖');return;}
+      draw(data);
+      proof.reactions=r.members.filter(x=>x.opinion).map(x=>x.name+' · '+x.opinion).join('\n');
+      const secs=r.members[0].seconds;
+      proof.seconds+=Math.max(0,secs-proof.previous);
+      proof.previous=secs;
+      const est=r.members[0].estimated||0;
+      proof.estimated+=Math.max(0,est-proof.lastEstimate);
+      proof.lastEstimate=est;
+      if(data.state==='signal')proof.signal=true;
+      showReceipt();
+      get('members').textContent=r.members.map(x=>x.name+' · '+(x.reason||((x.seconds||x.estimated)?['已加入',x.seconds?'本曲进度 '+fmt(x.seconds):'',x.estimated?'估计有声 '+fmt(x.estimated):''].filter(Boolean).join(' · '):'已加入 · 等待播放证据'))+(!x.reason&&x.opinion?' · '+x.opinion:'')).join('\n');
+      get('like').hidden=!song||secs+est<5;
+      get('meterInfo').textContent=(data.source==='meter'||data.hasMeter)?[r.dynamics,prefs.independent?'采样约 6 秒后陆续显示感受':est+secs<5?'累计估计有声 5 秒后可点喜欢':'点击喜欢可按联动设置记录本次反馈'].filter(Boolean).join(' · '):prefs.independent&&!meter?'缺少强弱采样，只显示同听状态':''; 
+      timer=setTimeout(()=>poll(id),1250);
+    }catch(e){
+      if(id!==epoch)return;
+      if(!local&&active()&&cid===owner()&&e instanceof TypeError&&retries<2){
+        ++retries;note('连接波动，正在重试 '+retries+'/2');
+        timer=setTimeout(()=>poll(id),650);return;
+      }
+      stop(e instanceof TypeError?'本机连接中断':e.message);
+    }
+  }
+  get('toggle').onclick=async()=>{
+    if(target)return stop('手动结束');
+    cid=owner();target=window.cityLifeV2Target?.();
+    if(!cid||!target?.serverId)return stop('请从本机城市面板打开');
+    const id=++epoch, source=get('source').value, local=source==='file', dest=target;
+    if(local&&!tracks.size)return stop('请先添加授权音频');
+    note('');
+    get('check').disabled=true;get('detected').textContent='同听期间直接显示实时状态';get('toggle').textContent='结束同听';get('toggle').setAttribute('aria-pressed','true');
+    for(const k of ['group','auto','input','analyze','list'])get(k).disabled=true;
+    watch=setInterval(()=>{if(!active()||owner()!==cid)stop();},350);
+    try{
+      if(local&&get('analyze').checked){
+        context??=new AudioContext();
+        await context.resume();
+        if(epoch!==id)return;
+      }
+      const queue=local?[get('list').value,...Array.from(tracks.keys()).filter(x=>x!==get('list').value)]:[];
+      const r=await send({mode:'start',cid,source,group:get('group').checked,auto:get('auto').checked,queue},dest);
+      if(epoch!==id){send({mode:'stop',token:r.token},dest).catch(()=>{});return;}
+      token=r.token;song=r.song;
+      proof={start:clock(),seconds:0,previous:0,estimated:0,lastEstimate:0,signal:false};showReceipt();
+      if(!active()||owner()!==cid)return stop();
+      if(local){
+        get('list').value=song;renderPrefs();
+        url=URL.createObjectURL(tracks.get(song));audio.src=url;audio.hidden=false;
+        if(get('analyze').checked){
+          node??=context.createMediaElementSource(audio);node.disconnect();
+          meter=context.createAnalyser();node.connect(meter);meter.connect(context.destination);
+          samples=sum=peaks=previous=0;measure(id);
+        }
+        audio.play().catch(()=>{if(id===epoch)note('请点击播放或检查音频格式');});
+      }
+      poll(id);
+    }catch(e){if(id===epoch)stop(e.message);}
+  };
+  audio.onended=()=>stop('本次同听结束');
+  audio.onerror=()=>{if(url&&audio.getAttribute('src')===url)stop('无法播放这个文件，请换一种格式');};
+  const close=()=>{stop();forgetFiles();};
+  root.closest('details').addEventListener('toggle',e=>{if(e.currentTarget.open){showReceipt();change();}else close();});
+  new MutationObserver(records=>{if(records.every(x=>x.oldValue===owner()))return;close();prefs={};renderPrefs();if(root.closest('details').open)change();}).observe(document.getElementById('city-pocket'),{attributes:true,attributeFilter:['data-owner'],attributeOldValue:true});
+  document.addEventListener('visibilitychange',()=>{if(document.hidden)close();});
+  window.addEventListener('pagehide',close);
+  document.addEventListener('change',e=>{if(e.target.tagName==='SELECT'&&!root.contains(e.target))close();},true);
+  stop();renderPrefs();
 })();

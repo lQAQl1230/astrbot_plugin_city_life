@@ -226,6 +226,13 @@ def device(engine, cid, now, action="read", expected=None, *, topic=None, delive
             from .leisure_ai import suggest
             intent, now = suggest(engine, cid, now)
         result = _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_frame,combined,notifications,model_scope,intent,phone_tick)
+        if action=="tick" and not intent and not phone_tick:
+            from . import side_activity
+            try:
+                side_activity.tick(engine,cid,now)
+            except Exception as error:
+                import logging
+                logging.getLogger(__name__).warning("虚拟 QQ 本轮未回信 %s",type(error).__name__)
     finally:
         if deciding:
             with engine._mutation_thread_lock:
@@ -234,6 +241,12 @@ def device(engine, cid, now, action="read", expected=None, *, topic=None, delive
         block, state = phone_tick[0]
         phone_autonomy.auto_tick(engine, cid, now, block, state)
         pc_autonomy.auto_tick(engine, cid, now, block, state)
+        try:
+            from . import book_watch
+            book_watch.tick(engine,cid,state)
+        except Exception as error:
+            import logging
+            logging.getLogger(__name__).warning("追更检查跳过 %s",type(error).__name__)
     for record in notifications:
         if isinstance(record,tuple) and len(record)==4 and record[1] in ("circle","review"):
             from . import digital_echo
@@ -510,6 +523,8 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
                 novel.clear_all(db, cid)
                 memo.clear_all(db, cid)
                 phone_autonomy.clear_all(db, cid)
+                from .local_books import revoke_all
+                revoke_all(db,store.db_path.with_name("local_books.sqlite"),cid)
                 pc_autonomy.clear_all(db, cid)
                 from . import music_room, douyin_video
                 old_audio = [s['audio_file'] for s in music_room.view(db, cid)['sessions']

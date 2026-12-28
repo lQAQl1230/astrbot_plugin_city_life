@@ -4998,3 +4998,98 @@ body {
   font-size: 12px;
   cursor: pointer;
 }
+
+
+#music-live{background:#fff8fa;color:#1c1b1f;padding:16px;border:1px solid #e0396b27;border-radius:20px;box-sizing:border-box;margin:12px auto 18px;max-width:420px;min-width:0;font:14px/1.45 "Segoe UI","Microsoft YaHei",sans-serif;container-type:inline-size}
+#music-live .nl-row{display:flex;align-items:center;gap:10px;justify-content:space-between;min-width:0}
+#music-live .nl-cover{width:56px;height:56px;flex:none;display:grid;place-items:center;background:linear-gradient(145deg,#ff876e,#e0396b 60%,#b02a54);border-radius:14px;border:1px solid #1c1b1f14;color:white}
+#music-live .nl-cover svg{width:38px;height:38px;fill:currentColor}
+#music-live .nl-track{display:flex;align-items:center;gap:12px;margin:16px 0}
+#music-live .nl-copy{flex:1;min-width:0}
+#music-live .nl-copy>*{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#music-live [data-live=title]{font-size:17px;line-height:24px;font-weight:650;color:#1c1b1f}
+#music-live [data-live=artist]{font-size:13px;color:#6e6a73;line-height:20px}
+#music-live [data-live=status]{font-size:12px;color:#b02a54;border:1px solid #e0396b55;padding:2px 8px;border-radius:20px}
+#music-live [data-live=progress]{height:2px;background:#eadde1;margin-bottom:12px}
+#music-live [data-live=fill]{display:block;height:100%;background:#e0396b}
+#music-live [data-live=time],#music-live [data-live=mode]{color:#6e6a73;font-size:12px;font-variant-numeric:tabular-nums}
+#music-live [data-live=time]:not(:empty){display:block;margin-top:2px}
+#music-live button{background:#b02a54;color:white;box-shadow:none;border:0;border-radius:18px;min-height:36px;min-width:0;font-size:13px;padding:7px 13px;flex:none;width:auto}
+#music-live button[aria-pressed=true]{background:#ffe5ed;color:#9f204b}
+#music-live[data-empty=true]{border-style:dashed}
+#music-live[data-empty=true] .nl-cover,#music-live[data-dim=true] .nl-cover,#music-live[data-dim=true] [data-live=fill]{opacity:.4}
+@container (max-width:245px){#music-live .nl-row{flex-wrap:wrap}#music-live .nl-cover{width:42px;height:42px}}
+
+#music-live select,#music-live input[type=file]{max-width:100%;min-width:0;font-size:14px;padding:6px;color:#372835;background:#fff;border:1px solid #edd7df;border-radius:10px;color-scheme:light}
+#music-live [hidden]{display:none!important}
+#music-live label,#music-live .nl-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px;font-size:14px;color:#372835;margin:10px 0}
+#music-live .nl-head{font-weight:700;font-size:16px}
+#music-live .nl-head svg{width:24px;height:24px;fill:#d42d5d}
+#music-live small,#music-live [data-live=members]{display:block;white-space:pre-line;font-size:13px;line-height:1.55;color:#65515e;margin:7px 0;overflow-wrap:anywhere}
+#music-live details,#music-live details summary{background:transparent;color:#87384f;border:none;padding:5px 0;margin:6px 0}
+#music-live input[type=checkbox]{accent-color:#e0396b}
+#music-live audio,#music-live [data-live=list]{width:100%;margin:6px 0}
+#music-live .nl-row{flex-wrap:wrap}
+#music-live button{white-space:normal;max-width:100%}
+
+#city-pocket #music-live :is(label,summary,select,input[type=file],[data-live=title]){color:#372835!important}
+#city-pocket #music-live :is(input[type=file],select){background:#fff!important;color-scheme:light!important}
+#city-pocket #music-live :is(button,button:hover){background:#aa204f!important;color:white!important}
+#city-pocket #music-live :is([data-live=mode],[data-live=time],[data-live=artist],small){color:#654558!important}
+#city-pocket #music-live [data-live=toggle]{width:100%;margin-top:5px}
+
+#bay[data-device=phone] #city-pocket #music-live details{background:#fff;border:1px solid #edd7df;padding:10px 12px;margin:10px 0}
+#city-pocket #music-live [data-live=diagnostics]{margin-top:8px}
+#city-pocket #music-live [data-live=source]{width:auto;flex:1;min-width:100px}
+#city-pocket #music-live [data-live=status]{flex:none}
+#city-pocket #music-live [data-live=members]{line-height:1.7;color:#4a3441}
+
+#local-library{background:#1d3047;color:#eef5ff;border:1px solid #395671;border-radius:16px;padding:14px;margin-bottom:18px;overflow-wrap:anywhere}
+#local-library summary{cursor:pointer;font-weight:700;color:#8adeff}
+#local-library input{display:block;width:100%;margin:10px 0}
+#book-list>div,#book-reader>div{display:flex;gap:6px;justify-content:space-between;margin:8px 0}
+#local-library button{min-width:0;white-space:normal;overflow-wrap:anywhere}
+#book-list button:last-child{flex-shrink:0}
+#book-reader p{background:#fff8e7;color:#382f22;white-space:pre-wrap;line-height:1.9;padding:16px;border-radius:10px;max-height:42vh;overflow:auto}
+
+#book-list .follow-book{border-top:1px solid #415572;padding:12px 0;overflow-wrap:anywhere}
+#book-list .follow-book>div{display:flex;justify-content:space-between;gap:6px;margin-bottom:8px}
+#book-list .follow-book small{color:#a6e6da;margin-right:10px}
+#book-list .follow-book p{border-left:2px solid #7298bb;padding-left:10px;font-size:13px;line-height:1.7}
+
+#public-books{margin:12px 0;padding:14px;background:#182e42;color:#edf7ff;border:1px solid #395671;border-radius:16px}
+#public-books summary{cursor:pointer;color:#98e3fc;font-weight:700}
+#public-query{width:100%;box-sizing:border-box}
+#public-results{max-height:34vh;overflow:auto;margin-top:10px}
+#public-results article{display:grid;gap:4px;padding:10px;border-bottom:1px solid #395671;overflow-wrap:anywhere}
+#public-results small{color:#b2d5df}
+
+#bookstores{background:#172e40;padding:14px;border-radius:16px;color:#edf6ff;overflow-wrap:anywhere;border:1px solid #415a70}
+#bookstores summary,#bookstores a{color:#a6e5ff;cursor:pointer;font-weight:650}
+#bookstores input{width:100%;box-sizing:border-box;margin:5px 0}
+#shop-results,#shop-saved{max-height:36vh;overflow:auto}
+#bookstores article{display:flex;gap:6px;flex-wrap:wrap;align-items:center;padding:12px 0;border-top:1px solid #3d586c}
+#bookstores article a{width:100%}
+#bookstores small{margin-right:auto;color:#b4cee2}
+#bookstores button{white-space:normal}
+
+#reading-identity{padding:12px;border-radius:12px;background:#213c52;margin:12px 0}
+#reading-identity select{max-width:100%;margin:4px}
+#bookstores .book-launch{width:100%;text-align:left;background:transparent;color:#a6e5ff;padding:6px;overflow-wrap:anywhere}
+
+#wx-shelf{margin:12px 0;padding:12px;border:1px solid #6889a966;border-radius:16px;overflow-wrap:anywhere}
+#wx-controls[hidden]{display:none!important}
+#wx-controls a{color:#85dbff}
+#wx-key{display:block;box-sizing:border-box;width:100%;margin:10px 0}
+#wx-books{max-height:36vh;overflow:auto}
+#wx-books article{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:8px 0;border-top:1px solid #6889a944}
+
+#watch-input{width:100%;box-sizing:border-box;background:#112135;color:#edf6ff;border:1px solid #557288;border-radius:10px;padding:10px;resize:vertical}
+#watch-info,.watch-line.changed{color:#83ebca}
+.watch-line{width:100%;font-size:.9em;color:#bed4e6}
+
+#reading-reviews{padding:12px;border-radius:14px;background:#102237;margin:10px 0;line-height:1.6}
+#review-sheets{max-height:51vh;overflow:auto}
+#review-sheets article>div,#review-sheets strong{width:100%}
+#review-sheets article>div{background:#1c364a;padding:10px;border-radius:12px}
+#review-sheets p{margin:4px 0}
