@@ -90,7 +90,7 @@
     }
     const headers = new Headers(request.headers);
     if (request.body) headers.set("Content-Type", "application/json");
-    if (writing || path.startsWith("/api/v2/presence/") || path.startsWith("/api/v2/draw/") || path.startsWith("/api/v2/creator/") || path.startsWith("/api/v2/open-read/")) headers.set("X-CityLife-Server-Id", locked.serverId);
+    if (writing || path.startsWith("/api/v2/api-center/") || path.startsWith("/api/v2/presence/") || path.startsWith("/api/v2/draw/") || path.startsWith("/api/v2/creator/") || path.startsWith("/api/v2/open-read/")) headers.set("X-CityLife-Server-Id", locked.serverId);
     const controller = new AbortController();
     const isPhoto = path === "/api/v2/today/photo";
     const isSong = path === "/api/v2/phone/music" && method === "POST" &&

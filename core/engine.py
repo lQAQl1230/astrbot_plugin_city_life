@@ -1574,21 +1574,24 @@ class CityLifeEngine:
         return normalized
 
     # --- Map setup ---
-    def _private_panel_settings(self):
+    def _private_panel_settings(self, *, runtime=True):
+        from .api_center import panel_settings
         with self.storage._connect() as conn:
-            row = conn.execute("SELECT value FROM meta WHERE key='panel_settings'").fetchone()
-        settings = json.loads(row["value"]) if row else {}
+            settings = panel_settings(self, conn, runtime=runtime)
         return {**MAP_DEFAULTS, **LIFE_DEFAULTS, **settings}
 
     def get_panel_settings(self) -> dict[str, Any]:
-        """读取设置并隐藏地图密钥。"""
-        settings = self._private_panel_settings()
+        """Public preferences never include secrets or URL query values."""
+        from .api_center import masked
+        settings = self._private_panel_settings(runtime=False)
+        settings["cloud_image_api_base"] = masked(settings.get("cloud_image_api_base", ""))
         settings["has_amap_js"] = bool(settings.pop("amap_js_key"))
         settings.pop("amap_js_security_code")
         settings["has_baidu_ak"] = bool(settings.pop("baidu_ak"))
         settings.setdefault("model_family", "anima")
         settings.setdefault("enable_comfy_render", False)
         settings.setdefault("enable_ai_autonomy", True)
+        settings.setdefault("tool_mount_mode", "slim")
         settings.setdefault("rain_to_indoor", True)
         settings.setdefault("image_window_start", "07:00")
         settings.setdefault("image_window_end", "22:00")
@@ -1619,8 +1622,27 @@ class CityLifeEngine:
         """使用者可在面板自由决定是否启用 ComfyUI 渲染调用。"""
         return bool(self.get_panel_settings().get("enable_comfy_render", False))
 
-    @staticmethod
-    def _merge_panel_settings(conn, clean_patch, initial=False):
+    def _merge_panel_settings(self, conn, clean_patch, initial=False):
+        from .api_center import panel_settings, release_panel_fields, masked
+        from .video_backends import _origin, urlsplit
+        if not initial:
+            clean_patch = dict(clean_patch)
+            current = panel_settings(self, conn)
+            base, key = "cloud_image_api_base", "cloud_image_api_key"
+            if base in clean_patch:
+                previous = current.get(base, "")
+                value = clean_patch[base]
+                if "***" in value.partition("?")[2]:
+                    if value != masked(previous):
+                        raise ValueError("请重新填写查询参数")
+                    clean_patch.pop(base)
+                elif value == previous:
+                    clean_patch.pop(base)
+                elif _origin(urlsplit(previous)) != _origin(urlsplit(value)):
+                    clean_patch.setdefault(key, "")
+            if key in clean_patch:
+                clean_patch.setdefault(base, current.get(base, ""))
+            release_panel_fields(conn, clean_patch)
         row = conn.execute("SELECT value FROM meta WHERE key='panel_settings'").fetchone()
         settings = json.loads(row["value"]) if row else {}
         for key, value in clean_patch.items():
@@ -1634,7 +1656,7 @@ class CityLifeEngine:
         """事务合并设置；启动初值仅补齐尚未持久化的字段。"""
         allowed = {
             *MAP_DEFAULTS, *LIFE_DEFAULTS, "amap_web_key", "model_family", "address_or_city", "radius_km",
-            "city_name", "character_id", "joint_character_ids",
+            "city_name", "character_id", "joint_character_ids", "tool_mount_mode",
             "enable_comfy_render", "enable_ai_autonomy", "rain_to_indoor", "image_window_start",
             "image_window_end", "auto_fill_images", "prepare_images_with_plan", "companion_profiles",
             "image_backend", "cloud_image_api_base", "cloud_image_api_key", "clear_cloud_image_key",
@@ -1645,6 +1667,8 @@ class CityLifeEngine:
             raise ValueError("设置中包含不支持的字段")
         validate_map_settings({k: patch[k] for k in patch.keys() & MAP_DEFAULTS.keys()})
         clean_patch = dict(patch)
+        if "tool_mount_mode" in clean_patch and clean_patch["tool_mount_mode"] not in ("slim", "all"):
+            raise ValueError("工具挂载模式须为 slim 或 all")
         if "model_family" in clean_patch:
             fam = str(clean_patch["model_family"]).strip().lower()
             if fam not in {"anima", "sdxl"}:
@@ -1667,18 +1691,14 @@ class CityLifeEngine:
             cb = str(clean_patch["cloud_image_api_base"] or "").strip().rstrip("/")
             if cb and not (cb.startswith("http://") or cb.startswith("https://")):
                 raise ValueError("云端生图接口须以 http:// 或 https:// 开头")
-            prev_base = str(self._private_panel_settings().get("cloud_image_api_base") or "").strip().rstrip("/")
             clean_patch["cloud_image_api_base"] = cb
-            if cb != prev_base and not str(clean_patch.get("cloud_image_api_key") or "").strip():
-                clean_patch["cloud_image_api_key"] = ""
         if clean_patch.pop("clear_cloud_image_key", False):
             clean_patch["cloud_image_api_key"] = ""
         elif "cloud_image_api_key" in clean_patch:
             if not isinstance(clean_patch["cloud_image_api_key"], str):
                 raise ValueError("云端生图 API Key 须为字符串")
             if not clean_patch["cloud_image_api_key"].strip():
-                if "cloud_image_api_base" not in clean_patch or clean_patch["cloud_image_api_base"] == str(self._private_panel_settings().get("cloud_image_api_base") or "").strip().rstrip("/"):
-                    clean_patch.pop("cloud_image_api_key")
+                clean_patch.pop("cloud_image_api_key")
             else:
                 clean_patch["cloud_image_api_key"] = clean_patch["cloud_image_api_key"].strip()
         if "cloud_image_model" in clean_patch:
@@ -1737,9 +1757,7 @@ class CityLifeEngine:
     ) -> CityMap:
         """后台线程查询地图，成功后才替换现有地图。"""
         if amap_web_key is None:
-            with self.storage._connect() as conn:
-                row = conn.execute("SELECT value FROM meta WHERE key='panel_settings'").fetchone()
-            amap_web_key = json.loads(row["value"]).get("amap_web_key", "") if row else ""
+            amap_web_key = self._private_panel_settings().get("amap_web_key", "")
         try:
             city_map = await asyncio.to_thread(
                 auto_import_city_map, address_or_city, radius_km, amap_web_key, http_fn
@@ -1890,7 +1908,7 @@ class CityLifeEngine:
             if row:
                 return [DailyShop(**item) for item in json.loads(row["shops"])]
         city_map = self.ensure_default_city_map()
-        amap_web_key = str(self.storage.get_setting("amap_web_key") or "")
+        amap_web_key = str(self._private_panel_settings().get("amap_web_key", self.storage.get_setting("amap_web_key")) or "")
         with self.storage._connect(immediate=True) as conn:
             row = conn.execute("SELECT shops FROM daily_shops WHERE date = ?", (target_date,)).fetchone()
             if row:
@@ -2803,6 +2821,21 @@ class CityLifeEngine:
         )
         return True, message
 
+    def _tool_context(self, character_id, settings):
+        """随现有状态传送开关和角色标记，远程实例无需再请求面板或游戏数据。"""
+        from . import tavern, trpg
+
+        flags = {key: settings[key] for key in (
+            "tool_mount_mode", "enable_owner_observation", "enable_ai_autonomy",
+        )}
+        try:
+            with self.storage._connect() as conn:
+                flags["trpg_active"] = trpg.has_active_session(conn, character_id)
+                flags["tavern_pending"] = tavern.has_pending_invite(conn, character_id)
+        except Exception:
+            logger.debug("跳过本轮跑团与酒馆工具状态")
+        return flags
+
     def get_structured_widget_state(
         self, character_id: str, now: datetime | None = None
     ) -> dict[str, Any]:
@@ -2972,6 +3005,7 @@ class CityLifeEngine:
                 "ok": True, "character_id": character_id,
                 "display_name": profile.display_name if profile else character_id,
                 "context_note": note,
+                "tool_context": self._tool_context(character_id, panel_cfg),
                 "weather": weather,
                 "daily_shops": [shop.to_dict() for shop in shops],
                 "active_block": _with_image(active.to_dict(), today_str, today_images) if active else None,

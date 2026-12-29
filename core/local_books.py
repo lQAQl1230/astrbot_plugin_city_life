@@ -254,33 +254,12 @@ def library(path,req):
         return out
 
 
-def handle(handler,server):
-    from urllib.parse import urlparse
-    host=handler.headers.get("Host","")
-    origin=handler.headers.get("Origin","")
-    if origin=="null":
-        # AstrBot WebUI plugin_page renders views inside a sandboxed/srcdoc iframe (Origin: null).
-        origin_ok=True
-    else:
-        parsed_origin=urlparse(origin)
-        origin_ok=(
-            parsed_origin.scheme in ("http","https")
-            and parsed_origin.hostname in ("127.0.0.1","localhost","::1")
-        )
-    if (host not in ("127.0.0.1:"+str(server.port),"localhost:"+str(server.port),"[::1]:"+str(server.port))
-            or not origin_ok or handler.client_address[0] not in ("127.0.0.1","::1")
-            or handler.headers.get("X-CityLife-Server-Id")!=server.server_id):
-        return handler._send_json(403,{})
-
+def handle(handler, server, req, reply):
     try:
-        if not 0<int(handler.headers.get('Content-Length','0'))<=5700000:
-            handler.close_connection=True
-            raise ValueError
-        req=handler._read_json()
         store=server.engine.storage
         if not isinstance(req.get('cid'),str) or not store.load_profile(req['cid']):
             raise ValueError
         data=library(store.db_path.with_name('local_books.sqlite'),req)
     except Exception:
-        return handler._send_json(400,dict(ok=False))
+        return reply(400, error="Invalid book request")
     handler._send_json(200,data)

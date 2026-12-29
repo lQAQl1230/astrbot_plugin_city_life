@@ -4,7 +4,6 @@ import ctypes
 import sys
 import threading
 import time
-from urllib.parse import urlsplit
 from .music_session import NetEaseSession
 
 
@@ -319,25 +318,17 @@ def presence(player):
 
 
 def handle(handler, server):
-    hosts = ('127.0.0.1', 'localhost', '::1')
-    headers = handler.headers
-    origin = headers.get('Origin', '')
+    """Compatibility entry for direct callers outside the HTTP server."""
+    from .api.gateway import panel_permitted
+
+    if not panel_permitted(handler, server, "/api/v2/phone/music/live"):
+        return handler._send_json(403, {"ok": False})
+    return live_request(handler, server, handler._read_json(),
+                        lambda code, error: handler._send_json(code, {"ok": False}))
+
+
+def live_request(handler, server, data, reply):
     try:
-        parsed = urlsplit(origin)
-        local = parsed.scheme in ('http', 'https') and parsed.hostname in hosts
-    except ValueError:
-        local = False
-    if (not (local or origin == 'null')
-            or headers.get('Host') not in tuple(h+':'+str(server.port) for h in ('localhost','127.0.0.1','[::1]'))
-            or handler.client_address[0] not in hosts
-            or headers.get('X-CityLife-Server-Id') != server.server_id):
-        if hasattr(handler, "_discard_small_body"):
-            handler._discard_small_body()
-        return handler._send_json(403, {'ok': False})
-    try:
-        if not 0 < int(headers.get('Content-Length', '0')) <= 8192:
-            raise ValueError
-        data = handler._read_json()
         if not isinstance(data,dict):
             raise ValueError
         if data.get("mode")=="check":
@@ -366,7 +357,7 @@ def handle(handler, server):
                 raise ValueError
             result = server.listening.request(data,server.live_music)
     except (ValueError, TypeError, OSError, KeyError, OverflowError):
-        return handler._send_json(400, {'ok': False})
+        return reply(400, error="Invalid live music request")
     # Process ID and monotonic timestamps are internal evidence only.
     public = result.get('snapshot',result)
     for k in ('pid','sampled','peak'):

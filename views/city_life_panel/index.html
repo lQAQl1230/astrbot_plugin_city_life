@@ -7,8 +7,8 @@
   <title>城市生活控制台</title>
   <link rel="stylesheet" href="style.css?v=5.7.0">
   <link rel="stylesheet" href="tv_theme.css?v=5.2.0-tv6">
-  <script src="api.js?v=5.7.0" defer></script>
-  <script src="realworld_map.js?v=20261219i" defer></script>
+  <script src="api.js?v=5.8b" defer></script>
+  <script src="realworld_map.js?v=5.8b" defer></script>
   <script src="wallet.js?v=4.6.0-b2" defer></script>
   <script src="map_layers.js?v=4.6.0-b2" defer></script>
   <script src="tavern_ui.js?v=5.7.0" defer></script>
@@ -23,7 +23,9 @@
   <script src="presence_ui.js?v=5.7.0-p4" defer></script>
   <link rel="stylesheet" href="open_reader_theme.css?v=5.7.0-r1">
   <script src="open_reader_ui.js?v=5.7.0" defer></script>
-  <script src="app.js?v=5.7.0" defer></script>
+  <link rel="stylesheet" href="api_center_theme.css?v=5.8c">
+  <script src="api_center_ui.js?v=5.8c" defer></script>
+  <script src="app.js?v=5.8b" defer></script>
   <script src="comic_ui.js?v=5.0.3" defer></script>
   <script src="starpost_ui.js?v=5.0.3" defer></script>
   <link rel="stylesheet" href="sticker_theme.css?v=5.4.0-s3">
@@ -977,6 +979,7 @@
         </dialog>
       </section>
       <section id="tab-settings" class="tab-panel" role="tabpanel" aria-labelledby="tab-settings" hidden>
+        <section id="api-center" aria-label="API 中心">API 中心 · 等待本机服务</section>
         <div class="settings-grid settings-grid-3">
           <section class="settings-card"><h2>免截图自动导图区</h2><p class="hint">输入中心地址和半径，优先使用引擎的高德 Web Key；留空时走开源 OpenStreetMap。</p><label>城市 / 中心地址<input id="import-address" type="text" value="南昌西站" maxlength="120"></label><label>半径（公里）<input id="import-radius" type="number" min="0.1" max="50" step="0.1" value="4"></label><label>高德 Web Key（选填）<input id="amap-key" type="password" autocomplete="off" placeholder="留空自动走 OpenStreetMap"></label><button id="auto-import" class="primary" type="button">一键抓图入库</button></section>
           <section class="settings-card"><h2>伙伴昵称与桌宠形象</h2>

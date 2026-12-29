@@ -16,6 +16,19 @@ window.createRealWorldMap = function (refresh, runAction) {
   let config, target, points = [], map, mode = "local";
   let generation = 0, selection = 0, preview = 0;
   const scripts = new Map();
+  // SDK credentials entered here stay in this document, bound to the selected engine.
+  const sessionKeys = new WeakMap();
+  function remember(locked, patch) {
+    if (!patch) return sessionKeys.delete(locked);
+    const values = sessionKeys.get(locked) || {};
+    for (const key of ["amap_js_key", "amap_js_security_code", "baidu_ak"]) {
+      if (key in patch || patch.clear_keys?.includes(key)) {
+        if (!patch[key] || patch[key].startsWith("env:") || patch.clear_keys?.includes(key)) delete values[key];
+        else values[key] = patch[key];
+      }
+    }
+    sessionKeys.set(locked, values);
+  }
 
   // SDK globals cannot safely switch credentials within the same document.
   function sdk(name, key, url) {
@@ -224,7 +237,10 @@ window.createRealWorldMap = function (refresh, runAction) {
     const values = {...config, ...config.center, home_name: home?.place.name || "合租小窝"};
     for (const input of form.querySelectorAll("input")) {
       if (input.type === "checkbox") input.checked = values[input.name] ?? input.defaultChecked;
-      else input.value = values[input.name] ?? "";
+      else if (input.type === "password") {
+        input.value = "";
+        input.placeholder = "留空保留已存密钥";
+      } else input.value = values[input.name] ?? "";
     }
     showStep(0);
     guide.showModal();
@@ -238,6 +254,7 @@ window.createRealWorldMap = function (refresh, runAction) {
     if (step < 2) return showStep(step+1);
     const payload = {};
     for (const input of form.querySelectorAll("input")) {
+      if (input.type === "password" && !input.value.trim()) continue;
       payload[input.name] = input.type === "checkbox" ? input.checked :
         input.type === "number" ? input.valueAsNumber : input.value.trim();
     }
@@ -245,6 +262,7 @@ window.createRealWorldMap = function (refresh, runAction) {
     back.disabled = next.disabled = true;
     try {
       await post("onboarding/complete", payload, locked);
+      remember(locked, payload);
       if (locked !== target) return;
       guide.close();
       await refresh();
@@ -304,7 +322,7 @@ window.createRealWorldMap = function (refresh, runAction) {
       return false;
     }
     const capture = button("抓取街景图", () => {
-      if (!available()) return;
+      if (locked !== target || (!config?.has_baidu_ak && !available())) return;
       hint.textContent = "正在抓取…";
       runAction(capture, locked, async () => {
         try {
@@ -354,7 +372,7 @@ window.createRealWorldMap = function (refresh, runAction) {
   reset();
   function update(settings, places, cards, locked) {
     target = locked;
-    config = settings;
+    config = settings && {...settings, ...sessionKeys.get(locked)};
     setup.disabled = !config;
     stage.hidden = !config;
     points = [];
@@ -373,5 +391,5 @@ window.createRealWorldMap = function (refresh, runAction) {
     draw(mode);
     if (!config) status.textContent = "地图配置读取失败，请刷新地点重试。";
   }
-  return {reset, update, addStreetActions};
+  return {reset, update, addStreetActions, remember};
 };

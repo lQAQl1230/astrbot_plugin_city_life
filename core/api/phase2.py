@@ -1,5 +1,4 @@
 """Phase 2 routes run only after the common private v2 request checks."""
-import json
 import sqlite3
 from urllib.parse import parse_qs, urlparse
 
@@ -27,12 +26,9 @@ class Phase2:
                     homebound=self.home.plan_homebound_route(cid), timeline=self.home.list_recent_events(5),
                     render=dict(engine.comfy.last_render, enabled=engine.is_comfy_enabled()))
 
-    def route(self, method, parts, path, raw):
+    def route(self, method, parts, path, data):
         try:
             query = dict((k, v[0]) for k, v in parse_qs(urlparse(path).query).items())
-            data = json.loads(raw) if raw else {}
-            if not isinstance(data, dict):
-                raise ValueError("Expected JSON object")
             return self._dispatch(method, parts, query, data)
         except KeyError:
             return 404, "Resource not found"

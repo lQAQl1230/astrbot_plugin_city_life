@@ -94,28 +94,33 @@ def _merge(dst, patch):
         dst["api_key"] = ""
 
 
+def merge_config(engine, cfg, patch):
+    _merge(cfg, patch)
+    providers = cfg["providers"]
+    if (cfg["default_provider"] not in ("ffmpeg_only", *providers)
+            or not 0 <= cfg["daily_limit"] <= 100 or not 3 <= cfg["max_shot_duration_sec"] <= 15
+            or not 0 <= providers["comfy_i2v"]["min_free_mb"] <= 1048576):
+        raise ValueError("视频引擎或额度无效")
+    for p in providers.values():
+        for field in URL_FIELDS:
+            if p.get(field):
+                _target(p[field], p.get("allow_local_webhook", False), resolve=False)
+    header = providers["custom_http"]["auth_header"]
+    if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,79}", header)
+            or header.lower() in ("host", "content-length", "transfer-encoding", "connection", "cookie",
+                                  "proxy-authorization", "content-type", "upgrade", "expect")):
+        raise ValueError("认证头无效")
+    name = providers["comfy_i2v"]["workflow_name"]
+    if name:
+        _workflow_path(engine, name)
+    return cfg
+
+
 def update_config(engine, patch):
     with engine.storage._connect(immediate=True) as db:
         row = db.execute("SELECT value FROM meta WHERE key=?", (CFG,)).fetchone()
         cfg = json.loads(row[0]) if row else deepcopy(DEFAULTS)
-        _merge(cfg, patch)
-        providers = cfg["providers"]
-        if (cfg["default_provider"] not in ("ffmpeg_only", *providers)
-                or not 0 <= cfg["daily_limit"] <= 100 or not 3 <= cfg["max_shot_duration_sec"] <= 15
-                or not 0 <= providers["comfy_i2v"]["min_free_mb"] <= 1048576):
-            raise ValueError("视频引擎或额度无效")
-        for p in providers.values():
-            for field in URL_FIELDS:
-                if p.get(field):
-                    _target(p[field], p.get("allow_local_webhook", False), resolve=False)
-        header = providers["custom_http"]["auth_header"]
-        if (not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,79}", header)
-                or header.lower() in ("host", "content-length", "transfer-encoding", "connection", "cookie",
-                                      "proxy-authorization", "content-type", "upgrade", "expect")):
-            raise ValueError("认证头无效")
-        name = providers["comfy_i2v"]["workflow_name"]
-        if name:
-            _workflow_path(engine, name)
+        merge_config(engine, cfg, patch)
         db.execute("INSERT OR REPLACE INTO meta VALUES (?,?)", (CFG, json.dumps(cfg)))
     return _public(cfg)
 
@@ -373,7 +378,8 @@ def _result(obj):
 def _cloud(engine, cfg, provider, prompt, image_path, ratio, seconds, http_fn):
     p = cfg["providers"][provider]
     base = p.get("api_base", "").rstrip("/")
-    key, model = p["api_key"], p["model"]
+    from .model_routes import secret
+    key, model = secret(p["api_key"]), p["model"]
     header = p.get("auth_header", "Authorization")
     if provider == "veo":
         header = "x-goog-api-key"

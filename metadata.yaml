@@ -1,8 +1,8 @@
 name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
-desc: 城市生活 5.7.0，投屏 App 联动合租小窝，灵感画室支持 ComfyUI 动态 LoRA 与每日配图画风。新增 QQ 表情自由发、开放网页阅读与 Edge 最小权限扩展。创作工坊支持多视频引擎、本地审片导出，全面联动情绪记忆 1.7。
+desc: 城市生活 5.8.0，全新配置与 API 架构减负：首屏仅留 6 项核心启动配置，原有 79 项旧配置 100% 平滑继承；面板新增五组折叠「API 中心」（三档预设 + 每组/每条链接旁一键检测连接与中文排错提示）；日常对话 LLM 工具动态瘦身 15→5 省 81% Schema Token；内置 6.0 统一 HTTP 网关与 7 业务域路由，完整包含投屏联动、灵感画室、QQ 表情自由发、开放网页与 Edge 扩展、创作工坊多视频引擎及情绪记忆 1.7 全联动。
 author: QAQ
-version: 5.7.0
+version: 5.8.0
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel

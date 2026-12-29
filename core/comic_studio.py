@@ -420,7 +420,7 @@ def create_draft(
     layout_val = "1x4" if str(layout).strip() == "1x4" else "2x2"
     mode_val = "cloud_direct" if str(mode).strip() == "cloud_direct" else "four_panel"
     settings = engine.get_panel_settings()
-    be_raw = str(backend or settings.get("image_backend") or "comfy").strip().lower()
+    be_raw = str(backend or ("cloud" if settings.get("single_image_active") else settings.get("image_backend")) or "comfy").strip().lower()
     be_val = "cloud" if be_raw in ("cloud", "cloud_openai") else "comfy"
 
     outfit_tags = ""
@@ -619,9 +619,9 @@ def _resolve_cloud_cfg(engine, settings: dict[str, Any]) -> dict[str, Any]:
     priv = engine.comfy.secret_settings_lookup() if callable(getattr(engine.comfy, "secret_settings_lookup", None)) else {}
     use_ref = bool(settings.get("cloud_image_use_ref", False)) and bool(settings.get("allow_cloud_ref_photo", True))
     return {
-        "api_base": str(settings.get("cloud_image_api_base") or priv.get("cloud_image_api_base") or "").strip(),
-        "api_key": str(settings.get("cloud_image_api_key") or priv.get("cloud_image_api_key") or "").strip(),
-        "model": str(settings.get("cloud_image_model") or priv.get("cloud_image_model") or "gpt-image-1").strip(),
+        "api_base": str(priv.get("cloud_image_api_base", settings.get("cloud_image_api_base")) or "").strip(),
+        "api_key": str(priv.get("cloud_image_api_key", settings.get("cloud_image_api_key")) or "").strip(),
+        "model": str(priv.get("cloud_image_model", settings.get("cloud_image_model")) or "gpt-image-1").strip(),
         "size": str(settings.get("cloud_image_size") or priv.get("cloud_image_size") or "1024x1024").strip(),
         "use_ref": use_ref,
     }

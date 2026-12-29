@@ -167,6 +167,7 @@ class CloudOpenAIImageBackend:
                 ok=False, backend="cloud", model=self.model,
                 error_code="missing_config", error_message="云端生图未配置接口地址或 API Key",
             )
+        base, sep, query = self.api_base.partition("?")
         auth_hdr = {"Authorization": f"Bearer {self._api_key}", "User-Agent": "CityLifeImage/1.0"}
         size = req.size if req.size in ("1024x1024", "1024x1536", "1536x1024") else "1024x1024"
 
@@ -178,7 +179,7 @@ class CloudOpenAIImageBackend:
                     "image",
                     req.reference_path,
                 )
-                code, resp_bytes = self._request(f"{self.api_base}/images/edits", {**auth_hdr, "Content-Type": ctype}, body, "POST")
+                code, resp_bytes = self._request(f"{base}/images/edits" + sep + query, {**auth_hdr, "Content-Type": ctype}, body, "POST")
                 if code == 200:
                     img, ext_or_err = self._extract_image(resp_bytes)
                     if img is not None:
@@ -190,7 +191,7 @@ class CloudOpenAIImageBackend:
                 return ImageGenResult(ok=False, backend="cloud", model=self.model, error_code="request_error", error_message=f"云端生图请求异常 ({type(exc).__name__})")
 
         # Standard /images/generations
-        endpoint = self.api_base
+        endpoint = base
         if endpoint.endswith("/chat/completions"):
             fields = dict(model=self.model, messages=[dict(role="user", content=req.prompt)],
                           modalities=["text", "image"])
@@ -198,6 +199,7 @@ class CloudOpenAIImageBackend:
             if not endpoint.endswith("/images/generations"):
                 endpoint += "/images/generations"
             fields = dict(model=self.model, prompt=req.prompt, size=size)
+        endpoint += sep + query
         payload = json.dumps(fields, ensure_ascii=False).encode("utf-8")
         try:
             code, resp_bytes = self._request(

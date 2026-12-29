@@ -67,10 +67,7 @@ def open_window(engine,req):
         return dict(requested=True)
 
 
-def permitted(handler,server):
-    host=handler.headers.get('Host')
-    return (handler.client_address[0] in ('127.0.0.1','::1')
-            and host in [f'{h}:{server.port}' for h in ('127.0.0.1','localhost','[::1]')]
-            and handler.headers.get('Origin')=='http://'+host
-            and handler.headers.get('X-CityLife-Server-Id')==server.server_id
-            and handler.headers.get('Sec-Fetch-Site','same-origin')=='same-origin')
+def permitted(handler, server):
+    from .api.gateway import panel_permitted
+
+    return panel_permitted(handler, server, "/api/v2/bookstores", same_origin=True)

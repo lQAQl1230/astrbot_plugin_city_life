@@ -730,6 +730,23 @@ def _visible(rows, cid):
     return [i for i in rows if not cid or cid == i["from_id"] or cid in i["responses"]]
 
 
+def has_pending_invite(conn, cid):
+    """检查自己待答复或已发出仍待答复的邀约，按需核对已开桌的状态。"""
+    now = datetime.fromisoformat(_now())
+    active = None
+    for invite in _visible(_read(conn, "invites", []), cid):
+        responses = invite["responses"]
+        if not (responses.get(cid) == "pending" or
+                (invite["from_id"] == cid and "pending" in responses.values())):
+            continue
+        if invite["session_id"] and active is None:
+            active = {s["session_id"] for s in _read(conn, "sessions", []) if s["status"] == "active"}
+        _refresh(invite, now, active or set())
+        if "pending" in responses.values():
+            return True
+    return False
+
+
 def list_invites(storage, cid="", *, pending_only=False):
     with storage._connect() as conn:
         rows, _ = _invites(conn, _read(conn, "sessions", []))

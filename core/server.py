@@ -4,19 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import json
 import mimetypes
 import re
 import threading
 from uuid import uuid4
 from .place_service import PlaceService
-from .api.places import dispatch
+from .api.gateway import GatewayHandler, gateway_info
 from .api.phase2 import Phase2
 from .api.phase3 import Phase3
 from pathlib import Path
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import ThreadingHTTPServer
 from typing import Any
-from urllib.parse import parse_qs, urlparse, unquote
+from urllib.parse import parse_qs, unquote
 
 from . import play_feedback, tavern, trpg
 from .comfy_bridge import safe_media_path
@@ -25,17 +24,6 @@ from .owner_observer import OwnerObserverService, observation_fields
 from .plan_jobs import PlanJobs
 from .models import CityMap, now_in_tz
 
-
-def _local_observation_request(address: str, origins: list[str], *, allow_null: bool = False) -> bool:
-    if address not in ("127.0.0.1", "::1", "localhost"):
-        return False
-    if not origins or (allow_null and origins == ["null"]):
-        return True
-    if len(origins) != 1:
-        return False
-    match = re.fullmatch(r"https?://(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?",
-                         origins[0], re.IGNORECASE | re.ASCII)
-    return match is not None and int(match[1] or 0) <= 65535
 
 try:
     from astrbot.api import logger
@@ -248,6 +236,10 @@ class CityLifeHTTPServer:
         self.listening = Listening(engine)
         self.jobs = PlanJobs()
         self.engine = engine
+        # Standalone hosts also restore the saved runtime before accepting requests.
+        from . import api_center
+        if not hasattr(engine, "api_legacy") and engine.storage.get_setting(api_center.CFG):
+            api_center.refresh(engine)
         self.server_id = uuid4().hex
         self.requested_port = port
         self.places = PlaceService(engine.storage, engine.data_dir)
@@ -268,6 +260,7 @@ class CityLifeHTTPServer:
         settings = engine.get_panel_settings()
         board = str(getattr(engine, 'social_board_path', '') or '')
         return {
+            **gateway_info(),
             'server_id': self.server_id, 'engine_mode': getattr(engine, 'runtime_mode', 'embedded'),
             'port': self.port, 'requested_port': self.requested_port,
             'degraded': bool(getattr(engine, 'runtime_degraded', False)),
@@ -397,63 +390,8 @@ class CityLifeHTTPServer:
                 result["override_date"] = raw["override_date"]
             return result
 
-        class Handler(BaseHTTPRequestHandler):
-            def end_headers(self) -> None:
-                path = urlparse(self.path).path
-                is_table_app = path in ("/tavern", "/trpg") or path.startswith("/tavern/")
-                if path.startswith("/api/v2/open-read/"):
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Vary", "Origin")
-                    if path == "/api/v2/open-read/edge-share" and getattr(self, "reader_origin", ""):
-                        self.send_header("Access-Control-Allow-Origin", self.reader_origin)
-                        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
-                        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CityLife-Pair-Token")
-                    elif path in ("/api/v2/open-read/state", "/api/v2/open-read/action") and getattr(self, "reader_origin", ""):
-                        self.send_header("Access-Control-Allow-Origin", self.reader_origin)
-                        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-                        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CityLife-Server-Id")
-                elif path == "/owner_state/observe" or is_table_app:
-                    origins = self.headers.get_all("Origin", [])
-                    allowed = self._allow_table_app() if is_table_app else _local_observation_request(self.client_address[0], origins)
-                    if allowed and is_table_app:
-                        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
-                    if allowed and origins:
-                        self.send_header("Access-Control-Allow-Origin", "*" if origins[0] == "null" else origins[0])
-                        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS" if is_table_app else "POST, OPTIONS")
-                        self.send_header("Access-Control-Allow-Headers", "Content-Type")
-                    self.send_header("Vary", "Origin")
-                    self.send_header("Cache-Control", "no-store")
-                elif not path.startswith("/api/v2/"):
-                    self.send_header("Access-Control-Allow-Origin", "*")
-                    self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-                    self.send_header("Access-Control-Allow-Headers", "Content-Type")
-                else:
-                    origin = str(self.headers.get("Origin") or "").strip()
-                    if origin == "null":
-                        self.send_header("Access-Control-Allow-Origin", "*")
-                        self.send_header("Vary", "Origin")
-                    else:
-                        parsed_origin = urlparse(origin)
-                        if parsed_origin.scheme in ("http", "https") and parsed_origin.hostname in ("127.0.0.1", "localhost", "::1"):
-                            self.send_header("Access-Control-Allow-Origin", origin)
-                            self.send_header("Vary", "Origin")
-                    self.send_header("Cache-Control", "no-store")
-                    self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
-                    self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-                    allowed_headers = "Content-Type, X-CityLife-Server-Id"
-                    if path == "/api/v2/creator/asset":
-                        allowed_headers += ", Range"
-                        self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges")
-                    self.send_header("Access-Control-Allow-Headers", allowed_headers)
-                super().end_headers()
-
-            def do_OPTIONS(self) -> None:  # noqa: N802
-                if urlparse(self.path).path.startswith("/api/v2/open-read/"):
-                    dispatch(self, server)
-                    return
-                self.send_response(204)
-                self.send_header("Content-Length", "0")
-                self.end_headers()
+        class Handler(GatewayHandler):
+            app = server
 
             def _media(self, qs: dict[str, list[str]]) -> None:
                 date_val = (qs.get("date") or [""])[0]
@@ -467,12 +405,7 @@ class CityLifeHTTPServer:
                     self._send_json(404, {"ok": False, "error": "配图不存在"})
                     return
                 raw = target.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "image/png")
-                self.send_header("Content-Length", str(len(raw)))
-                self.send_header("Cache-Control", "public, max-age=300")
-                self.end_headers()
-                self.wfile.write(raw)
+                self.send_bytes(raw, mimetypes.guess_type(target.name)[0] or "image/png")
 
             def _panel(self, path: str) -> None:
                 root = (Path(__file__).resolve().parents[1] / "views" / "city_life_panel").resolve()
@@ -484,14 +417,10 @@ class CityLifeHTTPServer:
                 raw = target.read_bytes()
                 if path in {"/", "/panel"}:
                     raw = raw.replace(b"<head>", b'<head><base href="/panel/">', 1)
-                self.send_response(200)
                 content_type = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
                 if content_type.startswith("text/") or content_type == "application/javascript":
                     content_type += "; charset=utf-8"
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
+                self.send_bytes(raw, content_type)
 
             def _run(self, coroutine: Any) -> Any:
                 return asyncio.run_coroutine_threadsafe(coroutine, loop).result(timeout=600)
@@ -499,698 +428,649 @@ class CityLifeHTTPServer:
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 return
 
-            def _send_json(self, code: int, payload: dict[str, Any]) -> None:
-                raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-                self.send_response(code)
-                if self.path in ("/api/v2/phone/music/live","/api/v2/bookstores"):
-                    self.send_header("Cache-Control", "no-store")
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(raw)))
-                self.end_headers()
-                self.wfile.write(raw)
-
-            def _discard_small_body(self):
-                # Closing a socket with an unread POST can lose the 403 on Windows.
-                self.close_connection = True
-                try:
-                    size = int(self.headers.get("Content-Length", "0"))
-                    if 0 < size <= 4096:
-                        self.connection.settimeout(0.5)
-                        self.rfile.read(size)
-                except (OSError, ValueError):
-                    pass
-
-            def _read_json(self) -> dict[str, Any]:
-                length = int(self.headers.get("Content-Length", "0") or 0)
-                if length <= 0:
-                    return {}
-                raw = self.rfile.read(length).decode("utf-8")
-                data = json.loads(raw)
-                if not isinstance(data, dict):
-                    raise ValueError("请求内容须为 JSON 对象")
-                return data
-
-            def _allow_table_app(self) -> bool:
-                # AstrBot's sandboxed iframe sends a single opaque Origin.
-                origins = self.headers.get_all("Origin", [])
-                if not _local_observation_request(self.client_address[0], origins, allow_null=True):
-                    return False
-                hosts = self.headers.get_all("Host", [])
-                if len(hosts) != 1:
-                    return False
-                match = re.fullmatch(r"::1|(?:127\.0\.0\.1|localhost|\[::1\])(?::([0-9]{1,5}))?",
-                                     hosts[0], re.IGNORECASE | re.ASCII)
-                return match is not None and int(match[1] or 0) <= 65535
-
-            def do_GET(self) -> None:  # noqa: N802
-                if dispatch(self, server):
+            def legacy(self, endpoint, parsed, data):
+                # Static panel files and unmatched paths retain the original fallbacks.
+                if self.command == "GET":
+                    try:
+                        qs = parse_qs(parsed.query, encoding="utf-8", errors="strict",
+                                      keep_blank_values=parsed.path == "/economy")
+                        if endpoint is None:
+                            return self._panel(parsed.path)
+                        return getattr(self, endpoint)(parsed, qs)
+                    except ValueError as exc:
+                        self._send_json(400, {"ok": False, "error": str(exc)})
+                    except Exception:
+                        logger.error("CityLife REST 读取失败，请检查服务状态")
+                        self._send_json(500, {"ok": False, "error": "读取失败，请检查服务状态"})
                     return
-                parsed = urlparse(self.path)
+                if self.command != "POST":
+                    return self.send_error(405)
                 try:
-                    if parsed.path in ("/tavern", "/trpg") or parsed.path.startswith("/tavern/avatar/"):
-                        if not self._allow_table_app():
-                            return self._send_json(403, {"ok": False, "error": "forbidden"})
-                    qs = parse_qs(parsed.query, encoding="utf-8", errors="strict",
-                                  keep_blank_values=parsed.path == "/economy")
-                    if parsed.path in {"/", "/panel"} or parsed.path.startswith("/panel/"):
-                        self._panel(parsed.path)
-                    elif parsed.path in ("/tavern", "/trpg"):
-                        cid = qs.get("character_id", [""])[0]
-                        app = trpg if parsed.path == "/trpg" else tavern
-                        self._send_json(200, dict(ok=True, **app.snapshot(engine.storage, cid)))
-                    elif parsed.path.startswith("/tavern/avatar/"):
-                        name = parsed.path[len("/tavern/avatar/"):]
-                        folder = Path(engine.data_dir).resolve() / "tavern_cards"
-                        file = folder / name
-                        if (parsed.params or not re.fullmatch(r"[0-9a-f]{32}\.png", name)
-                                or file.resolve() != file or not file.is_file()):
-                            return self._send_json(404, {"ok": False, "error": "封面不存在"})
-                        raw = file.read_bytes()
-                        self.send_response(200)
-                        self.send_header("Content-Type", "image/png")
-                        self.send_header("X-Content-Type-Options", "nosniff")
-                        self.send_header("Content-Length", str(len(raw)))
-                        self.end_headers()
-                        self.wfile.write(raw)
-                    elif parsed.path == "/plan/status":
-                        job = server.jobs.get((qs.get("id") or [""])[0])
-                        if job is None:
-                            self._send_json(404, {"error": "任务已过期，请刷新查看已保存的剧本"})
-                        else:
-                            self._send_json(200, job)
-                    elif parsed.path == "/settings":
-                        self._send_json(200, {"ok": True, "settings": engine.get_panel_settings()})
-                    elif parsed.path == "/owner_schedule":
-                        from .city_calendar import festival_panel
-                        self._send_json(200, {
-                            "ok": True,
-                            "today_date": now_in_tz(engine.tz_name).strftime("%Y-%m-%d"),
-                            "owner_schedule": engine.get_owner_schedule().to_dict(),
-                            "festivals": festival_panel(engine.storage),
-                        })
-                    elif parsed.path == "/career":
-                        cid = (qs.get("character_id") or ["hajimi"])[0]
-                        self._send_json(200, {"ok": True, **engine.get_career_panel_state(cid)})
-                    elif parsed.path == "/travel/resolve":
-                        query = (qs.get("query") or qs.get("q") or qs.get("destination_name") or [""])[0]
-                        destination = engine.resolve_destination(query)
-                        self._send_json(200, {"ok": True, "destination": destination})
-                    elif parsed.path == "/economy":
-                        cid = (qs.get("character_id") or ["hajimi"])[0] or "hajimi"
-                        if any(len(qs.get(k, [])) > 1 for k in ("limit","before","character_id")):
-                            raise ValueError("钱包参数不可重复")
-                        limit = int(qs["limit"][0]) if "limit" in qs else None
-                        before = int(qs["before"][0]) if "before" in qs else None
-                        if (limit is not None and not 1 <= limit <= 100) or (before is not None and limit is None):
-                            raise ValueError("分页需指定 1 到 100 条")
-                        self._send_json(200, _economy_payload(cid,limit,before))
-                    elif parsed.path == "/transports":
-                        self._send_json(200, _transports_payload((qs.get("character_id") or ["hajimi"])[0]))
-                    elif parsed.path == "/healthz":
-                        self._send_json(200, {"ok": True, "service": "city_life_engine"})
-                    elif parsed.path == "/week/summary":
-                        cid = (qs.get("character_id") or ["hajimi"])[0]
-                        start = (qs.get("week_start") or [""])[0]
-                        self._send_json(200, {"ok": True, "summary": engine.week_summary(cid, start or None)})
-                    elif parsed.path == "/state":
-                        cid = (qs.get("character_id") or ["hajimi"])[0]
-                        self._send_json(200, engine.get_structured_widget_state(cid))
-                    elif parsed.path == "/map":
-                        cmap = engine.ensure_default_city_map()
-                        self._send_json(200, {"ok": True, "city_map": cmap.to_dict()})
-                    elif parsed.path == "/tea_house/status":
-                        gid = (qs.get("group_id") or [""])[0]
-                        self._send_json(200, {"ok": True, "status": engine.tea_house.status(gid)})
-                    elif parsed.path == "/media":
-                        self._media(qs)
-                    elif parsed.path == "/comics":
-                        from .comic_studio import list_candidate_events, list_comics, list_shared_comics
-                        from .image_quota import resolve_quota_limit
-                        cid = (qs.get("character_id") or ["hajimi"])[0]
-                        settings = engine.get_panel_settings()
-                        self._send_json(200, {
-                            "ok": True,
-                            "candidates": list_candidate_events(engine, cid),
-                            "comics": list_comics(engine, cid),
-                            "shared_feed": list_shared_comics(engine, limit=12),
-                            "weekly_limit": resolve_quota_limit(settings, cid, "comic"),
-                        })
-                    elif parsed.path == "/starpost/board":
-                        from .starpost_board import list_board
-                        tag = (qs.get("mood_tag") or [""])[0]
-                        pinned_only = (qs.get("pinned") or ["0"])[0] in ("1", "true")
-                        self._send_json(200, {"ok": True, **list_board(engine, mood_tag=tag, pinned_only=pinned_only)})
-                    elif parsed.path == "/comics/image":
-                        from .comic_studio import safe_comic_image_path
-                        cid = (qs.get("character_id") or [""])[0]
-                        cmid = (qs.get("comic_id") or [""])[0]
-                        fname = (qs.get("file") or [""])[0]
-                        target = safe_comic_image_path(engine, cid, cmid, fname)
-                        if target is None:
-                            self._send_json(404, {"ok": False, "error": "漫画图片不存在"})
-                            return
-                        raw = target.read_bytes()
-                        self.send_response(200)
-                        self.send_header("Content-Type", mimetypes.guess_type(target.name)[0] or "image/png")
-                        self.send_header("Content-Length", str(len(raw)))
-                        self.send_header("Cache-Control", "no-store")
-                        self.end_headers()
-                        self.wfile.write(raw)
-                    else:
-                        self._panel(parsed.path)
-                except ValueError as exc:
-                    self._send_json(400, {"ok": False, "error": str(exc)})
-                except Exception:
-                    logger.error("CityLife REST 读取失败，请检查服务状态")
-                    self._send_json(500, {"ok": False, "error": "读取失败，请检查服务状态"})
-
-            def do_PATCH(self):
-                if not dispatch(self, server):
-                    self.send_error(405)
-
-            def do_DELETE(self):
-                if not dispatch(self, server):
-                    self.send_error(405)
-
-            def do_POST(self) -> None:  # noqa: N802
-                if self.path=="/api/v2/bookstores":
-                    from .bookstores import handle
-                    return handle(self,server)
-                if self.path=="/api/v2/local-books":
-                    from .local_books import handle
-                    return handle(self,server)
-                if self.path=="/api/v2/post-friends":
-                    from .post_friends import handle
-                    return handle(self,server)
-                if self.path=="/api/v2/bili-mode":
-                    from .bili_mode import handle
-                    return handle(self,server)
-                if self.path == "/api/v2/phone/music/live":
-                    from .music_live import handle
-                    return handle(self, server)
-                if self.path=="/api/v2/real-qq":
-                    from .qq_inbox import handle
-                    return handle(self,server)
-                if dispatch(self, server):
-                    return
-                parsed = urlparse(self.path)
-                try:
-                    if parsed.path in ("/tavern", "/trpg"):
-                        if not self._allow_table_app():
-                            self._send_json(403, {"ok": False, "error": "forbidden"})
-                            # Closing with unread POST data can reset the socket on Windows.
-                            self.close_connection = True
-                            try:
-                                size = int(self.headers.get("Content-Length", "0"))
-                                if 0 < size <= 65536:
-                                    self.connection.settimeout(0.2)
-                                    self.rfile.read1(size)
-                            except (ValueError, OSError):
-                                pass
-                            return
-                        if int(self.headers.get("Content-Length", "0")) > 7 * 1024 * 1024:
-                            return self._send_json(413, {"ok": False, "error": "请求过大"})
-                        panel_fetch = (bool(self.headers.get("Origin"))
-                                       and self.headers.get("Sec-Fetch-Mode") in ("cors", "same-origin")
-                                       and self.headers.get("Sec-Fetch-Dest") == "empty")
-                        handler = trpg_action if parsed.path == "/trpg" else tavern_action
-                        data = self._read_json()
-                        result = handler(engine, data, local_request=True, panel_fetch=panel_fetch)
-                        return self._send_json(200, dict(ok=True, **result))
-                    if parsed.path == "/owner_state/observe":
-                        if not _local_observation_request(self.client_address[0], self.headers.get_all("Origin", [])):
-                            self._discard_small_body()
-                            self._send_json(403, {"ok": False, "updated": False, "error": "forbidden"})
-                            return
-                        if not engine.get_panel_settings()["enable_owner_observation"]:
-                            self._discard_small_body()
-                            self._send_json(403, {"ok": False, "updated": False,
-                                                  "error": "owner_observation_disabled"})
-                            return
-                        fields = observation_fields(self._read_json())
-                        result = fields and OwnerObserverService(engine.storage).update_owner_state(**fields, source="chat")
-                        self._send_json(200, {"ok": True, "updated": bool(result)})
-                        return
-                    data = self._read_json()
+                    if endpoint is None:
+                        return self._send_json(404, {"ok": False, "error": "not found"})
                     life_paths = {
                         "/bank/borrow": "borrow_bank", "/bank/repay": "repay_bank",
                         "/career/apply": "apply_job", "/career/gig": "part_time_gig",
                         "/career/dream": f"{data.get('action')}_dream",
                         "/travel/start": "start_travel",
                     }
-                    if parsed.path == "/career/autonomy_tick":
-                        cid = str(data["character_id"])
-                        result = self._run(
-                            engine.run_autonomous_life_tick(cid, llm_fn=career_llm_fn)
-                        )
-                        self._send_json(200, {"ok": True, "result": result, **engine.get_career_panel_state(cid)})
-                    elif data.get("autonomous") is True and parsed.path in life_paths:
+                    if data.get("autonomous") is True and parsed.path in life_paths:
                         cid = str(data["character_id"])
                         result = engine.execute_life_action(
                             cid, life_paths[parsed.path], data, autonomous=True,
                         )
                         self._send_json(200, {"ok": True, **result, **engine.get_career_panel_state(cid)})
-                    elif parsed.path == "/career/job":
-                        cid = str(data["character_id"])
-                        engine.set_long_term_job(cid, str(data["job_id"]))
-                        payload = {"ok": True, **engine.get_career_panel_state(cid)}
-                        self._send_json(200, payload)
-                    elif parsed.path == "/career/apply":
-                        cid = str(data["character_id"])
-                        legacy_first = ("custom" in data and "custom_job" not in data
-                                        and engine.storage.load_career_state(cid) is None)
-                        result = engine.apply_for_long_term_job(
-                            cid, data.get("job_id"), custom_job=data.get("custom_job", data.get("custom")),
-                        )
-                        panel = engine.get_career_panel_state(cid)
-                        if legacy_first and not result["passed"]:
-                            # 旧 custom 协议首次面试失败时展示旧起点，不回写真实职业。
-                            career = panel["career"]
-                            job = career["jobs"]["office"]
-                            career.update(job_id="office", job_name=job["name"],
-                                          job={"job_id": "office", **job})
-                        self._send_json(200, {"ok": True, **result, **panel})
-                    elif parsed.path == "/career/gig":
-                        cid = str(data["character_id"])
-                        gig = engine.run_part_time_gig(
-                            cid, data.get("job_id"), custom_job=data.get("custom_job", data.get("custom")),
-                        )
-                        payload = {"ok": True, "gig": gig, **engine.get_career_panel_state(cid)}
-                        self._send_json(200, payload)
-                    elif parsed.path == "/career/settle_week":
-                        cid = str(data["character_id"])
-                        settled = engine.settle_week_now(cid, manual=True)
-                        payload = {"ok": True, "settled": settled, **engine.get_career_panel_state(cid)}
-                        self._send_json(200, payload)
-                    elif parsed.path == "/career/dream":
-                        cid = str(data["character_id"])
-                        action = data.get("action")
-                        extra = {}
-                        if action == "switch":
-                            engine.switch_dream_track(cid, str(data["track_id"]))
-                        elif action == "custom" or "custom" in data:
-                            custom = data.get("custom", data)
-                            if not isinstance(custom, dict):
-                                raise ValueError("自定义梦想须为 JSON 对象")
-                            engine.set_custom_dream(cid, custom["name"], float(custom["weekly_rate"]))
-                        elif action == "practice":
-                            engine.practice_dream(cid, float(data.get("hours", 2.0)))
-                        elif action == "attempt":
-                            extra["attempt"] = engine.attempt_dream_breakthrough(
-                                cid, float(data.get("stake", 100.0))
-                            )
-                        else:
-                            raise ValueError("未知梦想操作")
-                        payload = {"ok": True, **extra, **engine.get_career_panel_state(cid)}
-                        self._send_json(200, payload)
-                    elif parsed.path == "/career/imagine":
-                        suggestion = self._run(engine.imagine_career_suggestion(
-                            str(data["character_id"]), str(data["kind"]),
-                            str(data.get("idea") or ""), llm_fn=career_llm_fn,
-                        ))
-                        self._send_json(200, {"ok": True, "suggestion": suggestion})
-                    elif parsed.path in {"/bank/borrow", "/bank/repay"}:
-                        cid = str(data["character_id"])
-                        amount = float(data["amount"])
-                        operation_key = str(data.get("operation_key", ""))
-                        if parsed.path == "/bank/borrow":
-                            engine.borrow_bank(cid, amount, operation_key=operation_key)
-                        elif not engine.repay_bank(cid, amount, operation_key=operation_key):
-                            raise ValueError("当前现金余额不足以偿还这笔银行贷款")
-                        payload = {"ok": True, **engine.get_career_panel_state(cid)}
-                        self._send_json(200, payload)
-                    elif parsed.path == "/travel/start":
-                        cid = str(data["character_id"])
-                        trip = engine.start_travel(
-                            cid,
-                            str(data.get("destination_id") or ""),
-                            str(data["mode"]),
-                            companions=data.get("companions"),
-                            visit_days=int(data.get("visit_days", 2)),
-                            allow_debt=bool(data.get("allow_debt", False)),
-                            destination_name=str(data.get("destination_name") or ""),
-                            destination_data=data.get("destination_data"),
-                            scene_hint_en=str(data.get("scene_hint_en") or ""),
-                        )
-                        payload = {"ok": True, "trip": trip, **engine.get_career_panel_state(cid)}
-                        self._send_json(200, payload)
-                    elif parsed.path == "/v240/place/sync-to-map":
-                        place_id = str(data.get("place_id") or "").strip()
-                        if place_id:
-                            place = server.places.get_place(place_id)
-                        elif isinstance(data.get("place"), dict):
-                            place = dict(data["place"])
-                        else:
-                            raise ValueError("请提供有效的 place_id 或 place 对象")
-                        poi = engine.sync_realworld_place_to_map(place)
-                        self._send_json(200, {"ok": True, "poi": poi})
-                    elif parsed.path == "/v240/home/furniture":
-                        from .home_lifestyle import FURNITURE_CATALOG, list_home_furniture, place_furniture, toggle_furniture
-                        action = str(data.get("action") or "place").strip()
-                        if action not in {"place", "toggle"}:
-                            raise ValueError("不支持的家具操作 action")
-                        zone_id = str(data.get("zone_id") or "living_room").strip()
-                        item_id = str(data.get("item_id") or "").strip()
-                        if not item_id:
-                            raise ValueError("缺少家具 item_id")
-                        owner_id = str(data.get("owner_id") or "").strip()
-                        raw_placed = data.get("placed", True)
-                        if isinstance(raw_placed, str):
-                            placed_val = raw_placed.strip().lower() in {"1", "true", "yes"}
-                        else:
-                            placed_val = bool(raw_placed)
-                        member_ids = [c["character_id"] for c in engine.list_characters()]
-                        with engine.storage._connect(immediate=True) as conn:
-                            if action == "toggle":
-                                toggle_furniture(conn, zone_id, item_id, placed_val)
-                            else:
-                                place_furniture(conn, item_id, zone_id, owner_id=owner_id, acquired_by=str(data.get("acquired_by") or "owner"))
-                            flat_furn = list_home_furniture(conn, member_ids)
-                            grouped_furn = {}
-                            for row in flat_furn:
-                                grouped_furn.setdefault(str(row.get("zone_id") or "living_room"), []).append(row)
-                        self._send_json(200, {"ok": True, "furniture": {"zones": grouped_furn, "items": flat_furn, "catalog": FURNITURE_CATALOG}})
-                    elif parsed.path == "/v240/wardrobe/ootd":
-                        from .wardrobe import list_wardrobe, set_manual_ootd
-                        cid = str(data.get("character_id") or "").strip()
-                        outfit_id = str(data.get("outfit_id") or "").strip()
-                        if not cid or not outfit_id:
-                            raise ValueError("缺少 character_id 或 outfit_id")
-                        day_str = str(data.get("date") or engine._career_now(None).strftime("%Y-%m-%d"))
-                        accessories = data.get("accessories")
-                        with engine.storage._connect(immediate=True) as conn:
-                            ootd = set_manual_ootd(conn, cid, day_str, outfit_id, accessories=accessories)
-                            wardrobe = list_wardrobe(conn, cid, day_str)
-                        try:
-                            engine.comfy.invalidate_after(cid, day_str, f"{day_str}T00:00:00")
-                        except Exception:
-                            pass
-                        self._send_json(200, {"ok": True, "ootd": ootd, "wardrobe": wardrobe})
-                    elif parsed.path == "/v240/wardrobe/acquire":
-                        from .wardrobe import acquire_wardrobe_item, list_wardrobe
-                        cid = str(data.get("character_id") or "").strip()
-                        item_id = str(data.get("item_id") or "").strip()
-                        item_kind = str(data.get("item_kind") or "outfit").strip()
-                        if not cid or not item_id or item_kind not in {"outfit", "accessory"}:
-                            raise ValueError("缺少有效 character_id、item_id 或 item_kind")
-                        day_str = str(data.get("date") or engine._career_now(None).strftime("%Y-%m-%d"))
-                        custom_data = data.get("custom_data") if isinstance(data.get("custom_data"), dict) else None
-                        with engine.storage._connect(immediate=True) as conn:
-                            item = acquire_wardrobe_item(conn, cid, item_id, item_kind=item_kind, custom_data=custom_data)
-                            wardrobe = list_wardrobe(conn, cid, day_str)
-                        self._send_json(200, {"ok": True, "item": item, "wardrobe": wardrobe})
-                    elif parsed.path == "/settings":
-                        settings = engine.update_panel_settings(data.get("patch", data))
-                        self._send_json(200, {"ok": True, "settings": settings})
-                    elif parsed.path == "/festivals":
-                        from .city_calendar import festival_settings, festival_panel
-                        if not isinstance(data,dict) or not {"events","enabled","builtins"} <= data.keys():
-                            raise ValueError("缺少节日设置")
-                        engine.storage.set_setting("festival_calendar", festival_settings(data))
-                        self._send_json(200, {"ok": True, "festivals": festival_panel(engine.storage)})
-                    elif parsed.path == "/owner_schedule":
-                        schedule = engine.save_owner_schedule(_normalise_schedule_payload(data))
-                        self._send_json(200, {
-                            "ok": True,
-                            "today_date": now_in_tz(engine.tz_name).strftime("%Y-%m-%d"),
-                            "owner_schedule": schedule.to_dict(),
-                        })
-                    elif parsed.path == "/economy":
-                        cid = str(data.get("character_id", "hajimi"))
-                        if data.get("action") == "buy_gift":
-                            gift = engine.buy_gift(cid, str(data["poi_id"]), str(data["name"]), str(data.get("note", "")), str(data.get("operation_key", "")))
-                            self._send_json(200, {**_economy_payload(cid,12 if data.get("compact") is True else None), "gift": gift})
-                        else:
-                            patch = dict(data)
-                            if "daily_allowance" in patch and "allowance_daily" not in patch:
-                                patch["allowance_daily"] = patch["daily_allowance"]
-                            engine.update_economy(cid, patch, return_history=False)
-                            self._send_json(200, _economy_payload(cid,12 if data.get("compact") is True else None))
-                    elif parsed.path == "/gifts/deliver":
-                        cid = str(data.get("character_id", "hajimi"))
-                        gift = engine.deliver_gift(cid, str(data["gift_id"]))
-                        self._send_json(200, {**_economy_payload(cid,12 if data.get("compact") is True else None), "gift": gift})
-                    elif parsed.path == "/transports":
-                        if "transports" in data and "modes" not in data:
-                            existing = {m.mode_id: m.to_dict() for m in engine.get_transport_modes()}
-                            converted = []
-                            for row in data["transports"] or []:
-                                if not isinstance(row, dict):
-                                    raise ValueError("交通方式格式无效")
-                                mode_id = str(row.get("mode_id") or row.get("id") or "").strip()
-                                prev = existing.get(mode_id, {})
-                                converted.append({
-                                    "mode_id": mode_id,
-                                    "name": str(row.get("name", prev.get("name", ""))).strip(),
-                                    "speed_kmh": row.get("speed_kmh", prev.get("speed_kmh", 5)),
-                                    "max_distance_km": row.get("max_distance_km", row.get("max_walk_km", prev.get("max_distance_km", 1.5))),
-                                    "base_cost": row.get("base_cost", row.get("cost", prev.get("base_cost", 0))),
-                                    "cost_per_km": row.get("cost_per_km", prev.get("cost_per_km", 0)),
-                                    "wait_minutes": row.get("wait_minutes", prev.get("wait_minutes", 0)),
-                                    "rain_allowed": bool(row.get("rain_allowed", row.get("rain_available", prev.get("rain_allowed", True)))),
-                                    "enabled": bool(row.get("enabled", prev.get("enabled", True))),
-                                    "preferred_station": str(row.get("preferred_station", prev.get("preferred_station", ""))),
-                                })
-                            modes = engine.save_transport_modes({"modes": converted})
-                        else:
-                            modes = engine.save_transport_modes(data)
-                        self._send_json(200, _transports_payload(data.get("character_id", "hajimi"), modes))
-                    elif parsed.path == "/map/auto_import":
-                        cmap = self._run(engine.auto_import_map_by_address(
-                            str(data.get("address_or_city", data.get("address", ""))),
-                            data.get("radius_km", 4.0), data.get("amap_web_key")))
-                        self._send_json(200, {"ok": True, "city_map": cmap.to_dict()})
-                    elif parsed.path == "/map/poi":
-                        poi = engine.upsert_poi(data.get("poi", data), set_home=bool(data.get("set_home", False)))
-                        self._send_json(200, {"ok": True, "poi": poi.to_dict(),
-                                             "city_map": engine.ensure_default_city_map().to_dict()})
-                    elif parsed.path == "/map/poi/delete":
-                        deleted = engine.delete_poi(str(data["poi_id"]))
-                        self._send_json(200, {"ok": True, "deleted": deleted,
-                                             "city_map": engine.ensure_default_city_map().to_dict()})
-                    elif parsed.path == "/week/summary":
-                        cid = str(data.get("character_id") or "hajimi")
-                        start = data.get("week_start")
-                        summary = engine.week_summary(
-                            cid, str(start) if start else None
-                        )
-                        self._send_json(200, {"ok": True, "summary": summary})
-                    elif parsed.path in {"/plan/generate", "/plan/start"}:
-                        ids = data.get("character_ids", [data.get("character_id", "hajimi")])
-                        if not isinstance(ids, list) or not ids or not all(isinstance(cid, str) and cid.strip() for cid in ids):
-                            raise ValueError("请提供角色 ID 列表")
-                        with_images = data.get("with_images")
-                        if with_images is not None:
-                            with_images = bool(with_images)
-                        ids = list(dict.fromkeys(ids))
-                        date = data.get("date") or now_in_tz(engine.tz_name).date().isoformat()
-                        review = bool(data.get("review_only"))
-                        retry = bool(data.get("retry")) or review
-                        if retry and len(ids) != 1:
-                            raise ValueError("请指定一位伙伴重试")
-
-                        async def generate(report):
-                            result = await engine.plan_for_date(
-                                ids, target_date=date, llm_fn=career_llm_fn,
-                                prepare_images=with_images, progress=report,
-                                run_autonomy=False if retry else None, review_only=review,
-                            )
-                            return result
-
-                        if parsed.path == "/plan/start":
-                            async def summary(report):
-                                result = await generate(report)
-                                return {"date": date, "saved": list(result["plans"]),
-                                        "preserved_until": result.get("preserved_until",{}),
-                                        "issues": result["issues"], "requested": ids,
-                                        "stamps": {cid:p.get("generated_at","") for cid,p in result["plans"].items()},
-                                        "images": result["rendered_images"],
-                                        "image_failed": bool(result.get("image_error"))}
-                            self._send_json(202, server.jobs.start(loop, summary))
-                        else:
-                            result = self._run(generate(lambda cid, stage: None))
-                            self._send_json(200, {"ok": True, **result})
-                    elif parsed.path == "/plan/unexpected_event":
-                        result = self._run(engine.trigger_unexpected_event(
-                            str(data["character_id"]), llm_fn=career_llm_fn,
-                            force=data.get("force") is True,
-                        ))
-                        self._send_json(200, {"ok": True, **result})
-                    elif parsed.path == "/plan/reject":
-                        ok, message, plan = self._run(engine.reject_tomorrow_plan(
-                            str(data.get("character_id", "hajimi")), str(data.get("feedback", "")),
-                            target_date=data.get("date")))
-                        self._send_json(200, {"ok": ok, "message": message, "plan": plan.to_dict() if plan else None})
-                    elif parsed.path == "/backup":
-                        self._send_json(200, {"ok": True, "backup_path": str(engine.run_backup())})
-                    elif parsed.path == "/tea_house/claim":
-                        allowed, reason, info = engine.tea_house.acquire_post_slot(
-                            group_id=str(data.get("group_id", "")),
-                            character_id=str(data.get("character_id", "")),
-                            slot_key=str(data.get("slot_key", "")),
-                            content=str(data.get("content", "")),
-                        )
-                        self._send_json(
-                            200, {"ok": True, "allowed": allowed, "reason": reason, "info": info}
-                        )
-                    elif parsed.path == "/tea_house/release":
-                        released = engine.tea_house.release_post_slot(
-                            str(data.get("group_id", "")), str(data.get("slot_key", ""))
-                        )
-                        self._send_json(200, {"ok": released, "released": released})
-                    elif parsed.path == "/schedule/adjust":
-                        ok, msg, detail = engine.adjust_today_from_chat(
-                            character_id=str(data["character_id"]),
-                            poi_name=str(data["poi_name"]),
-                            new_activity=str(data.get("new_activity", "")),
-                        )
-                        self._send_json(200, {"ok": ok, "message": msg, "detail": detail})
-                    elif parsed.path == "/memory/record":
-                        ok, info = engine.memory.record_long_term_memory(
-                            character_id=str(data["character_id"]),
-                            category=str(data.get("category", "location")),
-                            event_type=str(data.get("event_type", "")),
-                            summary=str(data.get("summary", "")),
-                            poi_id=str(data.get("poi_id", "")),
-                            dedup_key=str(data.get("dedup_key", "")),
-                        )
-                        self._send_json(200, {"ok": ok, "message": info})
-                    elif parsed.path == "/map/save":
-                        cmap = CityMap.from_dict(data["city_map"])
-                        saved = engine.save_city_map(cmap, owner_edit=True)
-                        self._send_json(200, {"ok": True, "city_map": saved.to_dict()})
-                    elif parsed.path == "/meetup/precheck":
-                        res = engine.run_pre_meetup_checks()
-                        self._send_json(200, {"ok": True, "results": res})
-                    elif parsed.path == "/weather/refresh":
-                        fut = asyncio.run_coroutine_threadsafe(
-                            engine.refresh_weather(
-                                target_date=data.get("date"),
-                                calibrate=bool(data.get("calibrate", False)),
-                            ),
-                            loop,
-                        )
-                        snap = fut.result(timeout=20)
-                        self._send_json(200, {"ok": True, "weather": snap.to_dict()})
-                    elif parsed.path == "/comics":
-                        from .comic_studio import (
-                            compose_comic_image, create_draft_with_llm, delete_comic, get_comic,
-                            redraw_panel, render_comic, share_comic, update_draft,
-                        )
-                        cid = str(data.get("character_id") or "hajimi")
-                        action = str(data.get("action") or "").strip()
-                        if action == "draft":
-                            comic = self._run(create_draft_with_llm(
-                                engine, cid,
-                                event_id=str(data.get("event_id") or ""),
-                                title=str(data.get("title") or ""),
-                                summary=str(data.get("summary") or ""),
-                                layout=str(data.get("layout") or "2x2"),
-                                mode=str(data.get("mode") or "four_panel"),
-                                backend=str(data.get("backend") or ""),
-                                comic_style=str(data.get("comic_style") or "cel"),
-                                bubble_mode=str(data.get("bubble_mode") or "outside"),
-                                llm_fn=career_llm_fn,
-                            ))
-                            self._send_json(200, {"ok": True, "comic": comic})
-                        elif action == "update":
-                            comic = update_draft(engine, cid, str(data["comic_id"]), dict(data.get("patch") or data))
-                            self._send_json(200, {"ok": True, "comic": comic})
-                        elif action == "render":
-                            res = render_comic(engine, cid, str(data["comic_id"]), resume=bool(data.get("resume", True)))
-                            self._send_json(200, res)
-                        elif action == "redraw_panel":
-                            res = redraw_panel(engine, cid, str(data["comic_id"]), int(data["panel_index"]))
-                            self._send_json(200, res)
-                        elif action == "compose":
-                            compose_comic_image(engine, cid, str(data["comic_id"]))
-                            self._send_json(200, {"ok": True, "comic": get_comic(engine, cid, str(data["comic_id"]))})
-                        elif action == "share":
-                            res = share_comic(
-                                engine, cid, str(data["comic_id"]),
-                                target=str(data.get("target") or "city_feed"),
-                                note=str(data.get("note") or ""),
-                            )
-                            self._send_json(200, res)
-                        elif action == "delete":
-                            deleted = delete_comic(engine, cid, str(data["comic_id"]))
-                            self._send_json(200, {"ok": True, "deleted": deleted})
-                        else:
-                            raise ValueError("不支持的漫画操作 action")
-                    elif parsed.path == "/starpost/board":
-                        from .starpost_board import (
-                            add_owner_followup, create_post, delete_post, invite_listener_reply,
-                            list_board, save_post_to_memory, toggle_pin, unseal_capsule,
-                        )
-                        action = str(data.get("action") or "").strip()
-                        if action == "post":
-                            post = create_post(
-                                engine,
-                                content=str(data.get("content") or ""),
-                                mood_tag=str(data.get("mood_tag") or "碎碎念"),
-                                lamp_mode=bool(data.get("lamp_mode", False)),
-                                allow_idle_check=bool(data.get("allow_idle_check", True)),
-                                unlock_date=str(data.get("unlock_date") or ""),
-                                unlock_listener=str(data.get("unlock_listener") or ""),
-                                comic_ref=data.get("comic_ref") if isinstance(data.get("comic_ref"), dict) else None,
-                            )
-                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
-                        elif action == "invite_reply":
-                            post = self._run(invite_listener_reply(
-                                engine, str(data["post_id"]), str(data["character_id"]), llm_fn=career_llm_fn,
-                            ))
-                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
-                        elif action == "owner_reply":
-                            post = add_owner_followup(engine, str(data["post_id"]), str(data.get("text") or ""))
-                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
-                        elif action == "pin":
-                            post = toggle_pin(engine, str(data["post_id"]))
-                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
-                        elif action == "unseal":
-                            post = unseal_capsule(engine, str(data["post_id"]))
-                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
-                        elif action == "save_memory":
-                            post = save_post_to_memory(engine, str(data["post_id"]), str(data["character_id"]))
-                            self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
-                        elif action == "delete":
-                            deleted = delete_post(engine, str(data["post_id"]))
-                            self._send_json(200, {"ok": True, "deleted": deleted, **list_board(engine)})
-                        else:
-                            raise ValueError("不支持的星邮留言板操作 action")
-                    elif parsed.path == "/media/ensure":
-                        cid = str(data.get("character_id", "hajimi"))
-                        date_val = str(data.get("date") or now_in_tz(engine.tz_name).strftime("%Y-%m-%d"))
-                        blk = data.get("block") or {}
-                        weather_desc = str(data.get("weather_summary") or "")
-                        allow_render = bool(data.get("allow_render", True))
-                        mood_ctx = engine._fetch_emotion_mood_hint(cid)
-                        render = engine.comfy.ensure_block_image_result(
-                            cid,
-                            date_val,
-                            blk,
-                            weather_desc,
-                            settings=engine.get_panel_settings(),
-                            now_dt=now_in_tz(engine.tz_name),
-                            allow_render=allow_render,
-                            mood_context=mood_ctx,
-                        )
-                        path = render["path"]
-                        rel_url = ""
-                        if path and path.is_relative_to((engine.data_dir / "daily_cache" / date_val).resolve()):
-                            rel_url = f"/media?date={date_val}&character_id={cid}&file={path.name}"
-                        self._send_json(200, {
-                            "ok": True,
-                            "image_url": rel_url,
-                            "render_status": render["render_status"], "reason": render["reason"],
-                            "local_path": str(path) if path else "",
-                        })
-                    else:
-                        self._send_json(404, {"ok": False, "error": "not found"})
+                        return
+                    return getattr(self, endpoint)(parsed, data)
                 except (ValueError, KeyError, TypeError) as exc:
                     self._send_json(400, {"ok": False, "error": str(exc)})
                 except Exception:
                     logger.error("CityLife REST 操作失败，请检查网络或服务状态")
                     self._send_json(500, {"ok": False, "error": "操作失败，请检查网络或服务状态后重试"})
+
+            def _get_healthz(self, parsed, qs):
+                self._send_json(200, {"ok": True, "service": "city_life_engine"})
+
+            def _get_state(self, parsed, qs):
+                cid = (qs.get("character_id") or ["hajimi"])[0]
+                self._send_json(200, engine.get_structured_widget_state(cid))
+
+            def _post_owner_state_observe(self, parsed, data):
+                if not engine.get_panel_settings()["enable_owner_observation"]:
+                    self._send_json(403, {"ok": False, "updated": False,
+                                          "error": "owner_observation_disabled"})
+                    return
+                fields = observation_fields(data)
+                result = fields and OwnerObserverService(engine.storage).update_owner_state(**fields, source="chat")
+                self._send_json(200, {"ok": True, "updated": bool(result)})
+
+            def _post_backup(self, parsed, data):
+                self._send_json(200, {"ok": True, "backup_path": str(engine.run_backup())})
+
+            def _post_memory_record(self, parsed, data):
+                ok, info = engine.memory.record_long_term_memory(
+                    character_id=str(data["character_id"]),
+                    category=str(data.get("category", "location")),
+                    event_type=str(data.get("event_type", "")),
+                    summary=str(data.get("summary", "")),
+                    poi_id=str(data.get("poi_id", "")),
+                    dedup_key=str(data.get("dedup_key", "")),
+                )
+                self._send_json(200, {"ok": ok, "message": info})
+
+            def _get_settings(self, parsed, qs):
+                self._send_json(200, {"ok": True, "settings": engine.get_panel_settings()})
+
+            def _post_settings(self, parsed, data):
+                settings = engine.update_panel_settings(data.get("patch", data))
+                self._send_json(200, {"ok": True, "settings": settings})
+
+            def _get_plan_status(self, parsed, qs):
+                job = server.jobs.get((qs.get("id") or [""])[0])
+                if job is None:
+                    self._send_json(404, {"error": "任务已过期，请刷新查看已保存的剧本"})
+                else:
+                    self._send_json(200, job)
+
+            def _get_owner_schedule(self, parsed, qs):
+                from .city_calendar import festival_panel
+                self._send_json(200, {
+                    "ok": True,
+                    "today_date": now_in_tz(engine.tz_name).strftime("%Y-%m-%d"),
+                    "owner_schedule": engine.get_owner_schedule().to_dict(),
+                    "festivals": festival_panel(engine.storage),
+                })
+
+            def _get_travel_resolve(self, parsed, qs):
+                query = (qs.get("query") or qs.get("q") or qs.get("destination_name") or [""])[0]
+                destination = engine.resolve_destination(query)
+                self._send_json(200, {"ok": True, "destination": destination})
+
+            def _get_transports(self, parsed, qs):
+                self._send_json(200, _transports_payload((qs.get("character_id") or ["hajimi"])[0]))
+
+            def _get_week_summary(self, parsed, qs):
+                cid = (qs.get("character_id") or ["hajimi"])[0]
+                start = (qs.get("week_start") or [""])[0]
+                self._send_json(200, {"ok": True, "summary": engine.week_summary(cid, start or None)})
+
+            def _get_map(self, parsed, qs):
+                cmap = engine.ensure_default_city_map()
+                self._send_json(200, {"ok": True, "city_map": cmap.to_dict()})
+
+            def _post_travel_start(self, parsed, data):
+                cid = str(data["character_id"])
+                trip = engine.start_travel(
+                    cid,
+                    str(data.get("destination_id") or ""),
+                    str(data["mode"]),
+                    companions=data.get("companions"),
+                    visit_days=int(data.get("visit_days", 2)),
+                    allow_debt=bool(data.get("allow_debt", False)),
+                    destination_name=str(data.get("destination_name") or ""),
+                    destination_data=data.get("destination_data"),
+                    scene_hint_en=str(data.get("scene_hint_en") or ""),
+                )
+                payload = {"ok": True, "trip": trip, **engine.get_career_panel_state(cid)}
+                self._send_json(200, payload)
+
+            def _post_v240_place_sync_to_map(self, parsed, data):
+                place_id = str(data.get("place_id") or "").strip()
+                if place_id:
+                    place = server.places.get_place(place_id)
+                elif isinstance(data.get("place"), dict):
+                    place = dict(data["place"])
+                else:
+                    raise ValueError("请提供有效的 place_id 或 place 对象")
+                poi = engine.sync_realworld_place_to_map(place)
+                self._send_json(200, {"ok": True, "poi": poi})
+
+            def _post_festivals(self, parsed, data):
+                from .city_calendar import festival_settings, festival_panel
+                if not isinstance(data,dict) or not {"events","enabled","builtins"} <= data.keys():
+                    raise ValueError("缺少节日设置")
+                engine.storage.set_setting("festival_calendar", festival_settings(data))
+                self._send_json(200, {"ok": True, "festivals": festival_panel(engine.storage)})
+
+            def _post_owner_schedule(self, parsed, data):
+                schedule = engine.save_owner_schedule(_normalise_schedule_payload(data))
+                self._send_json(200, {
+                    "ok": True,
+                    "today_date": now_in_tz(engine.tz_name).strftime("%Y-%m-%d"),
+                    "owner_schedule": schedule.to_dict(),
+                })
+
+            def _post_transports(self, parsed, data):
+                if "transports" in data and "modes" not in data:
+                    existing = {m.mode_id: m.to_dict() for m in engine.get_transport_modes()}
+                    converted = []
+                    for row in data["transports"] or []:
+                        if not isinstance(row, dict):
+                            raise ValueError("交通方式格式无效")
+                        mode_id = str(row.get("mode_id") or row.get("id") or "").strip()
+                        prev = existing.get(mode_id, {})
+                        converted.append({
+                            "mode_id": mode_id,
+                            "name": str(row.get("name", prev.get("name", ""))).strip(),
+                            "speed_kmh": row.get("speed_kmh", prev.get("speed_kmh", 5)),
+                            "max_distance_km": row.get("max_distance_km", row.get("max_walk_km", prev.get("max_distance_km", 1.5))),
+                            "base_cost": row.get("base_cost", row.get("cost", prev.get("base_cost", 0))),
+                            "cost_per_km": row.get("cost_per_km", prev.get("cost_per_km", 0)),
+                            "wait_minutes": row.get("wait_minutes", prev.get("wait_minutes", 0)),
+                            "rain_allowed": bool(row.get("rain_allowed", row.get("rain_available", prev.get("rain_allowed", True)))),
+                            "enabled": bool(row.get("enabled", prev.get("enabled", True))),
+                            "preferred_station": str(row.get("preferred_station", prev.get("preferred_station", ""))),
+                        })
+                    modes = engine.save_transport_modes({"modes": converted})
+                else:
+                    modes = engine.save_transport_modes(data)
+                self._send_json(200, _transports_payload(data.get("character_id", "hajimi"), modes))
+
+            def _post_map_auto_import(self, parsed, data):
+                cmap = self._run(engine.auto_import_map_by_address(
+                    str(data.get("address_or_city", data.get("address", ""))),
+                    data.get("radius_km", 4.0), data.get("amap_web_key")))
+                self._send_json(200, {"ok": True, "city_map": cmap.to_dict()})
+
+            def _post_map_poi(self, parsed, data):
+                poi = engine.upsert_poi(data.get("poi", data), set_home=bool(data.get("set_home", False)))
+                self._send_json(200, {"ok": True, "poi": poi.to_dict(),
+                                     "city_map": engine.ensure_default_city_map().to_dict()})
+
+            def _post_map_poi_delete(self, parsed, data):
+                deleted = engine.delete_poi(str(data["poi_id"]))
+                self._send_json(200, {"ok": True, "deleted": deleted,
+                                     "city_map": engine.ensure_default_city_map().to_dict()})
+
+            def _post_week_summary(self, parsed, data):
+                cid = str(data.get("character_id") or "hajimi")
+                start = data.get("week_start")
+                summary = engine.week_summary(
+                    cid, str(start) if start else None
+                )
+                self._send_json(200, {"ok": True, "summary": summary})
+
+            def _post_plan(self, parsed, data):
+                ids = data.get("character_ids", [data.get("character_id", "hajimi")])
+                if not isinstance(ids, list) or not ids or not all(isinstance(cid, str) and cid.strip() for cid in ids):
+                    raise ValueError("请提供角色 ID 列表")
+                with_images = data.get("with_images")
+                if with_images is not None:
+                    with_images = bool(with_images)
+                ids = list(dict.fromkeys(ids))
+                date = data.get("date") or now_in_tz(engine.tz_name).date().isoformat()
+                review = bool(data.get("review_only"))
+                retry = bool(data.get("retry")) or review
+                if retry and len(ids) != 1:
+                    raise ValueError("请指定一位伙伴重试")
+
+                async def generate(report):
+                    result = await engine.plan_for_date(
+                        ids, target_date=date, llm_fn=career_llm_fn,
+                        prepare_images=with_images, progress=report,
+                        run_autonomy=False if retry else None, review_only=review,
+                    )
+                    return result
+
+                if parsed.path == "/plan/start":
+                    async def summary(report):
+                        result = await generate(report)
+                        return {"date": date, "saved": list(result["plans"]),
+                                "preserved_until": result.get("preserved_until",{}),
+                                "issues": result["issues"], "requested": ids,
+                                "stamps": {cid:p.get("generated_at","") for cid,p in result["plans"].items()},
+                                "images": result["rendered_images"],
+                                "image_failed": bool(result.get("image_error"))}
+                    self._send_json(202, server.jobs.start(loop, summary))
+                else:
+                    result = self._run(generate(lambda cid, stage: None))
+                    self._send_json(200, {"ok": True, **result})
+
+            def _post_plan_unexpected_event(self, parsed, data):
+                result = self._run(engine.trigger_unexpected_event(
+                    str(data["character_id"]), llm_fn=career_llm_fn,
+                    force=data.get("force") is True,
+                ))
+                self._send_json(200, {"ok": True, **result})
+
+            def _post_plan_reject(self, parsed, data):
+                ok, message, plan = self._run(engine.reject_tomorrow_plan(
+                    str(data.get("character_id", "hajimi")), str(data.get("feedback", "")),
+                    target_date=data.get("date")))
+                self._send_json(200, {"ok": ok, "message": message, "plan": plan.to_dict() if plan else None})
+
+            def _post_schedule_adjust(self, parsed, data):
+                ok, msg, detail = engine.adjust_today_from_chat(
+                    character_id=str(data["character_id"]),
+                    poi_name=str(data["poi_name"]),
+                    new_activity=str(data.get("new_activity", "")),
+                )
+                self._send_json(200, {"ok": ok, "message": msg, "detail": detail})
+
+            def _post_map_save(self, parsed, data):
+                cmap = CityMap.from_dict(data["city_map"])
+                saved = engine.save_city_map(cmap, owner_edit=True)
+                self._send_json(200, {"ok": True, "city_map": saved.to_dict()})
+
+            def _post_weather_refresh(self, parsed, data):
+                fut = asyncio.run_coroutine_threadsafe(
+                    engine.refresh_weather(
+                        target_date=data.get("date"),
+                        calibrate=bool(data.get("calibrate", False)),
+                    ),
+                    loop,
+                )
+                snap = fut.result(timeout=20)
+                self._send_json(200, {"ok": True, "weather": snap.to_dict()})
+
+            def _get_career(self, parsed, qs):
+                cid = (qs.get("character_id") or ["hajimi"])[0]
+                self._send_json(200, {"ok": True, **engine.get_career_panel_state(cid)})
+
+            def _get_economy(self, parsed, qs):
+                cid = (qs.get("character_id") or ["hajimi"])[0] or "hajimi"
+                if any(len(qs.get(k, [])) > 1 for k in ("limit","before","character_id")):
+                    raise ValueError("钱包参数不可重复")
+                limit = int(qs["limit"][0]) if "limit" in qs else None
+                before = int(qs["before"][0]) if "before" in qs else None
+                if (limit is not None and not 1 <= limit <= 100) or (before is not None and limit is None):
+                    raise ValueError("分页需指定 1 到 100 条")
+                self._send_json(200, _economy_payload(cid,limit,before))
+
+            def _post_career_autonomy_tick(self, parsed, data):
+                cid = str(data["character_id"])
+                result = self._run(
+                    engine.run_autonomous_life_tick(cid, llm_fn=career_llm_fn)
+                )
+                self._send_json(200, {"ok": True, "result": result, **engine.get_career_panel_state(cid)})
+
+            def _post_career_job(self, parsed, data):
+                cid = str(data["character_id"])
+                engine.set_long_term_job(cid, str(data["job_id"]))
+                payload = {"ok": True, **engine.get_career_panel_state(cid)}
+                self._send_json(200, payload)
+
+            def _post_career_apply(self, parsed, data):
+                cid = str(data["character_id"])
+                legacy_first = ("custom" in data and "custom_job" not in data
+                                and engine.storage.load_career_state(cid) is None)
+                result = engine.apply_for_long_term_job(
+                    cid, data.get("job_id"), custom_job=data.get("custom_job", data.get("custom")),
+                )
+                panel = engine.get_career_panel_state(cid)
+                if legacy_first and not result["passed"]:
+                    # 旧 custom 协议首次面试失败时展示旧起点，不回写真实职业。
+                    career = panel["career"]
+                    job = career["jobs"]["office"]
+                    career.update(job_id="office", job_name=job["name"],
+                                  job={"job_id": "office", **job})
+                self._send_json(200, {"ok": True, **result, **panel})
+
+            def _post_career_gig(self, parsed, data):
+                cid = str(data["character_id"])
+                gig = engine.run_part_time_gig(
+                    cid, data.get("job_id"), custom_job=data.get("custom_job", data.get("custom")),
+                )
+                payload = {"ok": True, "gig": gig, **engine.get_career_panel_state(cid)}
+                self._send_json(200, payload)
+
+            def _post_career_settle_week(self, parsed, data):
+                cid = str(data["character_id"])
+                settled = engine.settle_week_now(cid, manual=True)
+                payload = {"ok": True, "settled": settled, **engine.get_career_panel_state(cid)}
+                self._send_json(200, payload)
+
+            def _post_career_dream(self, parsed, data):
+                cid = str(data["character_id"])
+                action = data.get("action")
+                extra = {}
+                if action == "switch":
+                    engine.switch_dream_track(cid, str(data["track_id"]))
+                elif action == "custom" or "custom" in data:
+                    custom = data.get("custom", data)
+                    if not isinstance(custom, dict):
+                        raise ValueError("自定义梦想须为 JSON 对象")
+                    engine.set_custom_dream(cid, custom["name"], float(custom["weekly_rate"]))
+                elif action == "practice":
+                    engine.practice_dream(cid, float(data.get("hours", 2.0)))
+                elif action == "attempt":
+                    extra["attempt"] = engine.attempt_dream_breakthrough(
+                        cid, float(data.get("stake", 100.0))
+                    )
+                else:
+                    raise ValueError("未知梦想操作")
+                payload = {"ok": True, **extra, **engine.get_career_panel_state(cid)}
+                self._send_json(200, payload)
+
+            def _post_career_imagine(self, parsed, data):
+                suggestion = self._run(engine.imagine_career_suggestion(
+                    str(data["character_id"]), str(data["kind"]),
+                    str(data.get("idea") or ""), llm_fn=career_llm_fn,
+                ))
+                self._send_json(200, {"ok": True, "suggestion": suggestion})
+
+            def _post_bank(self, parsed, data):
+                cid = str(data["character_id"])
+                amount = float(data["amount"])
+                operation_key = str(data.get("operation_key", ""))
+                if parsed.path == "/bank/borrow":
+                    engine.borrow_bank(cid, amount, operation_key=operation_key)
+                elif not engine.repay_bank(cid, amount, operation_key=operation_key):
+                    raise ValueError("当前现金余额不足以偿还这笔银行贷款")
+                payload = {"ok": True, **engine.get_career_panel_state(cid)}
+                self._send_json(200, payload)
+
+            def _post_v240_wardrobe_acquire(self, parsed, data):
+                from .wardrobe import acquire_wardrobe_item, list_wardrobe
+                cid = str(data.get("character_id") or "").strip()
+                item_id = str(data.get("item_id") or "").strip()
+                item_kind = str(data.get("item_kind") or "outfit").strip()
+                if not cid or not item_id or item_kind not in {"outfit", "accessory"}:
+                    raise ValueError("缺少有效 character_id、item_id 或 item_kind")
+                day_str = str(data.get("date") or engine._career_now(None).strftime("%Y-%m-%d"))
+                custom_data = data.get("custom_data") if isinstance(data.get("custom_data"), dict) else None
+                with engine.storage._connect(immediate=True) as conn:
+                    item = acquire_wardrobe_item(conn, cid, item_id, item_kind=item_kind, custom_data=custom_data)
+                    wardrobe = list_wardrobe(conn, cid, day_str)
+                self._send_json(200, {"ok": True, "item": item, "wardrobe": wardrobe})
+
+            def _post_economy(self, parsed, data):
+                cid = str(data.get("character_id", "hajimi"))
+                if data.get("action") == "buy_gift":
+                    gift = engine.buy_gift(cid, str(data["poi_id"]), str(data["name"]), str(data.get("note", "")), str(data.get("operation_key", "")))
+                    self._send_json(200, {**_economy_payload(cid,12 if data.get("compact") is True else None), "gift": gift})
+                else:
+                    patch = dict(data)
+                    if "daily_allowance" in patch and "allowance_daily" not in patch:
+                        patch["allowance_daily"] = patch["daily_allowance"]
+                    engine.update_economy(cid, patch, return_history=False)
+                    self._send_json(200, _economy_payload(cid,12 if data.get("compact") is True else None))
+
+            def _post_gifts_deliver(self, parsed, data):
+                cid = str(data.get("character_id", "hajimi"))
+                gift = engine.deliver_gift(cid, str(data["gift_id"]))
+                self._send_json(200, {**_economy_payload(cid,12 if data.get("compact") is True else None), "gift": gift})
+
+            def _get_media(self, parsed, qs):
+                self._media(qs)
+
+            def _get_comics(self, parsed, qs):
+                from .comic_studio import list_candidate_events, list_comics, list_shared_comics
+                from .image_quota import resolve_quota_limit
+                cid = (qs.get("character_id") or ["hajimi"])[0]
+                settings = engine.get_panel_settings()
+                self._send_json(200, {
+                    "ok": True,
+                    "candidates": list_candidate_events(engine, cid),
+                    "comics": list_comics(engine, cid),
+                    "shared_feed": list_shared_comics(engine, limit=12),
+                    "weekly_limit": resolve_quota_limit(settings, cid, "comic"),
+                })
+
+            def _get_comics_image(self, parsed, qs):
+                from .comic_studio import safe_comic_image_path
+                cid = (qs.get("character_id") or [""])[0]
+                cmid = (qs.get("comic_id") or [""])[0]
+                fname = (qs.get("file") or [""])[0]
+                target = safe_comic_image_path(engine, cid, cmid, fname)
+                if target is None:
+                    self._send_json(404, {"ok": False, "error": "漫画图片不存在"})
+                    return
+                raw = target.read_bytes()
+                self.send_bytes(raw, mimetypes.guess_type(target.name)[0] or "image/png")
+
+            def _post_v240_wardrobe_ootd(self, parsed, data):
+                from .wardrobe import list_wardrobe, set_manual_ootd
+                cid = str(data.get("character_id") or "").strip()
+                outfit_id = str(data.get("outfit_id") or "").strip()
+                if not cid or not outfit_id:
+                    raise ValueError("缺少 character_id 或 outfit_id")
+                day_str = str(data.get("date") or engine._career_now(None).strftime("%Y-%m-%d"))
+                accessories = data.get("accessories")
+                with engine.storage._connect(immediate=True) as conn:
+                    ootd = set_manual_ootd(conn, cid, day_str, outfit_id, accessories=accessories)
+                    wardrobe = list_wardrobe(conn, cid, day_str)
+                try:
+                    engine.comfy.invalidate_after(cid, day_str, f"{day_str}T00:00:00")
+                except Exception:
+                    pass
+                self._send_json(200, {"ok": True, "ootd": ootd, "wardrobe": wardrobe})
+
+            def _post_comics(self, parsed, data):
+                from .comic_studio import (
+                    compose_comic_image, create_draft_with_llm, delete_comic, get_comic,
+                    redraw_panel, render_comic, share_comic, update_draft,
+                )
+                cid = str(data.get("character_id") or "hajimi")
+                action = str(data.get("action") or "").strip()
+                if action == "draft":
+                    comic = self._run(create_draft_with_llm(
+                        engine, cid,
+                        event_id=str(data.get("event_id") or ""),
+                        title=str(data.get("title") or ""),
+                        summary=str(data.get("summary") or ""),
+                        layout=str(data.get("layout") or "2x2"),
+                        mode=str(data.get("mode") or "four_panel"),
+                        backend=str(data.get("backend") or ""),
+                        comic_style=str(data.get("comic_style") or "cel"),
+                        bubble_mode=str(data.get("bubble_mode") or "outside"),
+                        llm_fn=career_llm_fn,
+                    ))
+                    self._send_json(200, {"ok": True, "comic": comic})
+                elif action == "update":
+                    comic = update_draft(engine, cid, str(data["comic_id"]), dict(data.get("patch") or data))
+                    self._send_json(200, {"ok": True, "comic": comic})
+                elif action == "render":
+                    res = render_comic(engine, cid, str(data["comic_id"]), resume=bool(data.get("resume", True)))
+                    self._send_json(200, res)
+                elif action == "redraw_panel":
+                    res = redraw_panel(engine, cid, str(data["comic_id"]), int(data["panel_index"]))
+                    self._send_json(200, res)
+                elif action == "compose":
+                    compose_comic_image(engine, cid, str(data["comic_id"]))
+                    self._send_json(200, {"ok": True, "comic": get_comic(engine, cid, str(data["comic_id"]))})
+                elif action == "share":
+                    res = share_comic(
+                        engine, cid, str(data["comic_id"]),
+                        target=str(data.get("target") or "city_feed"),
+                        note=str(data.get("note") or ""),
+                    )
+                    self._send_json(200, res)
+                elif action == "delete":
+                    deleted = delete_comic(engine, cid, str(data["comic_id"]))
+                    self._send_json(200, {"ok": True, "deleted": deleted})
+                else:
+                    raise ValueError("不支持的漫画操作 action")
+
+            def _post_media_ensure(self, parsed, data):
+                cid = str(data.get("character_id", "hajimi"))
+                date_val = str(data.get("date") or now_in_tz(engine.tz_name).strftime("%Y-%m-%d"))
+                blk = data.get("block") or {}
+                weather_desc = str(data.get("weather_summary") or "")
+                allow_render = bool(data.get("allow_render", True))
+                mood_ctx = engine._fetch_emotion_mood_hint(cid)
+                render = engine.comfy.ensure_block_image_result(
+                    cid,
+                    date_val,
+                    blk,
+                    weather_desc,
+                    settings=engine.get_panel_settings(),
+                    now_dt=now_in_tz(engine.tz_name),
+                    allow_render=allow_render,
+                    mood_context=mood_ctx,
+                )
+                path = render["path"]
+                rel_url = ""
+                if path and path.is_relative_to((engine.data_dir / "daily_cache" / date_val).resolve()):
+                    rel_url = f"/media?date={date_val}&character_id={cid}&file={path.name}"
+                self._send_json(200, {
+                    "ok": True,
+                    "image_url": rel_url,
+                    "render_status": render["render_status"], "reason": render["reason"],
+                    "local_path": str(path) if path else "",
+                })
+
+            def _get_table(self, parsed, qs):
+                cid = qs.get("character_id", [""])[0]
+                app = trpg if parsed.path == "/trpg" else tavern
+                self._send_json(200, dict(ok=True, **app.snapshot(engine.storage, cid)))
+
+            def _get_avatar(self, parsed, qs):
+                name = parsed.path[len("/tavern/avatar/"):]
+                folder = Path(engine.data_dir).resolve() / "tavern_cards"
+                file = folder / name
+                if (parsed.params or not re.fullmatch(r"[0-9a-f]{32}\.png", name)
+                        or file.resolve() != file or not file.is_file()):
+                    return self._send_json(404, {"ok": False, "error": "封面不存在"})
+                raw = file.read_bytes()
+                self.send_bytes(raw, "image/png")
+
+            def _get_tea_house_status(self, parsed, qs):
+                gid = (qs.get("group_id") or [""])[0]
+                self._send_json(200, {"ok": True, "status": engine.tea_house.status(gid)})
+
+            def _get_starpost_board(self, parsed, qs):
+                from .starpost_board import list_board
+                tag = (qs.get("mood_tag") or [""])[0]
+                pinned_only = (qs.get("pinned") or ["0"])[0] in ("1", "true")
+                self._send_json(200, {"ok": True, **list_board(engine, mood_tag=tag, pinned_only=pinned_only)})
+
+            def _post_table(self, parsed, data):
+                panel_fetch = (bool(self.headers.get("Origin"))
+                               and self.headers.get("Sec-Fetch-Mode") in ("cors", "same-origin")
+                               and self.headers.get("Sec-Fetch-Dest") == "empty")
+                handler = trpg_action if parsed.path == "/trpg" else tavern_action
+                result = handler(engine, data, local_request=True, panel_fetch=panel_fetch)
+                return self._send_json(200, dict(ok=True, **result))
+
+            def _post_v240_home_furniture(self, parsed, data):
+                from .home_lifestyle import FURNITURE_CATALOG, list_home_furniture, place_furniture, toggle_furniture
+                action = str(data.get("action") or "place").strip()
+                if action not in {"place", "toggle"}:
+                    raise ValueError("不支持的家具操作 action")
+                zone_id = str(data.get("zone_id") or "living_room").strip()
+                item_id = str(data.get("item_id") or "").strip()
+                if not item_id:
+                    raise ValueError("缺少家具 item_id")
+                owner_id = str(data.get("owner_id") or "").strip()
+                raw_placed = data.get("placed", True)
+                if isinstance(raw_placed, str):
+                    placed_val = raw_placed.strip().lower() in {"1", "true", "yes"}
+                else:
+                    placed_val = bool(raw_placed)
+                member_ids = [c["character_id"] for c in engine.list_characters()]
+                with engine.storage._connect(immediate=True) as conn:
+                    if action == "toggle":
+                        toggle_furniture(conn, zone_id, item_id, placed_val)
+                    else:
+                        place_furniture(conn, item_id, zone_id, owner_id=owner_id, acquired_by=str(data.get("acquired_by") or "owner"))
+                    flat_furn = list_home_furniture(conn, member_ids)
+                    grouped_furn = {}
+                    for row in flat_furn:
+                        grouped_furn.setdefault(str(row.get("zone_id") or "living_room"), []).append(row)
+                self._send_json(200, {"ok": True, "furniture": {"zones": grouped_furn, "items": flat_furn, "catalog": FURNITURE_CATALOG}})
+
+            def _post_tea_house_claim(self, parsed, data):
+                allowed, reason, info = engine.tea_house.acquire_post_slot(
+                    group_id=str(data.get("group_id", "")),
+                    character_id=str(data.get("character_id", "")),
+                    slot_key=str(data.get("slot_key", "")),
+                    content=str(data.get("content", "")),
+                )
+                self._send_json(
+                    200, {"ok": True, "allowed": allowed, "reason": reason, "info": info}
+                )
+
+            def _post_tea_house_release(self, parsed, data):
+                released = engine.tea_house.release_post_slot(
+                    str(data.get("group_id", "")), str(data.get("slot_key", ""))
+                )
+                self._send_json(200, {"ok": released, "released": released})
+
+            def _post_meetup_precheck(self, parsed, data):
+                res = engine.run_pre_meetup_checks()
+                self._send_json(200, {"ok": True, "results": res})
+
+            def _post_starpost_board(self, parsed, data):
+                from .starpost_board import (
+                    add_owner_followup, create_post, delete_post, invite_listener_reply,
+                    list_board, save_post_to_memory, toggle_pin, unseal_capsule,
+                )
+                action = str(data.get("action") or "").strip()
+                if action == "post":
+                    post = create_post(
+                        engine,
+                        content=str(data.get("content") or ""),
+                        mood_tag=str(data.get("mood_tag") or "碎碎念"),
+                        lamp_mode=bool(data.get("lamp_mode", False)),
+                        allow_idle_check=bool(data.get("allow_idle_check", True)),
+                        unlock_date=str(data.get("unlock_date") or ""),
+                        unlock_listener=str(data.get("unlock_listener") or ""),
+                        comic_ref=data.get("comic_ref") if isinstance(data.get("comic_ref"), dict) else None,
+                    )
+                    self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                elif action == "invite_reply":
+                    post = self._run(invite_listener_reply(
+                        engine, str(data["post_id"]), str(data["character_id"]), llm_fn=career_llm_fn,
+                    ))
+                    self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                elif action == "owner_reply":
+                    post = add_owner_followup(engine, str(data["post_id"]), str(data.get("text") or ""))
+                    self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                elif action == "pin":
+                    post = toggle_pin(engine, str(data["post_id"]))
+                    self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                elif action == "unseal":
+                    post = unseal_capsule(engine, str(data["post_id"]))
+                    self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                elif action == "save_memory":
+                    post = save_post_to_memory(engine, str(data["post_id"]), str(data["character_id"]))
+                    self._send_json(200, {"ok": True, "post": post, **list_board(engine)})
+                elif action == "delete":
+                    deleted = delete_post(engine, str(data["post_id"]))
+                    self._send_json(200, {"ok": True, "deleted": deleted, **list_board(engine)})
+                else:
+                    raise ValueError("不支持的星邮留言板操作 action")
 
         try:
             self._httpd = ThreadingHTTPServer((self.host, self.port), Handler)

@@ -747,7 +747,15 @@ def _enqueue(engine, cid, pid, backend, *, index=None, force=False, autonomous=F
         elif autonomous and p["kind"] != "graphic_set":
             cfg = video_backends.config(engine)
             if cfg["enabled"] and cfg["allow_autonomous_video"] and cfg["default_provider"] != "ffmpeg_only":
-                provider = video_backends.select_provider(cfg, autonomous=True)
+                name = cfg["default_provider"]
+                if getattr(engine, "api_preset", None) == "zero_config":
+                    ready = any(item["id"] == name and item["ready"] for item in video_backends.providers(engine))
+                    if name == "comfy_i2v" and getattr(engine, "comfy_detected", None) is False:
+                        ready = False
+                    if not ready:
+                        name = "ffmpeg_only"
+                if name != "ffmpeg_only":
+                    provider = video_backends.select_provider(cfg, autonomous=True)
         if backend is None:
             backend = config(engine)["default_image_backend"]
         if backend not in BACKENDS:

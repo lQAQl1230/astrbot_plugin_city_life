@@ -37,16 +37,13 @@ class Phase3:
         self.owner = OwnerObserverService(engine.storage)
         self.fetcher = fetcher or fetch
 
-    def route(self, method, parts, raw):
+    def route(self, method, parts, data):
         if method == "GET" and parts == ["owner", "state"]:
             return 200, self.owner.get_owner_state()
         if method == "GET" and parts == ["map", "client-config"]:
             return 200, self.client_config()
         if method != "POST":
             return 405, "Method not allowed"
-        data = json.loads(raw) if raw else {}
-        if not isinstance(data, dict):
-            raise ValueError("Expected JSON object")
         if parts == ["owner", "state"]:
             if set(data) == {"text"} and isinstance(data["text"], str):
                 if not self.engine.get_panel_settings()["enable_owner_observation"]:
@@ -113,8 +110,19 @@ class Phase3:
         else:
             city = self.engine.ensure_default_city_map()
             center = dict(lat=city.center_lat, lon=city.center_lon)
-        return dict(config, has_amap_js=bool(config["amap_js_key"]),
-                    has_baidu_ak=bool(config["baidu_ak"]), center=center,
+        # Only the legacy SDK wizard has a browser-readable credential contract.
+        # Never turn this route into a read API for center or environment secrets.
+        from ..api_center import CFG
+        shared = self.engine.storage.get_setting("panel_settings", {})
+        overrides = self.engine.storage.get_setting(CFG, {})
+        has_js, has_ak = bool(config["amap_js_key"]), bool(config["baidu_ak"])
+        for key in ("amap_js_key", "amap_js_security_code", "baidu_ak"):
+            if key in overrides or key not in shared or shared[key].strip().startswith("env:"):
+                config.pop(key)
+            else:
+                config[key] = shared[key]
+        return dict(config, has_amap_js=has_js,
+                    has_baidu_ak=has_ak, center=center,
                     center_lat=center["lat"], center_lon=center["lon"])
 
     def reverse(self, lat, lon):

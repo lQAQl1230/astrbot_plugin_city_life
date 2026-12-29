@@ -95,22 +95,12 @@ ACTIONS = {
 }
 
 
-def _unique_fields(pairs):
-    fields = dict(pairs)
-    if len(fields) != len(pairs):
-        raise ValueError
-    return fields
-
-
-def handle(engine, section, method, path, raw, *, stop_event=None):
+def handle(engine, section, method, path, fields, *, stop_event=None):
     if method not in ('GET', 'POST') or (section == 'commute' and method != 'GET'):
         raise ValueError
     writing = method == 'POST'
     if writing:
         if urlparse(path).query:
-            raise ValueError
-        fields = json.loads(raw.decode('utf-8'), object_pairs_hook=_unique_fields)
-        if not isinstance(fields, dict):
             raise ValueError
         json.dumps(fields, ensure_ascii=False, allow_nan=False).encode()
         cid = fields.pop('character_id')

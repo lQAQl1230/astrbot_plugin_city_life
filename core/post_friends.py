@@ -142,27 +142,19 @@ def sync(engine,cid,op,peer="",receipt="",owner=""):
                 peer=peer if op!="list" else "",receipt=records[peer]["receipt"] if op!="list" else "")
 
 
-def handle(h,server):
-    host=h.headers.get("Host","")
-    if (host not in ("127.0.0.1:"+str(server.port),"localhost:"+str(server.port))
-            or h.headers.get("Origin")!="http://"+host or h.client_address[0]!="127.0.0.1"
-            or h.headers.get("X-CityLife-Server-Id")!=server.server_id):
-        return h._send_json(403,{})
+def handle(handler, server, req, reply):
     try:
-        if not 0<int(h.headers.get("Content-Length","0"))<=512:
-            raise ValueError
-        req=h._read_json()
         cid=req["cid"]
         engine=server.engine
         if cid not in ROLES or not engine.storage.load_profile(cid) or not getattr(engine,"starpost_directory",""):
             raise ValueError
         lock=_LOCKS[cid]
         if not lock.acquire(False):
-            return h._send_json(429,{})
+            return reply(429, error="Operation in progress")
         try:
             result=sync(engine,cid,req["op"],req.get("peer",""),req.get("receipt",""),req.get("owner",""))
         finally:
             lock.release()
     except (KeyError,ValueError,TypeError,AttributeError,OverflowError,RecursionError,OSError,http.client.HTTPException):
-        return h._send_json(409,{})
-    h._send_json(200,result)
+        return reply(409, error="Operation unavailable")
+    handler._send_json(200,result)

@@ -179,27 +179,9 @@ def snapshot(engine,cid):
                 rows=data["rows"][:10] if data["online"] and data["preview"] else [])
 
 
-def handle(handler,server):
-    from urllib.parse import urlparse
-    host=handler.headers.get("Host","")
-    origin=handler.headers.get("Origin","")
-    if origin=="null":
-        # AstrBot WebUI plugin_page renders views inside a sandboxed/srcdoc iframe (Origin: null).
-        origin_ok=True
-    else:
-        parsed_origin=urlparse(origin)
-        origin_ok=(
-            parsed_origin.scheme in ("http","https")
-            and parsed_origin.hostname in ("127.0.0.1","localhost","::1")
-        )
-    if (host not in ("127.0.0.1:"+str(server.port),"localhost:"+str(server.port),"[::1]:"+str(server.port))
-            or not origin_ok or handler.client_address[0] not in ("127.0.0.1","::1")
-            or handler.headers.get("X-CityLife-Server-Id")!=server.server_id):
-        return handler._send_json(403,{})
+def handle(handler, server, req, reply):
     try:
-        if not 0<int(handler.headers.get("Content-Length","0"))<=512:
-            raise ValueError
-        data=snapshot(server.engine,handler._read_json().get("cid"))
-    except (TypeError,KeyError,ValueError,OSError):
-        return handler._send_json(400,{})
-    handler._send_json(200,data)
+        data = snapshot(server.engine, req.get("cid"))
+    except (TypeError, KeyError, ValueError, OSError):
+        return reply(400, error="Invalid inbox request")
+    handler._send_json(200, data)

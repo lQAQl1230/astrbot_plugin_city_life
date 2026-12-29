@@ -611,6 +611,17 @@ def get_session(conn, session_id):
         return _load(db, session_id, False)
 
 
+def has_active_session(db, cid):
+    """只查询角色是否在局，不构建模组、角色卡和聊天记录快照。"""
+    return db.execute("""
+        SELECT 1 FROM meta AS m WHERE m.key GLOB 'trpg:session:*:v1'
+        AND json_extract(m.value, '$.status') = 'active'
+        AND (json_extract(m.value, '$.kp_id') = ?
+             OR ? IN (SELECT value FROM json_each(m.value, '$.participants')))
+        LIMIT 1
+    """, (cid, cid)).fetchone() is not None
+
+
 def snapshot(conn, cid=""):
     with _db(conn, False) as db:
         presets = {p: dict(name=name, coc=_sheet(db, p, "coc", {}), dnd=_sheet(db, p, "dnd", {}))

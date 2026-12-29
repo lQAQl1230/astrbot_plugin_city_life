@@ -533,6 +533,7 @@
       const health = await window.cityLifeV2Lock(base);
       if (version !== placesVersion) return;
       if (!el("tab-digital").hidden || !el("tab-settings").hidden) syncPhone();
+      if (!el("tab-settings").hidden) loadApiCenter();
       const notices = [];
       if (health.degraded) notices.push(health.degradation_reason || "引擎已降级");
       if (health.port !== health.requested_port) notices.push(`端口已调整为 ${health.port}`);
@@ -3259,6 +3260,17 @@
     finally { el("auto-import").disabled = false; }
   }
 
+  function loadApiCenter() {
+    window.cityLifeApiCenter?.load(showToast, async (target, patch) => {
+      world.remember(target, patch);
+      if (!patch || Object.keys(patch).some(k => k.startsWith("amap_") || k === "baidu_ak" || k === "clear_keys")) {
+        void loadPlaces().catch(() => {});
+      }
+      const {settings} = await fetchJson("/settings");
+      if (target === window.cityLifeV2Target()) applySettings(settings);
+    });
+  }
+
   async function saveSettings() {
     const patch = {
       enable_comfy_render: Boolean(el("enable-comfy")?.checked),
@@ -3295,7 +3307,7 @@
         mang: {name: el("name-mang")?.value.trim() || "芒", sprite: el("sprite-mang-choice")?.value || "mang_pet"},
       },
     };
-    try { const result = await postJson("/settings", {patch}); applySettings(result.settings); render(); showToast("伙伴与可视化设置已保存"); }
+    try { const result = await postJson("/settings", {patch}); applySettings(result.settings); loadApiCenter(); render(); showToast("伙伴与可视化设置已保存"); }
     catch (error) { showToast(error.message || "设置保存失败"); }
   }
 
@@ -8291,6 +8303,7 @@ function renderPort(root,pc,send,busy){
     document.querySelectorAll(".tab-panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; panel.classList.toggle("is-active", !panel.hidden); });
     syncLifeNav(name);
     if (name === "digital" || name === "settings") syncPhone();
+    if (name === "settings") loadApiCenter();
     if (name === "home") loadHome();
     if (name === "places" && window.cityLifeV2Target()?.serverId) {
       loadPlaces().catch(error => { el("places-message").textContent = error.message; });
@@ -8403,6 +8416,7 @@ function renderPort(root,pc,send,busy){
   el("character").addEventListener("change", (event) => switchCharacter(event.target.value));
   el("engine-url").addEventListener("change", async () => {
     window.cityLifeV2Reset();
+    window.cityLifeApiCenter?.reset();
     phoneVersion++; phoneBusy=false; phoneTarget=null; renderPhone(null);
     world.reset();
     homePanel.replaceChildren();

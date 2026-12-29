@@ -68,7 +68,7 @@ def config(engine):
     return {**DEFAULTS, **engine.storage.get_setting(PREFIX + "cfg", {})}
 
 
-def update_config(engine, patch):
+def validate_config(engine, patch):
     if not isinstance(patch, dict) or set(patch) - DEFAULTS.keys():
         raise ValueError("未知画室设置")
     clean = {}
@@ -111,6 +111,11 @@ def update_config(engine, patch):
             raise ValueError("开关格式错误")
         else:
             clean[key] = value
+    return clean
+
+
+def update_config(engine, patch):
+    clean = validate_config(engine, patch)
     with engine.storage._connect(immediate=True) as db:
         cfg = {**DEFAULTS, **_read(db, "cfg", {}), **clean}
         engine.storage.set_setting(PREFIX + "cfg", cfg, transaction=db)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 import os
 import tempfile
 import threading
@@ -604,7 +605,9 @@ class ComfyLifeBridge:
             return self.get_existing_or_fallback(cid, date_str, block_id, mood_tag), "policy_skipped", "当前不在生图时间窗"
 
         use_diversity = settings.get("enable_composition_diversity", True) is not False
-        backend_kind = str(settings.get("image_backend") or "comfy").strip().lower()
+        backend_kind = "cloud" if settings.get("single_image_active") else str(settings.get("image_backend") or "comfy").strip().lower()
+        if backend_kind == "comfy" and time.monotonic() < getattr(self, "offline_until", 0):
+            return self.get_existing_or_fallback(cid, date_str, block_id, mood_tag), "policy_skipped", "本机生图离线，沿用已有配图"
         start_raw = str(block.get("start_at") or f"{date_str}T09:00:00")
         start_naive = datetime.fromisoformat(start_raw).replace(tzinfo=None).isoformat()
 
@@ -626,11 +629,12 @@ class ComfyLifeBridge:
                 comp = self.composition.pick(cid, block, weather_summary, seed_hint=f"{date_str}:{block_id}") if use_diversity else {}
                 if backend_kind == "cloud":
                     priv = self.secret_settings_lookup() if callable(self.secret_settings_lookup) else {}
-                    api_base = str(settings.get("cloud_image_api_base") or priv.get("cloud_image_api_base") or "").strip()
-                    api_key = str(settings.get("cloud_image_api_key") or priv.get("cloud_image_api_key") or "").strip()
-                    cloud_model = str(settings.get("cloud_image_model") or priv.get("cloud_image_model") or "gpt-image-1").strip()
+                    api_base = str(priv.get("cloud_image_api_base", settings.get("cloud_image_api_base")) or "").strip()
+                    api_key = str(priv.get("cloud_image_api_key", settings.get("cloud_image_api_key")) or "").strip()
+                    cloud_model = str(priv.get("cloud_image_model", settings.get("cloud_image_model")) or "gpt-image-1").strip()
                     cloud_size = str(settings.get("cloud_image_size") or priv.get("cloud_image_size") or "1024x1024").strip()
-                    use_ref = bool(settings.get("cloud_image_use_ref", priv.get("cloud_image_use_ref", False)))
+                    use_ref = (bool(settings.get("cloud_image_use_ref", priv.get("cloud_image_use_ref", False)))
+                               and bool(settings.get("allow_cloud_ref_photo", True)))
                     scene = str(block.get("scene_hint_en") or block.get("activity") or "cozy daily city scene").strip()
                     mood_en = _MOOD_TAGS.get(str(block.get("mood") or "平静"), "gentle natural expression")
                     weather_hint = _weather_visual_hint(weather_summary, block)

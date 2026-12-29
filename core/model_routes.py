@@ -11,12 +11,21 @@ import time
 from pathlib import Path
 from urllib.parse import urlsplit
 
+TEXT_ROLES = ("city_script", "web_read", "video_review", "watch_chat", "leisure")
+VISION_ROLES = ("video_vision", "map_vision")
+
+
+def secret(value):
+    value = str(value or "").strip()
+    return os.environ.get(value[4:], "").strip() if value.startswith("env:") else value
+
+
 def endpoint(base):
     if not isinstance(base,str) or not base.isascii() or not base.isprintable() or '\\' in base:
         raise ValueError('invalid cloud endpoint')
     u=urlsplit(base)
     host=(u.hostname or '').lower().rstrip('.')
-    if u.scheme!='https' or not host or u.username is not None or u.password is not None or u.query or u.fragment or ' ' in base:
+    if u.scheme!='https' or not host or u.username is not None or u.password is not None or u.fragment or ' ' in base:
         raise ValueError('HTTPS base required')
     try:
         addr=ipaddress.ip_address(host)
@@ -32,6 +41,8 @@ def chat(base,key,model,prompt,system,images,tokens):
     host,port,path=endpoint(base)
     if not path.endswith('/chat/completions'):
         path+='/chat/completions'
+    if urlsplit(base).query:
+        path += "?" + urlsplit(base).query
     messages=[{'role':'system','content':system}] if system else []
     content=prompt
     if images:
@@ -67,22 +78,36 @@ class Routes:
     def option(self,name):
         return str(self.cfg(name,'') or '').strip()
     def pick(self,role):
-        if role=="leisure" and not self.option("leisure_provider_id"):
+        # A request must never pair a key from one revision with another origin.
+        cfg = getattr(self, "center", None)
+        if cfg is None:
+            return self._pick(role, self.option, "expert")
+        return self._pick(role, lambda k: str(cfg.get(k, "")).strip(), cfg["preset"])
+
+    def _pick(self, role, option, preset):
+        if preset == "single_key":
+            base, key = option("single_base"), secret(option("single_key"))
+            model = (option("single_vision_model") if role in VISION_ROLES else "") or option("single_text_model")
+            if not (model and key and key.isascii() and key.isprintable()):
+                return
+            endpoint(base)
+            return "", base, model, key
+        if role=="leisure" and not option("leisure_provider_id") and option("leisure_route") in ("", "auto"):
             role="city_script"
-        pid=self.option(role+'_provider_id')
-        mode=self.option(role+'_route') or 'auto'
+        pid=option(role+'_provider_id') if preset == 'expert' else ''
+        mode=option(role+'_route') if preset == 'expert' else 'auto'
+        mode=mode or 'auto'
         if mode=='off':return
         if mode=='custom':
             family='vision' if role in ('video_vision','map_vision') else 'text'
-            base=self.option('cloud_'+family+'_base')
-            model=self.option('cloud_'+family+'_model')
-            key=self.option('cloud_'+family+'_key')
-            if key.startswith('env:'):key=os.environ.get(key[4:],'').strip()
+            base=option('cloud_'+family+'_base')
+            model=option('cloud_'+family+'_model')
+            key=secret(option('cloud_'+family+'_key'))
             if not (model and key and key.isascii() and key.isprintable()):return
             endpoint(base)
             return '',base,model,key
         if mode!='auto':return
-        if not pid and role in ('city_script','watch_chat','map_vision'):
+        if not pid and (preset == 'zero_config' or role in ('city_script','watch_chat','map_vision')):
             active=self.context.get_using_provider()
             if active:pid=active.meta().id
         if not pid:return
@@ -90,7 +115,8 @@ class Routes:
         if prov is None:return
         cfg=prov.provider_config
         base=cfg.get('api_base') or cfg.get('base_url') or ''
-        endpoint(base)
+        if preset != 'zero_config':
+            endpoint(base)
         model=prov.get_model()
         if isinstance(model,str) and model.strip():return pid,base,model,''
     def identity(self,role):

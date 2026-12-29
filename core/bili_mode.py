@@ -121,17 +121,9 @@ def change(engine,cid,op,stop):
         return mode_info(engine,cid,state)
 
 
-def handle(h,server):
-    host=h.headers.get("Host","")
-    if (host not in ("127.0.0.1:"+str(server.port),"localhost:"+str(server.port))
-            or h.headers.get("Origin")!="http://"+host or h.client_address[0]!="127.0.0.1"
-            or h.headers.get("X-CityLife-Server-Id")!=server.server_id):
-        return h._send_json(403,{})
+def handle(handler, server, req, reply):
     try:
-        if not 0<int(h.headers.get("Content-Length","0"))<=512:
-            raise ValueError
-        req=h._read_json()
         result=change(server.engine,req["cid"],req["op"],server.bili_stop)
     except (KeyError,ValueError,TypeError,OSError):
-        return h._send_json(409,{})
-    h._send_json(200,result)
+        return reply(409, error="Operation unavailable")
+    handler._send_json(200,result)

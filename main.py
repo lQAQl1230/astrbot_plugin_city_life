@@ -21,17 +21,17 @@ from astrbot.api.star import Context, Star, StarTools, register
 from .core.client import EngineGateway
 from .core.owner_observer import OWNER_FIELD_LIMITS, OwnerObserverService, owner_chat_fields
 from .core.place_service import PlaceService
-from .core.engine import CityLifeEngine, LIFE_DEFAULTS, MAP_DEFAULTS
+from .core.engine import CityLifeEngine
 from .core.models import ALLOWED_MEMORY_CLASSES, now_in_tz
 from .core.server import CityLifeHTTPServer
-from .core import local_peers, social, stickers
+from .core import local_peers, social, stickers, tool_policy
 
 
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "城市生活 · 投屏陪伴与合租小窝、灵感画室与每日配图、QQ 表情自由发、开放网页阅读、创作工坊多引擎出片与本地审片，联动情绪记忆 1.7",
-    "5.7.0",
+    "城市生活 5.8.0 · 首屏 6 项极简配置、五组 API 中心与行内链接检测、LLM 工具动态瘦身省 81% Token、6.0 统一 HTTP 网关、三端数字设备与情绪记忆 1.7 全联动",
+    "5.8.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -117,23 +117,10 @@ class CityLifePlugin(Star):
                 enable_desktop_toast=bool(self._cfg("enable_desktop_toast", True)),
                 emotion_engine_url=str(self._cfg("emotion_engine_url", "http://127.0.0.1:8766")),
             )
-            from .core.song_engine import parse_voice_models
-            voice_models = parse_voice_models(self._cfg("song_voice_models_json", ""))
-            try:
-                self.engine.configure_song_engine(
-                    acestep_url=str(self._cfg("acestep_url", "") or "").strip(),
-                    acestep_model=str(self._cfg("acestep_model", "acestep-v15-turbo") or "acestep-v15-turbo").strip(),
-                    applio_python=str(self._cfg("applio_python", "") or "").strip(),
-                    applio_dir=str(self._cfg("applio_dir", "") or "").strip(),
-                    voice_models=voice_models,
-                )
-            except ValueError as exc:
-                logger.warning("ACE-Step song engine disabled: %s", exc)
-            self.engine.cloud_models=self.routes
-            self.engine.leisure_ai_ids = {x.strip() for x in str(self._cfg("leisure_ai_ids", "") or "").split(",") if x.strip()}
-            self.engine.video_ask=self.routes.reviewer()
-            self.engine.video_owner=str(self._cfg("video_review_character_id","") or "").strip()
-            self.engine.video_pid=self.routes.identity("video_review") if self.engine.video_ask else ""
+            from .core import api_center
+            self.engine.api_legacy = self.config or {}
+            self.engine.cloud_models = self.routes
+            api_center.refresh(self.engine)
             self.engine.starpost_directory = str(self._cfg("starpost_directory", "") or "").strip()
             self.engine.daily_enabled = bool(self._cfg("enable_daily_life", True))
             self.engine.health_enabled = bool(self._cfg("enable_health", False))
@@ -160,31 +147,10 @@ class CityLifePlugin(Star):
             )
             self.engine.update_panel_settings({
                 "enable_ai_autonomy": bool(self._cfg("enable_ai_autonomy", True)),
-                **{key: self._cfg(key, default) for key, default in {**MAP_DEFAULTS, **LIFE_DEFAULTS}.items()},
-                "amap_web_key": str(self._cfg("amap_web_key", "")),
-                "model_family": str(self._cfg("model_family", "anima")),
-                "city_name": str(self._cfg("city_name", "上海")),
+                "enable_owner_observation": bool(self._cfg("enable_owner_observation", True)),
+                "city_name": str(self._cfg("city_name", "??")),
                 "character_id": str(self._cfg("character_id", "hajimi")),
-                "image_window_start": self.render_window_start,
-                "image_window_end": self.render_window_end,
-                "auto_fill_images": self.allow_auto_render_on_missing,
-                "enable_comfy_render": bool(self._cfg("allow_auto_render_on_missing", False)),
             }, initial=True)
-            self.engine.comfy.comfy_url = (
-                str(self._cfg("comfy_url", "http://127.0.0.1:8188")).strip().rstrip("/")
-                or "http://127.0.0.1:8188"
-            )
-            self.engine.comfy.python_exe = str(self._cfg("comfy_python_exe", "")).strip()
-            self.engine.comfy.main_py = str(self._cfg("comfy_main_py", "")).strip()
-            self.engine.comfy.extra_args = [
-                str(x) for x in (self._cfg("comfy_extra_args", []) or []) if str(x).strip()
-            ]
-            self.engine.comfy.ollama_url = (
-                str(self._cfg("ollama_url", "http://127.0.0.1:11434")).strip().rstrip("/")
-            )
-            evict_cfg = self._cfg("ollama_evict_models", ["qwen2.5:7b", "bge-m3"])
-            if isinstance(evict_cfg, list):
-                self.engine.comfy.ollama_evict_models = [str(x).strip() for x in evict_cfg if str(x).strip()]
             self.engine.ensure_default_city_map(
                 city_name=str(self._cfg("city_name", "上海")),
                 center_lat=float(self._cfg("center_lat", 31.2304)),
@@ -234,10 +200,26 @@ class CityLifePlugin(Star):
 
         self._watch_worker = None
         self._bg_task = asyncio.create_task(self._scheduler_loop())
+        self._watch_enabled = False
+        if self.engine is not None:
+            self.engine.watch_mode_changed = lambda active: self._main_loop.call_soon_threadsafe(
+                self._sync_watch_worker, active)
+            self._sync_watch_worker(self.routes.center["watch_model_enabled"])
+        else:
+            self._sync_watch_worker(self._cfg("watch_model_enabled", False))
+
+    def _sync_watch_worker(self, active):
+        self._watch_enabled = active
         def enabled():
-            return all(self._cfg(k, default) is True for k,default in (
-                ("watch_model_enabled",False),("local_trio",False),("enable_social",False),
+            return self._watch_enabled and all(self._cfg(k, default) is True for k,default in (
+                ("local_trio",False),("enable_social",False),
                 ("enable_daily_life",True),("enable_ai_autonomy",True)))
+        if self._watch_worker and not self._watch_worker.done():
+            if enabled():
+                return
+            self._watch_worker.cancel()
+        if self.engine is not None:
+            self.engine.watch_board = None
         if enabled():
             try:
                 from .core.watch_models import Board,worker
@@ -673,7 +655,7 @@ class CityLifePlugin(Star):
     @filter.llm_tool(name="city_life_send_sticker")
     async def city_life_send_sticker(self, event: AstrMessageEvent, category: str = "",
                                      query: str = "", sticker_id: str = "") -> str:
-        """从自己的手机表情包库发一张图片到当前会话。
+        """从手机表情库选一张图发到当前会话。
 
         Args:
             category(string): 情绪分类名或英文键。
@@ -801,9 +783,13 @@ class CityLifePlugin(Star):
         self, event: AstrMessageEvent, req: ProviderRequest
     ) -> None:
         """Silently attach non-mandatory current life status & categorized memories."""
+        owner_private = False
+        message = ""
         try:
-            if self._is_owner_private_event(event):
-                fields = owner_chat_fields(event.get_message_str())
+            message = str(event.get_message_str() or "")
+            owner_private = self._is_owner_private_event(event)
+            if owner_private:
+                fields = owner_chat_fields(message)
                 if fields:
                     if self.engine is not None:
                         await asyncio.to_thread(self._observe_private_message, fields)
@@ -819,7 +805,7 @@ class CityLifePlugin(Star):
                 and self._cfg("enable_daily_life", True)
                 and self._cfg("enable_health", False)
                 and event.is_private_chat()
-                and self._is_daily_life_care(event.get_message_str())
+                and self._is_daily_life_care(message)
             ):
                 await asyncio.to_thread(
                     local_peers.pulse, self, cid, now_in_tz(self.tz_name), True
@@ -832,7 +818,7 @@ class CityLifePlugin(Star):
                 and self.engine.daily_enabled
                 and self.engine.health_enabled
                 and event.is_private_chat()
-                and self._is_daily_life_care(event.get_message_str())
+                and self._is_daily_life_care(message)
             ):
                 try:
                     await asyncio.to_thread(
@@ -846,8 +832,10 @@ class CityLifePlugin(Star):
         except Exception:
             self._context_warning("关怀结算")
         note = ""
+        state = {}
+        album = {}
         try:
-            state = await self._context_read(self.gateway.get_state(cid))
+            state = await self._context_read(self.gateway.get_state(cid)) or {}
             note = str(state.get("context_note") or "").strip()
         except Exception:
             self._context_warning("城市状态")
@@ -855,7 +843,7 @@ class CityLifePlugin(Star):
             if event.is_private_chat() and event.is_admin():
                 from .core.video_feedback import chat_hint
                 hint = await self._context_read(asyncio.to_thread(chat_hint, self.gateway, cid,
-                    event.get_message_str(), now_in_tz(self.tz_name).timestamp()))
+                    message, now_in_tz(self.tz_name).timestamp()))
                 if hint and hint not in note:
                     note = (note + "\n" + hint).strip()
         except Exception:
@@ -863,12 +851,26 @@ class CityLifePlugin(Star):
         try:
             gw = self._sticker_gw()
             if gw:
-                album = await self._context_read(asyncio.to_thread(gw.sticker_state, cid))
-                if album.get("items") and stickers.send_mode(album.get("settings") or {}) in ("free", "both"):
-                    from collections import Counter
-                    names = {c["key"]: c["name"] for c in album.get("categories", [])}
-                    counts = Counter(names.get(i["category"], i["category"]) for i in album["items"])
-                    note += "\n手机表情包 " + " ".join(f"{k}×{n}" for k,n in counts.items()) + "。你可以完全按自己的真实想法和心情自由决定要不要发图，想发就调用 city_life_send_sticker，不想发就不必发。"
+                album = await self._context_read(asyncio.to_thread(gw.sticker_state, cid)) or {}
+        except Exception:
+            self._context_warning("表情提示")
+        tools = getattr(req, "func_tool", None)
+        if tools is not None:
+            allowed = tool_policy.allowed_tools(
+                message, owner_private=owner_private, embedded=self.engine is not None,
+                state=state, album=album, config=self.config or {},
+            )
+            req.func_tool = tool_policy.filter_tool_set(tools, allowed)
+        try:
+            if (album.get("items") and tool_policy.sticker_available(album)
+                    and (not hasattr(req, "func_tool") or any(
+                        getattr(t, "name", None) == "city_life_send_sticker"
+                        for t in getattr(req.func_tool, "tools", ())
+                    ))):
+                from collections import Counter
+                names = {c["key"]: c["name"] for c in album.get("categories", [])}
+                counts = Counter(names.get(i["category"], i["category"]) for i in album["items"])
+                note += "\n手机表情包 " + " ".join(f"{k}×{n}" for k,n in counts.items()) + "。想发时可调用 city_life_send_sticker。"
         except Exception:
             self._context_warning("表情提示")
         try:
@@ -887,9 +889,7 @@ class CityLifePlugin(Star):
         self, event: AstrMessageEvent, is_home: bool | None = None,
         location: str = "", activity: str = "", mood: str = "",
     ) -> str:
-        """仅当主人在私聊中明确提到自己当下真实的位置、去向或正在做的事时调用。
-        例如“在图书馆啃高数”“刚进电影院”“跑去外婆家了”。只填明确的信息，不猜测。
-        开玩笑、回忆昨天、计划明天、讨论别人或没提自己近况时严禁调用。
+        """仅记录主人私聊明确自述的当前真实状态，勿推测或记录玩笑、回忆、计划和他人近况。
 
         Args:
             is_home(boolean): 是否在自己家或宿舍，明确在外传 false，未知省略。
@@ -932,7 +932,7 @@ class CityLifePlugin(Star):
     async def city_life_trpg_author(
         self, event: AstrMessageEvent, action: str, module_json: str = "", module_id: str = "",
     ) -> str:
-        """在主人或管理员私聊中创作跑团桌共用模组，仅可修改自己的作品。
+        """仅主人或管理员私聊可创作跑团模组，只能修改自己的作品。
 
         Args:
             action(string): create 新建，update 更新，list 查看自己的作品编号。
@@ -966,7 +966,7 @@ class CityLifePlugin(Star):
         invite_targets: str = "owner", campaign_mode: str = "oneshot", kp_mode: str = "ai",
         kp_id: str = "", message: str = "",
     ) -> str:
-        """在主人或管理员私聊中邀请主人或室友跑团，也可处理收到的邀请。
+        """仅主人或管理员私聊可发起或答复跑团邀约。
 
         Args:
             action(string): invite 邀约，list 查看待处理邀请，accept 接受，decline 婉拒。
@@ -1008,7 +1008,7 @@ class CityLifePlugin(Star):
         tagline: str = "", persona: str = "", scenario: str = "", first_mes: str = "",
         taboos: str = "", tags: str = "", invite_targets: str = "",
     ) -> str:
-        """在主人或管理员私聊中创作迷你酒馆卡，立即放入共用书架，可顺便邀请试演。
+        """仅主人或管理员私聊可创作酒馆角色卡并邀请试演。
 
         Args:
             action(string): create 新建，update 只修改自己的作品，list 查看自己的作品。
@@ -1068,7 +1068,7 @@ class CityLifePlugin(Star):
         self, event: AstrMessageEvent, action: str, invite_id: str = "",
         card_id: str = "cyber_bartender", message: str = "",
     ) -> str:
-        """在主人或管理员私聊中邀请主人玩迷你酒馆，或答复主人、室友发给你的邀请。
+        """仅主人或管理员私聊可邀请主人演戏或答复酒馆邀约。
 
         Args:
             action(string): invite 邀请主人，list 查看待处理邀请，accept 接受，decline 婉拒。
@@ -1118,7 +1118,7 @@ class CityLifePlugin(Star):
     async def city_life_bank_action(
         self, event: AstrMessageEvent, action: str, amount: float, reason: str = "",
     ) -> str:
-        """办理当前角色的银行借款或还款，单次最多 2000 元。
+        """银行借还款，单次最多 2000 元。
 
         Args:
             action(string): borrow 借款，repay 还款。
@@ -1142,7 +1142,7 @@ class CityLifePlugin(Star):
         self, event: AstrMessageEvent, action: str, name: str = "", hourly_rate: float = 24.0,
         hours: float = 3, track_id: str = "", stake: float = 100.0,
     ) -> str:
-        """参加面试、做兼职或练习及挑战梦想。
+        """面试、兼职或练习与挑战梦想。
 
         Args:
             action(string): apply 面试，gig 兼职，switch 切换梦想，custom 自订梦想，
@@ -1186,7 +1186,7 @@ class CityLifePlugin(Star):
         self, event: AstrMessageEvent, destination_name: str, mode: str = "train",
         companions: str = "", visit_days: int = 2, allow_debt: bool = False,
     ) -> str:
-        """用现金购买境内往返车票或机票，出发前须还清贷款。
+        """还清贷款后用现金购买境内往返票。
 
         Args:
             destination_name(string): 目的地名称。
@@ -1212,10 +1212,10 @@ class CityLifePlugin(Star):
 
     @filter.llm_tool(name="city_life_deliver_gift")
     async def tool_deliver_gift(self, event: AstrMessageEvent, gift_id: str) -> str:
-        """在对话中亲手把背包中的礼物送给老板。
+        """把背包礼物送给主人。
 
         Args:
-            gift_id(string): 当前生活状态中礼物背包的 gift_id。
+            gift_id(string): 礼物背包中的 gift_id。
         """
         try:
             result = await self.gateway.deliver_gift(str(self._cfg("character_id", "hajimi")), gift_id)
@@ -1226,7 +1226,7 @@ class CityLifePlugin(Star):
 
     @filter.llm_tool(name="city_life_get_today_schedule")
     async def tool_get_today_schedule(self, event: AstrMessageEvent) -> str:
-        """查看自己今天的城市生活行程安排、当前位置和下一段打算。"""
+        """查看今日行程、当前位置和下一站。"""
         cid = str(self._cfg("character_id", "hajimi"))
         state = await self.gateway.get_state(cid)
         plan = state.get("plan")
@@ -1243,11 +1243,11 @@ class CityLifePlugin(Star):
     async def tool_adjust_today_schedule(
         self, event: AstrMessageEvent, poi_name: str, new_activity: str
     ) -> str:
-        """当对话中老板提出改变去向、太冷回家或改约别处时，调整今天剩余的生活日程。
+        """按对话要求调整今日剩余行程。
 
         Args:
-            poi_name(string): 目标地点名称（例如 小窝、林荫公园、街角咖啡馆 等）
-            new_activity(string): 调整后接下来要做的事情简述
+            poi_name(string): 目标地点名。
+            new_activity(string): 接下来的活动。
         """
         cid = str(self._cfg("character_id", "hajimi"))
         res = await self.gateway.adjust_schedule(cid, poi_name, new_activity)
@@ -1257,11 +1257,11 @@ class CityLifePlugin(Star):
     async def tool_review_tomorrow_plan(
         self, event: AstrMessageEvent, approve: bool, feedback: str = ""
     ) -> str:
-        """查看并审阅明天的生活剧本草稿；如果觉得不符合自己的作息可驳回重排（最多2轮）。
+        """审阅明日草稿，批准锁定或驳回重排。
 
         Args:
-            approve(boolean): true表示满意锁定，false表示驳回并按feedback重新排
-            feedback(string): 驳回时的具体修改意见（例如 早上别排太早，十点再出门）
+            approve(boolean): 批准传 true，驳回传 false。
+            feedback(string): 驳回时的修改意见。
         """
         if self.engine is None:
             return "当前为远程从属实例，请由主核心服务侧统一审阅次日剧本。"
@@ -1290,13 +1290,13 @@ class CityLifePlugin(Star):
         summary: str,
         poi_id: str = "",
     ) -> str:
-        """记录高价值长期记忆（仅限五类高价值事件，日常买水等流水请勿入长期库）。
+        """仅记录五类重要长期记忆，略过日常琐事。
 
         Args:
-            category(string): 记忆分类：location（地点）/ relation（关系）/ mood（情绪）
-            event_type(string): 事件类型：new_exploration, meetup, owner_interaction, mood_spike, habit_preference
-            summary(string): 一句话事件总结
-            poi_id(string): 关联地点 ID（可选）
+            category(string): location 地点、relation 关系或 mood 情绪。
+            event_type(string): new_exploration、meetup、owner_interaction、mood_spike 或 habit_preference。
+            summary(string): 一句话总结。
+            poi_id(string): 关联地点 ID（可选）。
         """
         if event_type not in ALLOWED_MEMORY_CLASSES:
             return f"该事件类型({event_type})不属于五类长期记忆，已跳过长期入库。"
@@ -1317,11 +1317,11 @@ class CityLifePlugin(Star):
         caption: str = "",
         allow_realtime_render: bool = True,
     ) -> str:
-        """分享一张当前生活场景配图或状态图到当前对话中（仅在自然适合晒图或对方想看照片时调用）。
+        """应邀或适合晒图时分享当前生活场景照。
 
         Args:
-            caption(string): 随图轻声说的一句小配文（可选，尽量简短自然）
-            allow_realtime_render(boolean): 缺图且允许白天补画开关开启时，是否即时生成一张场景图
+            caption(string): 简短配文（可选）。
+            allow_realtime_render(boolean): 缺图且允许补画时是否即时生成。
         """
         cid = str(self._cfg("character_id", "hajimi"))
         state = await self.gateway.get_state(cid)

@@ -1,0 +1,110 @@
+#api-center {
+  margin: 0 0 24px;
+  padding: clamp(14px, 2.4vw, 28px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  background: linear-gradient(155deg, #f6f9f4, #fff 46%, #faf9f6);
+  color: var(--ink);
+  line-height: 1.55;
+}
+#api-center .ac-head, #api-center .ac-row, #api-center .ac-footer {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 12px;
+}
+#api-center h2 { font-size: 18px; margin: 0; letter-spacing: .04em; }
+#api-center .ac-row { justify-content: space-between; margin: 16px 0; }
+#api-center .ac-pills {
+  display: flex; flex-wrap: wrap; padding: 3px; gap: 2px;
+  background: #e9eee8; border-radius: 24px;
+}
+#api-center button { transition: background 180ms ease-out, color 180ms ease-out, box-shadow 180ms ease-out; }
+#api-center .ac-pills button { border: none; border-radius: 24px; background: transparent; color: #52665a; }
+#api-center .ac-pills button:hover { background: #ffffff90; }
+#api-center .ac-pills [aria-pressed=true] { background: #fff; color: #28563f; font-weight: 600; box-shadow: 0 1px 4px #233d2720; }
+#api-center .ac-inherit { background: #f0f1f0; padding: 9px 14px; border-radius: 8px; color: #57635b; }
+#api-center .ac-hint { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; margin: 8px 0; }
+#api-center .ac-drawers { display: grid; gap: 24px; margin: 18px 0 24px; }
+#api-center .ac-fold { min-width: 0; }
+#api-center .ac-drawers > .ac-fold {
+  border: 1px solid var(--line); border-radius: 12px; background: white; padding: 0 18px;
+  transition: border-color 180ms ease-out, box-shadow 180ms ease-out;
+}
+#api-center .ac-drawers > .ac-fold:hover, #api-center .ac-drawers > .ac-fold[open] {
+  border-color: #b3cabb; box-shadow: 0 3px 12px #2e513609;
+}
+#api-center summary {
+  list-style: none; cursor: pointer; display: flex; gap: 12px; align-items: center; color: var(--muted);
+}
+#api-center summary::-webkit-details-marker { display: none; }
+#api-center summary::after {
+  content: ""; width: 6px; height: 6px; border-right: 1.5px solid; border-bottom: 1.5px solid;
+  transform: rotate(45deg); transition: transform 180ms ease-out; flex: none; margin-right: 3px;
+}
+#api-center details[open] > summary::after { transform: rotate(225deg); }
+#api-center .ac-drawers > details > summary { min-height: 56px; }
+#api-center .ac-drawers > details > summary strong { color: var(--ink); font-size: 15px; flex: none; }
+#api-center .ac-summary { margin-left: auto; min-width: 0; text-overflow: ellipsis; overflow: hidden; white-space: nowrap; }
+#api-center .ac-light { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #a8b1ae; }
+#api-center [data-lamp=green] { background: #419269; box-shadow: 0 0 0 4px #eef7f1; }
+#api-center [data-lamp=yellow] { background: #d69e36; box-shadow: 0 0 0 4px #fdf6e7; }
+#api-center details details { border-top: 1px solid #e9eee8; padding: 13px 0; }
+#api-center .ac-grid {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start;
+  gap: 14px 24px; margin: 12px 0 20px; animation: ac-reveal 180ms ease-out;
+}
+#api-center .ac-field { min-width: 0; }
+#api-center .ac-probe-all, #api-center .ac-probe {
+  flex: none; white-space: nowrap; color: #28563f; font-size: 12px; font-weight: 600;
+  border-color: #cbded1; background: #f2f8f3; padding: 6px 10px; border-radius: 8px;
+}
+#api-center .ac-probe-all { margin-left: auto; background: #e3f1e7; }
+#api-center :is(.ac-probe-all, .ac-probe):hover { background: #d7ebde; }
+#api-center .ac-link {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: end; gap: 5px 8px;
+}
+#api-center .ac-link > .ac-label { min-width: 0; }
+#api-center .ac-link > .ac-check { grid-column: 1 / -1; }
+#api-center [data-status] { --signal: #64748b; }
+#api-center [data-status=ok] { --signal: #16a34a; }
+#api-center [data-status=warn] { --signal: #d97706; }
+#api-center [data-status=error] { --signal: #dc2626; }
+#api-center .ac-diagnosis, #api-center .ac-badge {
+  display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--signal);
+  font-variant-numeric: tabular-nums; line-height: 1.5;
+}
+#api-center .ac-diagnosis { grid-column: 1 / -1; overflow-wrap: anywhere; }
+#api-center .ac-badge {
+  flex: none; border-radius: 12px; padding: 3px 8px; white-space: nowrap;
+  background: color-mix(in srgb, var(--signal) 8%, white);
+}
+#api-center details details .ac-badge { margin-left: auto; }
+#api-center [data-status]::before {
+  content: ""; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--signal);
+}
+#api-center .ac-label { display: grid; gap: 5px; font-size: 12px; color: var(--muted); }
+#api-center .ac-label :is(input,select,textarea) { font-size: 13px; min-width: 0; color: var(--ink); }
+#api-center .ac-check { display: flex; align-items: center; gap: 7px; cursor: pointer; min-height: 32px; }
+#api-center .ac-check input { width: auto; order: -1; accent-color: var(--accent); }
+#api-center .ac-footer button { border-radius: 9px; padding: 9px 17px; }
+#api-center .ac-save { background: #396b53; border-color: #396b53; color: white; }
+#api-center .ac-save:hover { background: #294f3d; }
+#api-center .ac-test { background: var(--accent-soft); color: #2c5941; }
+#api-center .ac-reset { margin-left: auto; border-color: #cdd2cf; color: var(--muted); }
+@keyframes ac-reveal { from { opacity: .5; transform: translateY(-3px); } }
+@media (max-width: 620px) {
+  #api-center .ac-head { gap: 6px; }
+  #api-center .ac-head .ac-hint { order: 1; margin: 0; }
+  #api-center .ac-drawers > details > summary {
+    display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto auto;
+    gap: 4px 8px; padding: 10px 0;
+  }
+  #api-center .ac-summary { grid-area: 2 / 2 / 3 / -1; margin: 0; font-size: 12px; }
+  #api-center .ac-badge { padding: 3px 6px; }
+  #api-center .ac-probe { padding: 6px 8px; }
+  #api-center .ac-grid { grid-template-columns: minmax(0, 1fr); }
+  #api-center .ac-footer { gap: 6px; }
+  #api-center .ac-pills button, #api-center .ac-footer button { font-size: 12px; padding: 8px; }
+  #api-center .ac-drawers > .ac-fold { padding: 0 12px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #api-center * { transition: none !important; animation: none !important; }
+}

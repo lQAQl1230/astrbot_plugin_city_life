@@ -1,190 +1,4 @@
 {
-  "real_qq_mode": {
-    "description": "真实 QQ 只读入口，off 关闭，status 仅连接状态，preview 显示新私聊摘要。仅供本人本机使用，其他可访问本机面板的人也可能看到。修改后重载插件。",
-    "type": "string", "options": ["off","status","preview"], "default": "off"
-  },
-  "city_script_route": {
-    "description": "剧本、复审、生活决策及城市文字 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
-    "type": "string",
-    "options": [
-      "auto",
-      "custom",
-      "off"
-    ],
-    "default": "auto"
-  },
-  "city_script_provider_id": {
-    "description": "剧本、复审、生活决策及城市文字 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
-    "type": "string",
-    "default": "",
-    "_special": "select_provider"
-  },
-  "web_read_route": {
-    "description": "网页读后感 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
-    "type": "string",
-    "options": [
-      "auto",
-      "custom",
-      "off"
-    ],
-    "default": "auto"
-  },
-  "web_read_provider_id": {
-    "description": "网页读后感 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
-    "type": "string",
-    "default": "",
-    "_special": "select_provider"
-  },
-  "video_review_route": {
-    "description": "视频观后感 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
-    "type": "string",
-    "options": [
-      "auto",
-      "custom",
-      "off"
-    ],
-    "default": "auto"
-  },
-  "video_review_provider_id": {
-    "description": "视频观后感 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
-    "type": "string",
-    "default": "",
-    "_special": "select_provider"
-  },
-  "watch_chat_route": {
-    "description": "同看接话 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
-    "type": "string",
-    "options": [
-      "auto",
-      "custom",
-      "off"
-    ],
-    "default": "auto"
-  },
-  "watch_chat_provider_id": {
-    "description": "同看接话 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
-    "type": "string",
-    "default": "",
-    "_special": "select_provider"
-  },
-  "video_vision_route": {
-    "description": "视频画面理解 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
-    "type": "string",
-    "options": [
-      "auto",
-      "custom",
-      "off"
-    ],
-    "default": "auto"
-  },
-  "video_vision_provider_id": {
-    "description": "视频画面理解 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
-    "type": "string",
-    "default": "",
-    "_special": "select_provider"
-  },
-  "map_vision_route": {
-    "description": "地图识图 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
-    "type": "string",
-    "options": [
-      "auto",
-      "custom",
-      "off"
-    ],
-    "default": "auto"
-  },
-  "map_vision_provider_id": {
-    "description": "地图识图 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
-    "type": "string",
-    "default": "",
-    "_special": "select_provider"
-  },
-  "cloud_text_base": {
-    "description": "独立文字接口 · OpenAI 兼容 HTTPS 地址，含 /v1 或完整 chat/completions 路径",
-    "type": "string",
-    "default": ""
-  },
-  "cloud_text_model": {
-    "description": "独立文字接口 · 模型 ID",
-    "type": "string",
-    "default": ""
-  },
-  "cloud_text_key": {
-    "description": "独立文字接口 · API Key，推荐填 env:环境变量名。直接填写会保存在 AstrBot 插件配置文件中。",
-    "type": "string",
-    "default": ""
-  },
-  "cloud_vision_base": {
-    "description": "独立视觉接口 · OpenAI 兼容 HTTPS 地址，含 /v1 或完整 chat/completions 路径",
-    "type": "string",
-    "default": ""
-  },
-  "cloud_vision_model": {
-    "description": "独立视觉接口 · 模型 ID",
-    "type": "string",
-    "default": ""
-  },
-  "cloud_vision_key": {
-    "description": "独立视觉接口 · API Key，推荐填 env:环境变量名。直接填写会保存在 AstrBot 插件配置文件中。",
-    "type": "string",
-    "default": ""
-  },
-  "watch_model_enabled": {
-    "description": "同屏模型接话（需本机同伴协作）。全员开启后，允许把最多两句已播放字幕和上一句短评发给各自当前文本模型，每场合计最多六次，可能计费。仅在可信的同一电脑使用，修改后重载插件。",
-    "type": "bool",
-    "default": false
-  },
-  "video_review_character_id": {
-    "description": "限制可使用视频观后感的角色 ID。留空时沿用共享主端配置，所有角色可单次授权。",
-    "type": "string",
-    "default": ""
-  },
-  "starpost_directory": {
-    "description": "可选的本机星邮桥接目录。请在共享城市主端配置。按角色检测 Windows 星邮会话占用和旧 B 站任务，忙碌时暂缓新活动。旧 B 站状态缺失时暂缓阅读。留空不启用避让。",
-    "type": "string",
-    "default": ""
-  },
-  "local_trio": {
-    "description": "启用旧版本机四角色预设协作。通用安装默认关闭；多实例请配置同一邀请板路径。",
-    "type": "bool",
-    "default": false
-  },
-  "enable_social": {
-    "description": "启用本机伙伴社交，默认开启；需要同时开启每日生活与 AI 自主行动。本机四角色协作由 local_trio 控制。伙伴沿用 joint_character_ids，城市沿用 city_name，姓名沿用 display_name。关闭后停止新邀请和扣款，已登记邀请继续等待拒绝或过期并重试本机清算。",
-    "type": "bool",
-    "default": true
-  },
-  "social_board_path": {
-    "description": "本机共享邀请板。留空使用当前插件数据目录；跨实例请指定同一个本机绝对路径，文件名以 .city-social.sqlite3 结尾。",
-    "type": "string",
-    "default": ""
-  },
-  "enable_daily_life": {
-    "description": "启用每日生活模拟；允许 AI 自主行动时由定时任务推进，查看面板和普通聊天只读取近况",
-    "type": "bool",
-    "default": true
-  },
-  "enable_health": {
-    "description": "启用健康与生病休息模拟；需要同时开启每日生活和 AI 自主行动，私聊中直接表达的真实关怀可触发照顾",
-    "type": "bool",
-    "default": false
-  },
-  "leisure_provider_id": {
-    "description": "自主娱乐专用云端模型。留空跟随剧本模型，指定后失效只回退到规则，不改聊天或剧本。保存后请重载。",
-    "type": "string",
-    "default": "",
-    "_special": "select_provider"
-  },
-  "leisure_ai_ids": {
-    "description": "自主娱乐角色 ID（主端配置，英文逗号分隔，留空关闭）。仅联网空闲时向娱乐云模型发送性格摘要、兴趣、情绪倾向、城市记忆分类和近期活动统计，每只每天最多 2 次。手机另开 AI 私聊后，还会发送伙伴代号、关系档位和来信话题标签，多轮模式还包括共同经历类别。AI 记事与私聊共用娱乐请求，不传笔记或私信原文。不会授予播放或邀约权限。",
-    "type": "string",
-    "default": ""
-  },
-  "enable_ai_autonomy": {
-    "description": "允许 AI 角色在对话或每日结算中自主决定银行借贷、求职面试、接零工、追梦挑战与买票远行",
-    "type": "bool",
-    "default": true
-  },
   "character_id": {
     "description": "当前实例对应的角色 ID（多实例请填不同 ID，如 hajimi / dafeiyu / gpt / mang）",
     "type": "string",
@@ -194,11 +8,6 @@
     "description": "角色展示名称",
     "type": "string",
     "default": "哈基米"
-  },
-  "persona_summary": {
-    "description": "角色性格与作息人设简述（供角色自填作息与剧本审阅参考）",
-    "type": "text",
-    "default": "有点慵懒又带点好奇心的城市猫猫伙伴，平时喜欢逛安静咖啡馆和公园长椅，下雨天更喜欢窝在家里。"
   },
   "engine_mode": {
     "description": "引擎运行模式：embedded（本实例托管核心引擎并可选开启共享端口）或 remote（连入另一个实例/独立运行的共享引擎）",
@@ -224,10 +33,239 @@
     "type": "string",
     "default": "http://127.0.0.1:8765"
   },
+  "real_qq_mode": {
+    "description": "真实 QQ 只读入口，off 关闭，status 仅连接状态，preview 显示新私聊摘要。仅供本人本机使用，其他可访问本机面板的人也可能看到。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "off",
+      "status",
+      "preview"
+    ],
+    "default": "off",
+    "collapsed": true
+  },
+  "city_script_route": {
+    "description": "剧本、复审、生活决策及城市文字 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto",
+    "invisible": true
+  },
+  "city_script_provider_id": {
+    "description": "剧本、复审、生活决策及城市文字 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "invisible": true
+  },
+  "web_read_route": {
+    "description": "网页读后感 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto",
+    "invisible": true
+  },
+  "web_read_provider_id": {
+    "description": "网页读后感 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "invisible": true
+  },
+  "video_review_route": {
+    "description": "视频观后感 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto",
+    "invisible": true
+  },
+  "video_review_provider_id": {
+    "description": "视频观后感 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "invisible": true
+  },
+  "watch_chat_route": {
+    "description": "同看接话 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto",
+    "invisible": true
+  },
+  "watch_chat_provider_id": {
+    "description": "同看接话 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "invisible": true
+  },
+  "video_vision_route": {
+    "description": "视频画面理解 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto",
+    "invisible": true
+  },
+  "video_vision_provider_id": {
+    "description": "视频画面理解 · AstrBot 供应商。留空不调用。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "invisible": true
+  },
+  "map_vision_route": {
+    "description": "地图识图 · auto 从 AstrBot 选择，custom 使用下方独立接口，off 关闭。修改后重载插件。",
+    "type": "string",
+    "options": [
+      "auto",
+      "custom",
+      "off"
+    ],
+    "default": "auto",
+    "invisible": true
+  },
+  "map_vision_provider_id": {
+    "description": "地图识图 · AstrBot 供应商。留空跟随当前云端模型。仅支持 HTTPS 云端。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "invisible": true
+  },
+  "cloud_text_base": {
+    "description": "独立文字接口 · OpenAI 兼容 HTTPS 地址，含 /v1 或完整 chat/completions 路径",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "cloud_text_model": {
+    "description": "独立文字接口 · 模型 ID",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "cloud_text_key": {
+    "description": "独立文字接口 · API Key，推荐填 env:环境变量名。直接填写会保存在 AstrBot 插件配置文件中。",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "cloud_vision_base": {
+    "description": "独立视觉接口 · OpenAI 兼容 HTTPS 地址，含 /v1 或完整 chat/completions 路径",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "cloud_vision_model": {
+    "description": "独立视觉接口 · 模型 ID",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "cloud_vision_key": {
+    "description": "独立视觉接口 · API Key，推荐填 env:环境变量名。直接填写会保存在 AstrBot 插件配置文件中。",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "watch_model_enabled": {
+    "description": "同屏模型接话（需本机同伴协作）。全员开启后，允许把最多两句已播放字幕和上一句短评发给各自当前文本模型，每场合计最多六次，可能计费。仅在可信的同一电脑使用，修改后重载插件。",
+    "type": "bool",
+    "default": false,
+    "invisible": true
+  },
+  "video_review_character_id": {
+    "description": "限制可使用视频观后感的角色 ID。留空时沿用共享主端配置，所有角色可单次授权。",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "starpost_directory": {
+    "description": "可选的本机星邮桥接目录。请在共享城市主端配置。按角色检测 Windows 星邮会话占用和旧 B 站任务，忙碌时暂缓新活动。旧 B 站状态缺失时暂缓阅读。留空不启用避让。",
+    "type": "string",
+    "default": "",
+    "collapsed": true
+  },
+  "local_trio": {
+    "description": "启用旧版本机四角色预设协作。通用安装默认关闭；多实例请配置同一邀请板路径。",
+    "type": "bool",
+    "default": false,
+    "collapsed": true
+  },
+  "enable_social": {
+    "description": "启用本机伙伴社交，默认开启；需要同时开启每日生活与 AI 自主行动。本机四角色协作由 local_trio 控制。伙伴沿用 joint_character_ids，城市沿用 city_name，姓名沿用 display_name。关闭后停止新邀请和扣款，已登记邀请继续等待拒绝或过期并重试本机清算。",
+    "type": "bool",
+    "default": true,
+    "collapsed": true
+  },
+  "social_board_path": {
+    "description": "本机共享邀请板。留空使用当前插件数据目录；跨实例请指定同一个本机绝对路径，文件名以 .city-social.sqlite3 结尾。",
+    "type": "string",
+    "default": "",
+    "collapsed": true
+  },
+  "enable_daily_life": {
+    "description": "启用每日生活模拟；允许 AI 自主行动时由定时任务推进，查看面板和普通聊天只读取近况",
+    "type": "bool",
+    "default": true,
+    "collapsed": true
+  },
+  "enable_health": {
+    "description": "启用健康与生病休息模拟；需要同时开启每日生活和 AI 自主行动，私聊中直接表达的真实关怀可触发照顾",
+    "type": "bool",
+    "default": false,
+    "collapsed": true
+  },
+  "leisure_provider_id": {
+    "description": "自主娱乐专用云端模型。留空跟随剧本模型，指定后失效只回退到规则，不改聊天或剧本。保存后请重载。",
+    "type": "string",
+    "default": "",
+    "_special": "select_provider",
+    "invisible": true
+  },
+  "leisure_ai_ids": {
+    "description": "自主娱乐角色 ID（主端配置，英文逗号分隔，留空关闭）。仅联网空闲时向娱乐云模型发送性格摘要、兴趣、情绪倾向、城市记忆分类和近期活动统计，每只每天最多 2 次。手机另开 AI 私聊后，还会发送伙伴代号、关系档位和来信话题标签，多轮模式还包括共同经历类别。AI 记事与私聊共用娱乐请求，不传笔记或私信原文。不会授予播放或邀约权限。",
+    "type": "string",
+    "default": "",
+    "invisible": true
+  },
+  "enable_ai_autonomy": {
+    "description": "允许 AI 角色在对话或每日结算中自主决定银行借贷、求职面试、接零工、追梦挑战与买票远行",
+    "type": "bool",
+    "default": true,
+    "collapsed": true
+  },
+  "persona_summary": {
+    "description": "角色性格与作息人设简述（供角色自填作息与剧本审阅参考）",
+    "type": "text",
+    "default": "有点慵懒又带点好奇心的城市猫猫伙伴，平时喜欢逛安静咖啡馆和公园长椅，下雨天更喜欢窝在家里。",
+    "collapsed": true
+  },
   "emotion_engine_url": {
     "description": "可选：情绪中枢只读接口地址（例如 http://127.0.0.1:8766，仅用于次日作息倾向与日常日记配图微表情；留空则不联动）",
     "type": "string",
-    "default": "http://127.0.0.1:8766"
+    "default": "http://127.0.0.1:8766",
+    "collapsed": true
   },
   "joint_character_ids": {
     "description": "参与每日联合排期的角色 ID 列表（四角色联调请保留 hajimi、dafeiyu、gpt 与 mang）",
@@ -237,147 +275,176 @@
       "dafeiyu",
       "gpt",
       "mang"
-    ]
+    ],
+    "collapsed": true
   },
   "city_name": {
     "description": "锚定城市名称（用于高德地图导入参考与展示）",
     "type": "string",
-    "default": "上海"
+    "default": "上海",
+    "collapsed": true
   },
   "center_lat": {
     "description": "城市参考中心纬度（用于免费天气预报拉取）",
     "type": "float",
-    "default": 31.2304
+    "default": 31.2304,
+    "collapsed": true
   },
   "center_lon": {
     "description": "城市参考中心经度（用于免费天气预报拉取）",
     "type": "float",
-    "default": 121.4737
+    "default": 121.4737,
+    "collapsed": true
   },
   "map_width_km": {
     "description": "导入高德截图时默认参考横向跨度（公里）",
     "type": "float",
-    "default": 6.0
+    "default": 6.0,
+    "collapsed": true
   },
   "tea_house_group_session": {
     "description": "交流茶馆主动发动态目标会话（在目标 QQ 群发送 /citylife bind_group 自动填入）",
     "type": "string",
-    "default": ""
+    "default": "",
+    "collapsed": true
   },
   "alert_session": {
     "description": "异常崩溃告警私聊/群会话（在目标窗口发送 /citylife bind_alert 自动填入）",
     "type": "string",
-    "default": ""
+    "default": "",
+    "collapsed": true
   },
   "tea_house_max_daily": {
     "description": "程序死规则：同群每天最多主动发动态条数",
     "type": "int",
-    "default": 2
+    "default": 2,
+    "collapsed": true
   },
   "tea_house_cooldown_minutes": {
     "description": "程序死规则：同群两条主动动态之间最短冷却分钟数（默认 90 分钟）",
     "type": "int",
-    "default": 90
+    "default": 90,
+    "collapsed": true
   },
   "max_daily_replans": {
     "description": "程序硬卡：白天聊天/天气突变每天最多改写日程次数",
     "type": "int",
-    "default": 3
+    "default": 3,
+    "collapsed": true
   },
   "max_reject_rounds": {
     "description": "程序硬卡：每晚剧本生成后允许角色驳回重写的最大轮数",
     "type": "int",
-    "default": 2
+    "default": 2,
+    "collapsed": true
   },
   "enable_proactive_tea_house": {
     "description": "是否允许到达高光节点时在冷却范围内往交流茶馆主动发动态",
     "type": "bool",
-    "default": true
+    "default": true,
+    "collapsed": true
   },
   "backup_dir": {
     "description": "记忆异地备份目录（留空则默认备份到插件数据目录旁的 city_life_backups）",
     "type": "string",
-    "default": ""
+    "default": "",
+    "collapsed": true
   },
   "enable_desktop_toast": {
     "description": "异常时是否在 Windows 右下角弹出桌面告警提示",
     "type": "bool",
-    "default": true
+    "default": true,
+    "collapsed": true
   },
   "auto_adapt_rain_to_indoor": {
     "description": "早间天气转雨或恶劣天气时，自动将未完成的室外行程改至室内，并发送可继续修改的工作提醒。",
     "type": "bool",
-    "default": true
+    "default": true,
+    "collapsed": true
   },
   "render_window_start": {
     "description": "预留给图片渲染端的夜间窗口开始时间（HH:MM）；文字生活引擎本身不会触发渲染。",
     "type": "string",
-    "default": "01:30"
+    "default": "01:30",
+    "invisible": true
   },
   "render_window_end": {
     "description": "预留给图片渲染端的夜间窗口结束时间（HH:MM）。",
     "type": "string",
-    "default": "06:00"
+    "default": "06:00",
+    "invisible": true
   },
   "allow_auto_render_on_missing": {
     "description": "缺少图片时是否允许接入的渲染端自动补图；默认关闭。",
     "type": "bool",
-    "default": false
+    "default": false,
+    "invisible": true
   },
   "amap_web_key": {
     "description": "高德 Web 服务 API Key，留空使用免 Key 的开放地图导入",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "amap_js_key": {
     "description": "高德浏览器 JS API 2.0 Key，与 Web 服务 Key 分开",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "amap_js_security_code": {
     "description": "高德 JS API 安全密钥（会提供给本机地图页面）",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "baidu_ak": {
     "description": "百度地图 AK，用于全景街景与抓图",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "home_radius_m": {
     "description": "常居圈半径（米）",
     "type": "int",
-    "default": 500
+    "default": 500,
+    "invisible": true
   },
   "blur_public_coords": {
     "description": "分享时模糊坐标",
     "type": "bool",
-    "default": true
+    "default": true,
+    "invisible": true
   },
   "allow_cloud_ref_photo": {
     "description": "允许云端生图使用参考照片",
     "type": "bool",
-    "default": false
+    "default": false,
+    "invisible": true
   },
   "send_dual_real_place_photo": {
     "description": "私聊与今日照同时展示关联地点实景图",
     "type": "bool",
-    "default": true
+    "default": true,
+    "invisible": true
   },
   "owner_user_ids": {
     "description": "主人私聊用户 ID 列表，例如 QQ 号。留空时仅允许 AstrBot 管理员私聊触发主人状态观测与生活工具。",
     "type": "list",
-    "default": []
+    "default": [],
+    "collapsed": true
   },
   "enable_owner_observation": {
     "description": "从私聊自动识别主人当前状态",
     "type": "bool",
-    "default": true
+    "default": true,
+    "collapsed": true
   },
   "onboarding_done": {
     "description": "已完成新手向导",
     "type": "bool",
-    "default": false
+    "default": false,
+    "invisible": true
   },
   "model_family": {
     "description": "图片模型类型，可选 anima 或 sdxl",
@@ -386,57 +453,68 @@
     "options": [
       "anima",
       "sdxl"
-    ]
+    ],
+    "invisible": true
   },
   "acestep_url": {
     "description": "本机 ACE-Step 1.5 REST API 地址，例如 http://127.0.0.1:8001。仅支持回环 HTTP，留空关闭真唱。",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "acestep_model": {
     "description": "本机 ACE-Step 模型名。",
     "type": "string",
-    "default": "acestep-v15-turbo"
+    "default": "acestep-v15-turbo",
+    "invisible": true
   },
   "applio_python": {
     "description": "可选的本机 Applio 虚拟环境 python.exe 路径。",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "applio_dir": {
     "description": "可选的本机 Applio 目录，需包含 core.py。",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "song_voice_models_json": {
     "description": "可选的角色 RVC 音色映射 JSON，例如 {\"hajimi\":{\"pth_path\":\"...\",\"index_path\":\"...\"}}。",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "comfy_url": {
     "description": "本地 ComfyUI 服务地址（例如 http://127.0.0.1:8188）",
     "type": "string",
-    "default": "http://127.0.0.1:8188"
+    "default": "http://127.0.0.1:8188",
+    "invisible": true
   },
   "comfy_python_exe": {
     "description": "可选：ComfyUI 未提前启动时自动无头拉起所用的 Python 路径，留空仅连接已启动的 ComfyUI",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "comfy_main_py": {
     "description": "可选：ComfyUI 入口 main.py 路径，与 comfy_python_exe 配合自动无头启动",
     "type": "string",
-    "default": ""
+    "default": "",
+    "invisible": true
   },
   "comfy_extra_args": {
     "description": "可选：自动无头启动 ComfyUI 时的附加参数列表",
     "type": "list",
-    "default": []
+    "default": [],
+    "invisible": true
   },
   "ollama_url": {
     "description": "Ollama 服务地址，用于在 ComfyUI 生图前释放显存冲突模型",
     "type": "string",
-    "default": "http://127.0.0.1:11434"
+    "default": "http://127.0.0.1:11434",
+    "invisible": true
   },
   "ollama_evict_models": {
     "description": "生图前需要通知 Ollama 卸载的本地模型名称列表",
@@ -444,6 +522,7 @@
     "default": [
       "qwen2.5:7b",
       "bge-m3"
-    ]
+    ],
+    "invisible": true
   }
 }
