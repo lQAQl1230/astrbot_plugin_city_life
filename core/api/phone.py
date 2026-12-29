@@ -315,6 +315,20 @@ def handle(engine, section, method, path, raw, *, stop_event=None):
         if writing:
             result = func(db, cid, **fields)
         state = {'novel': novel, 'memo': memo, 'music': music_room}[section].view(db, cid)
+        if section=='novel':
+            from .. import public_catalog
+            day=now_in_tz(engine.tz_name).date().isoformat()
+            prefs=phone_autonomy.view(db,cid,day)
+            pending=public_catalog.pending(db,cid)
+            def label(b):
+                if pending and b['id']==pending['key']:
+                    return f"已读 {pending['total']-len(pending['parts'])}/{pending['total']} 段"
+                if b['url'] in prefs['fetched_urls']:
+                    return '已取阅'
+                if prefs.get('book_failed',{}).get(b['id'])==day:
+                    return '今日暂缓'
+                return ''
+            state['catalog']=[dict(b,status=label(b)) for b in novel.discover_books('')]
         if writing and section == 'music':
             state['result'] = result
         return state

@@ -27,6 +27,7 @@ try:
         select_fallback_image,
     )
     from ..comfy_renderer.vram_guard import check_vram_available
+    from ..comfy_renderer.workflow_runner import GlobalVramLock, atomic_json, read_manifest
 except ImportError:
     from comfy_renderer import (
         ALLOWED_FALLBACK_MOODS,
@@ -38,6 +39,7 @@ except ImportError:
         select_fallback_image,
     )
     from comfy_renderer.vram_guard import check_vram_available
+    from comfy_renderer.workflow_runner import GlobalVramLock, atomic_json, read_manifest
 
 CHARACTER_VISUAL_PRESETS: dict[str, dict[str, Any]] = {
     "hajimi": {
@@ -167,13 +169,14 @@ def safe_media_path(data_dir: Path, date_str: str, character_id: str, filename: 
 
 
 def read_daily_manifest(cache_dir: Path, date_str: str, character_id: str) -> list[dict[str, Any]]:
-    manifest = Path(cache_dir) / date_str / _safe_id(character_id) / "manifest.json"
-    if not manifest.exists():
+    folder = Path(cache_dir) / date_str / _safe_id(character_id)
+    if not (folder / "manifest.json").is_file():
         return []
     try:
-        rows = json.loads(manifest.read_text(encoding="utf-8"))
-        return rows if isinstance(rows, list) else []
-    except (OSError, ValueError):
+        with GlobalVramLock(folder / ".manifest.lock"):
+            return read_manifest(folder)
+    except (OSError, RuntimeError):
+        # Browsing may skip an unreadable album. Writers must never replace it with [].
         return []
 
 
@@ -270,6 +273,7 @@ class ComfyLifeBridge:
         self.composition = CompositionPlanner(self.cache_dir)
         self.last_render = {"render_status": "policy_skipped", "reason": "尚未请求生图"}
         self._render_lock = threading.Lock()
+        self._cloud_render_lock = threading.Lock()
 
     def build_policy(self, settings: dict[str, Any]) -> RenderSchedulePolicy:
         start = str(settings.get("image_window_start") or "always").strip()
@@ -316,7 +320,7 @@ class ComfyLifeBridge:
                 return None
         return None
 
-    def _prepare_temp_workflow(self, character_id: str, model_family: str) -> Path:
+    def _prepare_temp_workflow(self, character_id: str, model_family: str, *, seed_hint: str = "") -> Path:
         family = "sdxl" if str(model_family).lower() == "sdxl" else "anima"
         src = self.workflows_dir / (f"{family}_life_api.json")
         wf = json.loads(src.read_text(encoding="utf-8-sig"))
@@ -330,6 +334,41 @@ class ComfyLifeBridge:
                 wf["95"]["inputs"]["lora_name"] = preset["style_lora"]
                 wf["95"]["inputs"]["strength_model"] = preset["style_strength"]
                 wf["95"]["inputs"]["strength_clip"] = preset["style_strength"]
+        lookup = getattr(self, "daily_style_lookup", None)
+        if callable(lookup) and seed_hint:
+            try:
+                override = lookup(character_id, family, seed_hint)
+            except Exception:
+                override = None
+            if isinstance(override, dict):
+                if "90" in wf and wf["90"].get("class_type") == "LoraLoader":
+                    if override.get("char_strength_model") is not None:
+                        wf["90"]["inputs"]["strength_model"] = float(override["char_strength_model"])
+                    if override.get("char_strength_clip") is not None:
+                        wf["90"]["inputs"]["strength_clip"] = float(override["char_strength_clip"])
+                s_lora = str(override.get("style_lora") or "").strip()
+                if s_lora:
+                    sm = float(override.get("style_strength_model", 0.45))
+                    sc = float(override.get("style_strength_clip", sm))
+                    if "95" in wf and wf["95"].get("class_type") == "LoraLoader":
+                        wf["95"]["inputs"]["lora_name"] = s_lora
+                        wf["95"]["inputs"]["strength_model"] = sm
+                        wf["95"]["inputs"]["strength_clip"] = sc
+                    elif "90" in wf and wf["90"].get("class_type") == "LoraLoader":
+                        if wf["90"]["inputs"].get("strength_model", 0) == 0 and wf["90"]["inputs"].get("strength_clip", 0) == 0:
+                            wf["90"]["inputs"].update(lora_name=s_lora, strength_model=sm, strength_clip=sc)
+                        else:
+                            for k, node in list(wf.items()):
+                                if k == "90" or not isinstance(node, dict):
+                                    continue
+                                for ik, iv in list((node.get("inputs") or {}).items()):
+                                    if isinstance(iv, list) and len(iv) == 2 and str(iv[0]) == "90" and iv[1] in (0, 1):
+                                        node["inputs"][ik] = ["95", iv[1]]
+                            wf["95"] = {
+                                "class_type": "LoraLoader",
+                                "inputs": {"lora_name": s_lora, "strength_model": sm, "strength_clip": sc,
+                                           "model": ["90", 0], "clip": ["90", 1]},
+                            }
         self.cache_dir.mkdir(parents=True, exist_ok=True)
         fd, tmp_name = tempfile.mkstemp(prefix="wf_", suffix=".json", dir=str(self.cache_dir))
         os.close(fd)
@@ -436,11 +475,22 @@ class ComfyLifeBridge:
 
     def _append_manifest_row(self, date_str: str, character_id: str, row: dict[str, Any]) -> None:
         folder = self.cache_dir / date_str / _safe_id(character_id)
-        folder.mkdir(parents=True, exist_ok=True)
-        manifest = folder / "manifest.json"
-        rows = read_daily_manifest(self.cache_dir, date_str, character_id)
-        rows.append(row)
-        manifest.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
+        with GlobalVramLock(folder / ".manifest.lock"):
+            atomic_json(folder / "manifest.json", read_manifest(folder) + [row])
+
+    def _finalize_comfy_rows(self, folder, records, block_id, composition):
+        # WorkflowRunner has already archived its outputs. Re-read under the album
+        # lock so concurrent studio drawings and invalidations survive this edit.
+        primary = records[0]["image_path"]
+        extras = {r["image_path"] for r in records[1:]} - {primary}
+        with GlobalVramLock(folder / ".manifest.lock"):
+            rows = [r for r in read_manifest(folder) if r.get("image_path") not in extras]
+            for row in rows:
+                if row.get("image_path") == primary:
+                    row.update(backend="comfy", source_event_id=block_id, composition=composition)
+            atomic_json(folder / "manifest.json", rows)
+        for extra in extras:
+            Path(extra).unlink(missing_ok=True)
 
     def render_plan_blocks(
         self,
@@ -558,7 +608,8 @@ class ComfyLifeBridge:
         start_raw = str(block.get("start_at") or f"{date_str}T09:00:00")
         start_naive = datetime.fromisoformat(start_raw).replace(tzinfo=None).isoformat()
 
-        with self._render_lock:
+        # Keep the daily cache recheck per backend without holding the GPU for HTTP.
+        with self._cloud_render_lock if backend_kind == "cloud" else self._render_lock:
             for row in read_daily_manifest(self.cache_dir, date_str, cid):
                 if row.get("valid") is not False and row.get("block_id") == block_id:
                     p = Path(str(row.get("image_path") or ""))
@@ -620,7 +671,7 @@ class ComfyLifeBridge:
                     cid, block, weather_summary, model_family,
                     mood_context=mood_context, outfit_prompt=outfit_prompt, composition=comp,
                 )
-                tmp_wf = self._prepare_temp_workflow(cid, model_family)
+                tmp_wf = self._prepare_temp_workflow(cid, model_family, seed_hint=f"{date_str}:{block_id}")
                 comfy = ComfyProcess(self.comfy_url, request_timeout=5)
                 spawned = False
                 try:
@@ -678,20 +729,7 @@ class ComfyLifeBridge:
                         primary = records[0]
                         primary_path = str(primary.get("image_path") or "")
                         # Keep 1 canonical image per block so 1 block = 1 quota unit
-                        for extra in records[1:]:
-                            ep = Path(str(extra.get("image_path") or ""))
-                            if ep.is_file() and str(ep) != primary_path:
-                                ep.unlink(missing_ok=True)
-                        mpath = self.cache_dir / date_str / cid / "manifest.json"
-                        if mpath.is_file():
-                            extra_paths = {str(e.get("image_path") or "") for e in records[1:]}
-                            mrows = [r for r in read_daily_manifest(self.cache_dir, date_str, cid) if str(r.get("image_path") or "") not in extra_paths]
-                            for r in mrows:
-                                if str(r.get("image_path") or "") == primary_path:
-                                    r["backend"] = "comfy"
-                                    r["source_event_id"] = block_id
-                                    r["composition"] = comp
-                            mpath.write_text(json.dumps(mrows, ensure_ascii=False, indent=2), encoding="utf-8")
+                        self._finalize_comfy_rows(self.cache_dir / date_str / cid, records, block_id, comp)
                         self.quota.commit(cid, date_str, "daily", q_token, asset_id=Path(primary_path).name)
                         committed = True
                         try:

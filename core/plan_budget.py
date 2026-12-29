@@ -1,4 +1,4 @@
-"""Bound planning calls independently of the chat model. No prompt logging."""
+"""Bound planning calls independently of the chat model. Never record prompts."""
 import asyncio
 import time
 from functools import wraps

@@ -1,6 +1,62 @@
 "use strict";
 (() => {
   let target = null;
+  // AstrBot's sandbox allows page dialogs. Only an explicit click can approve.
+  let pendingDialog = false;
+  window.cityLifeConfirm = (message, opts = {}) => new Promise(resolve => {
+    if (pendingDialog || !document.body) return resolve(false);
+    const previous = document.activeElement;
+    const connection = target;
+    const character = () => document.getElementById("character")?.value;
+    const owner = character();
+    const dialog = document.createElement("dialog");
+    dialog.className = "city-confirm";
+    dialog.setAttribute("role", "alertdialog");
+    dialog.setAttribute("aria-modal", "true");
+    dialog.setAttribute("aria-labelledby", "city-confirm-title");
+    dialog.setAttribute("aria-describedby", "city-confirm-message");
+    dialog.innerHTML = `<div class="city-confirm-card">
+      <h2 id="city-confirm-title"></h2><p id="city-confirm-message"></p>
+      <div class="city-confirm-actions">
+        <button type="button" data-cancel>取消</button>
+        <button type="button" data-accept></button>
+      </div></div>`;
+    dialog.querySelector("h2").textContent = opts.title || (opts.notice ? "提示" : "确认操作");
+    dialog.querySelector("p").textContent = message;
+    const cancel = dialog.querySelector("[data-cancel]");
+    const accept = dialog.querySelector("[data-accept]");
+    cancel.hidden = !!opts.notice;
+    accept.textContent = opts.confirmText || (opts.notice ? "知道了" : "确认");
+    function finish(approved) {
+      if (!dialog.isConnected) return;
+      document.removeEventListener("keydown", onKey, true);
+      if (dialog.open && dialog.close) dialog.close();
+      dialog.remove();
+      pendingDialog = false;
+      if (previous?.isConnected) previous.focus({preventScroll:true});
+      resolve(approved && connection === target && character() === owner);
+    }
+    function onKey(event) {
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        finish(false);
+      } else if (event.key === "Tab") {
+        event.preventDefault();
+        (cancel.hidden || document.activeElement === cancel ? accept : cancel).focus();
+      }
+    }
+    cancel.onclick = () => finish(false);
+    accept.onclick = () => finish(true);
+    dialog.onclick = e => { if (e.target === dialog) finish(false); };
+    dialog.oncancel = dialog.onclose = () => finish(false);
+    pendingDialog = true;
+    document.body.append(dialog);
+    document.addEventListener("keydown", onKey, true);
+    try { dialog.showModal(); }
+    catch { dialog.setAttribute("open", ""); }
+    (cancel.hidden ? accept : cancel).focus({preventScroll:true});
+  });
   window.cityLifeV2Reset = () => { target = null; };
   window.cityLifeV2Target = () => target;
   window.cityLifeV2Lock = async (baseUrl) => {
@@ -34,12 +90,13 @@
     }
     const headers = new Headers(request.headers);
     if (request.body) headers.set("Content-Type", "application/json");
-    if (writing) headers.set("X-CityLife-Server-Id", locked.serverId);
+    if (writing || path.startsWith("/api/v2/presence/") || path.startsWith("/api/v2/draw/") || path.startsWith("/api/v2/creator/") || path.startsWith("/api/v2/open-read/")) headers.set("X-CityLife-Server-Id", locked.serverId);
     const controller = new AbortController();
     const isPhoto = path === "/api/v2/today/photo";
     const isSong = path === "/api/v2/phone/music" && method === "POST" &&
       typeof request.body === "string" && JSON.parse(request.body).action === "request_song_render";
-    const timer = setTimeout(() => controller.abort(), isSong ? 255000 : isPhoto ? 180000 : 20000);
+    const isCreator = method === "POST" && path === "/api/v2/creator/action";
+    const timer = setTimeout(() => controller.abort(), isCreator ? 120000 : isSong ? 255000 : isPhoto ? 180000 : 20000);
     try {
       const response = await fetch(window.cityLifeV2Url(path, locked), {
         ...request, method, headers, cache: "no-store", redirect: "error", signal: controller.signal,

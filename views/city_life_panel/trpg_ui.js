@@ -164,7 +164,7 @@
         shelf.append(pick);
         if (source !== "builtin") shelf.append(row(
           button("导出 JSON", () => sync("export_module_json", {module_id})),
-          button("删除", () => confirm(`删除《${m.name}》？`) && sync("delete_module", {module_id}))));
+          button("删除", async () => await window.cityLifeConfirm(`删除《${m.name}》？`) && sync("delete_module", {module_id}))));
       }
     }
   }
@@ -356,7 +356,7 @@
         box.append(fold("休整并进入下一章", title, summary, field(s.ruleset === "coc" ? "休整恢复 HP / SAN" : "休整恢复 HP",rest),
           button("归档并推进", () => sync("advance_chapter", {session_id,title:title.value,summary:summary.value,rest:rest.checked}))));
       }
-      box.append(button("正式结团出战报", () => confirm(`正式结束《${s.module.name}》并归档？结团后无法续跑。`) && sync("finish_session", {session_id})));
+      box.append(button("正式结团出战报", async () => await window.cityLifeConfirm(`正式结束《${s.module.name}》并归档？结团后无法续跑。`) && sync("finish_session", {session_id})));
     }
     const cards = group("cards", ...s.participants.map(p => character(s.sheets[p],s.ruleset)));
     const board = group("board", node("h4",`线索板 · ${s.clues.length}/${s.module.clues.length}`));
@@ -389,7 +389,7 @@
       details.ontoggle = () => {
         if (details.open && details.childElementCount === 1) details.append(replay(s));
       };
-      paper.append(details,button("删除战报", () => confirm("同时删除完整跑团实录？") && sync("delete_session",{session_id})));
+      paper.append(details,button("删除战报", async () => await window.cityLifeConfirm("同时删除完整跑团实录？") && sync("delete_session",{session_id})));
       history.append(paper);
       if (session_id === finished) paper.scrollIntoView({block:"start"});
     }

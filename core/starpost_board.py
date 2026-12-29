@@ -287,9 +287,23 @@ def save_post_to_memory(engine, post_id: str, character_id: str) -> dict[str, An
             poi_id="",
             dedup_key=f"starpost_mem:{post['post_id']}:{cid}",
         )
+        first_save = not post.get("saved_to_memory")
         post["saved_to_memory"] = True
         post["updated_at"] = datetime.now().isoformat(timespec="seconds")
         _save_posts(engine, rows)
+    # Reserve under the board lock above. Never replay an uncertain delivery.
+    if first_save:
+        try:
+            view = getattr(engine, "_local_peer_views", {}).get(cid, engine)
+            state = view.storage.get_setting("digital:v1:" + cid, {})
+            if (getattr(view, "social_cid", "") in ("", cid)
+                    and state.get("digital_echo", True) is True):
+                note = "在星邮树洞收到主人分享的心事，认真记在了心里。"
+                engine.emit_life_emotion(cid, "starpost", note,
+                    [{"axis": "valence", "dir": "up", "tier": "low"}],
+                    memory_note=note, life_tag="starpost")
+        except Exception:
+            pass
     return _serialize_post(post, today)
 
 

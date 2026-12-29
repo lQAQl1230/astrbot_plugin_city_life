@@ -30,8 +30,8 @@ from .core import local_peers, social, stickers
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "城市生活 · 虚拟手机内置 17 类表情包，按喜好收藏 B 站评论配图与表情，支持多图和 ZIP 导入、虚拟 QQ 斗图、真实 QQ 多实例主动发图及内嵌面板预览",
-    "5.4.0",
+    "城市生活 · 投屏陪伴与合租小窝、灵感画室与每日配图、QQ 表情自由发、开放网页阅读、创作工坊多引擎出片与本地审片，联动情绪记忆 1.7",
+    "5.7.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -267,6 +267,7 @@ class CityLifePlugin(Star):
             watch.cancel()
             await asyncio.gather(watch,return_exceptions=True)
         if self.engine is not None:
+            await asyncio.to_thread(self.engine.shutdown)
             self.engine.reader.shutdown()
         if self._bg_task and not self._bg_task.done():
             self._bg_task.cancel()
@@ -651,6 +652,24 @@ class CityLifePlugin(Star):
                 pass
         return image
 
+    def _sticker_sent(self, event):
+        return (getattr(event, "_city_sticker_sent", False) is True
+                or any(e is event for e in getattr(self, "_sticker_sent_events", ())))
+
+    def _mark_sticker_sent(self, event):
+        try:
+            event._city_sticker_sent = True
+        except Exception:
+            from collections import deque
+            if not hasattr(self, "_sticker_sent_events"):
+                self._sticker_sent_events = deque(maxlen=64)
+            self._sticker_sent_events.append(event)
+
+    def _free_sticker_blocked(self, event, cooldown):
+        return (self._sticker_sent(event)
+                or getattr(self, "_free_sending", None) is not None
+                or time.monotonic() - getattr(self, "_last_free_sticker", -float("inf")) < cooldown)
+
     @filter.llm_tool(name="city_life_send_sticker")
     async def city_life_send_sticker(self, event: AstrMessageEvent, category: str = "",
                                      query: str = "", sticker_id: str = "") -> str:
@@ -667,17 +686,39 @@ class CityLifePlugin(Star):
             return '{"ok":false,"error":"unavailable"}'
         try:
             album = await asyncio.to_thread(gw.sticker_state, cid)
+            settings = album.get("settings") or {}
+            if stickers.send_mode(settings) not in ("free", "both"):
+                return '{"ok":false,"error":"disabled_by_owner"}'
+            cooldown = settings.get("real_qq_free_cooldown", 45)
+            if self._free_sticker_blocked(event, cooldown):
+                return '{"ok":false,"error":"cooldown"}'
             item = (stickers._item(album, sticker_id) if sticker_id else
                     stickers._pick(album, category=category, query=query))
             if not item:
                 return '{"ok":false,"error":"no_match"}'
             image = await asyncio.to_thread(self._sticker_component, cid, item["id"], album["settings"])
-            await event.send(event.chain_result([image]))
-            await asyncio.to_thread(gw.sticker_mark_used, cid, item["id"])
-            return json.dumps(dict(ok=True,id=item["id"]))
+            # No await between the second check and reserving the send.
+            if self._free_sticker_blocked(event, cooldown):
+                return '{"ok":false,"error":"cooldown"}'
+            self._free_sending = event
+            try:
+                await event.send(event.chain_result([image]))
+                self._last_free_sticker = time.monotonic()
+            finally:
+                self._free_sending = None
         except Exception:
             logger.debug("表情包发送不可用")
             return '{"ok":false,"error":"unavailable"}'
+
+        result = dict(ok=True, id=item["id"])
+        try:
+            self._mark_sticker_sent(event)
+            await asyncio.wait_for(
+                asyncio.to_thread(gw.sticker_mark_used, cid, item["id"]), timeout=1.0
+            )
+        except Exception:
+            result["telemetry_warn"] = True
+        return json.dumps(result)
 
     @filter.event_message_type(filter.EventMessageType.ALL)
     async def city_sticker_receive(self, event: AstrMessageEvent):
@@ -714,6 +755,8 @@ class CityLifePlugin(Star):
             gw = self._sticker_gw()
             if not gw or event.get_platform_name() not in ("aiocqhttp","qq_official"):
                 return
+            if self._sticker_sent(event) or getattr(self, "_free_sending", None) is event:
+                return
             chain = event.get_result().chain
             if any(isinstance(m,Image) for m in chain):
                 return
@@ -723,19 +766,35 @@ class CityLifePlugin(Star):
             cid = str(self._cfg("character_id","hajimi")).strip()
             album = await asyncio.to_thread(gw.sticker_state, cid)
             settings = album.get("settings") or {}
-            if not settings.get("real_qq_auto_send") or random.random()>=float(settings.get("real_qq_send_prob", 0.25)):
+            if stickers.send_mode(settings) not in ("prob", "both") or random.random()>=float(settings.get("real_qq_send_prob", 0.25)):
                 return
             item = stickers._pick(album,text)
             if item:
                 image = await asyncio.to_thread(self._sticker_component,cid,item["id"],settings)
                 now = time.monotonic()
+                if self._sticker_sent(event) or getattr(self, "_free_sending", None) is event:
+                    return
                 if now-getattr(self,"_last_sticker_at",-100)<90:
                     return
                 self._last_sticker_at = now
                 chain.append(image)
+                self._mark_sticker_sent(event)
                 await asyncio.to_thread(gw.sticker_mark_used, cid, item["id"])
         except Exception:
             logger.debug("已跳过 QQ 自动表情")
+
+    def _context_warning(self, source):
+        if not hasattr(self, "_context_warnings"):
+            self._context_warnings = {}
+        now = time.monotonic()
+        if now - self._context_warnings.get(source, -float("inf")) >= 60:
+            self._context_warnings[source] = now
+            logger.warning("CityLife 本轮跳过%s", source)
+
+    async def _context_read(self, request):
+        if self.engine is None:
+            return await asyncio.wait_for(request, timeout=1.5)
+        return await request
 
     @filter.on_llm_request()
     async def inject_city_life_context(
@@ -784,27 +843,35 @@ class CityLifePlugin(Star):
                     )
                 except Exception as exc:
                     logger.error("CityLife 关怀结算失败 (%s): %s", cid, exc)
-            state = await self.gateway.get_state(cid)
+        except Exception:
+            self._context_warning("关怀结算")
+        note = ""
+        try:
+            state = await self._context_read(self.gateway.get_state(cid))
             note = str(state.get("context_note") or "").strip()
-            try:
-                if event.is_private_chat() and event.is_admin():
-                    from .core.video_feedback import chat_hint
-                    hint = await asyncio.to_thread(chat_hint, self.gateway, cid,
-                        event.get_message_str(), now_in_tz(self.tz_name).timestamp())
-                    if hint and hint not in note:
-                        note = (note + "\n" + hint).strip()
-            except Exception:
-                logger.debug("数字生活回忆不可用，跳过本轮")
+        except Exception:
+            self._context_warning("城市状态")
+        try:
+            if event.is_private_chat() and event.is_admin():
+                from .core.video_feedback import chat_hint
+                hint = await self._context_read(asyncio.to_thread(chat_hint, self.gateway, cid,
+                    event.get_message_str(), now_in_tz(self.tz_name).timestamp()))
+                if hint and hint not in note:
+                    note = (note + "\n" + hint).strip()
+        except Exception:
+            self._context_warning("视频回忆")
+        try:
             gw = self._sticker_gw()
             if gw:
-                try:
-                    album = await asyncio.to_thread(gw.sticker_state, cid)
-                    if album.get("items"):
-                        from collections import Counter
-                        counts = Counter(i["category"] for i in album["items"])
-                        note += "\n手机表情包 " + " ".join(f"{k}×{n}" for k,n in counts.items()) + "，可按心情调用 city_life_send_sticker。"
-                except Exception:
-                    logger.debug("已跳过表情提示")
+                album = await self._context_read(asyncio.to_thread(gw.sticker_state, cid))
+                if album.get("items") and stickers.send_mode(album.get("settings") or {}) in ("free", "both"):
+                    from collections import Counter
+                    names = {c["key"]: c["name"] for c in album.get("categories", [])}
+                    counts = Counter(names.get(i["category"], i["category"]) for i in album["items"])
+                    note += "\n手机表情包 " + " ".join(f"{k}×{n}" for k,n in counts.items()) + "。你可以完全按自己的真实想法和心情自由决定要不要发图，想发就调用 city_life_send_sticker，不想发就不必发。"
+        except Exception:
+            self._context_warning("表情提示")
+        try:
             if note:
                 from astrbot.core.agent.message import TextPart
                 part = TextPart(text=note)

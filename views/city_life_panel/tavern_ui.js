@@ -151,8 +151,8 @@
         }
         pick.append(cover, info);
         row.append(pick);
-        if (source !== "builtin") row.append(button("删除", () => {
-          if (confirm("从共用书架删除「" + c.name + "」？")) refresh("delete_card", {card_id:c.card_id}, "已删除角色卡");
+        if (source !== "builtin") row.append(button("删除", async () => {
+          if (await window.cityLifeConfirm("从共用书架删除「" + c.name + "」？")) refresh("delete_card", {card_id:c.card_id}, "已删除角色卡");
         }, "delete"));
         box.append(row);
       }
@@ -270,8 +270,8 @@
       replay.ontoggle = () => {
         if (replay.open && replay.childElementCount === 1) replay.append(dialogue(s, false));
       };
-      ticket.append(button("删除", () => {
-        if (confirm("删除这张小票和完整回放？")) refresh("delete_session", {session_id:s.session_id}, "小票已删除");
+      ticket.append(button("删除", async () => {
+        if (await window.cityLifeConfirm("删除这张小票和完整回放？")) refresh("delete_session", {session_id:s.session_id}, "小票已删除");
       }, "delete"), replay);
       history.append(ticket);
     }

@@ -126,6 +126,25 @@ class OwnerObserverService:
         if self._is_stale(state, now, stale_hours):
             state.update(stale=True, last_updated_at=state["updated_at"], is_home=True,
                          location="家", activity="休息" if now.hour < 7 else "空闲", mood="平静")
+        from .app_presence import presence_owner_live
+        live = presence_owner_live(self, now)
+        if live:
+            state["presence_live"] = live
+            if state.get("is_home", True):
+                try:
+                    updated = datetime.fromisoformat(state["updated_at"])
+                    started = datetime.fromisoformat(live["started_at"])
+                    if updated.tzinfo is None:
+                        updated = updated.replace(tzinfo=started.tzinfo)
+                    if started.tzinfo is None:
+                        started = started.replace(tzinfo=updated.tzinfo)
+                    newer = updated < started
+                except (TypeError, ValueError):
+                    newer = False
+                if state.get("stale") or not state.get("activity") or newer:
+                    if newer or not state.get("mood") or state["mood"] == "平静":
+                        state["mood"] = live["mood"]
+                    state.update(activity=live["activity"], source="presence", updated_at=now.isoformat())
         return state
 
     def update_owner_state(self, *, is_home=None, location=None, activity=None, mood=None,

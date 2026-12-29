@@ -47,6 +47,8 @@ def scan(data_dir, cid, day):
         except (OSError, ValueError, RuntimeError):
             continue
         found.setdefault(path, {**{k: row.get(k,"")[:180] for k in fields}, "file": path.name})
+        if row["block_id"].startswith("draw:") and isinstance(row.get("title"), str):
+            found[path].setdefault("title", row["title"][:180])
     return sorted(found.values(),key=lambda row:row["start_at"],reverse=True)
 
 def same_day(rows, day, tz):
@@ -109,9 +111,10 @@ def browse(engine, data, *, photos_only=False):
             on_trip=bid.startswith("travel:") or bool(block and (block.trip_id or block.block_kind=="travel"))
             if travel and not on_trip:
                 continue
+            drawing = bid.startswith("draw:")
             photos.append(dict(day=day,start_at=row["start_at"],travel=on_trip,
-                end_at=block.end_at if block else "",poi_name=block.poi_name if block else ("旅途留影" if on_trip else "城市留影"),
-                activity=block.activity if block else "",mood=row["mood"][:40],
+                end_at=block.end_at if block else "",poi_name="灵感画室" if drawing else block.poi_name if block else ("旅途留影" if on_trip else "城市留影"),
+                activity=(row.get("title") or "画室作品") if drawing else block.activity if block else "",mood=row["mood"][:40],
                 url="/media?"+urlencode(dict(date=day,character_id=cid,file=row["file"]))))
     if photos_only:
         return photos

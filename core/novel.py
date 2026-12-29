@@ -65,7 +65,7 @@ class _Text(HTMLParser):
             self.parts.append(data)
 
 
-def _clean(text, *, remote=False):
+def _clean(text, *, remote=False, limit=12000):
     parser = _Text()
     try:
         parser.feed(html.unescape(text))
@@ -77,14 +77,14 @@ def _clean(text, *, remote=False):
         raise ValueError('来源含登录、验证码或付费墙，已跳过')
     value = re.sub(r'(?i)(?:https?://|ftp://|www\.|javascript:|data:|//)\S+', '', value)
     value = re.sub(r'(?im)^.*?(?:<\|.*?\|>|\[/?INST\]|<<SYS>>|(?:system|developer|assistant|user|系统(?:提示词?|指令)?|助手)\s*[:：]|ignore (?:all )?(?:previous|prior)|(?:忽略|无视)(?:所有|此前|之前|以上|先前|前面)|提示词注入).*$', '', value)
-    return re.sub(r'[ \t]+', ' ', value).strip()[:12000]
+    return re.sub(r'[ \t]+', ' ', value).strip()[:limit]
 
 
-def _resolve(url):
+def _resolve(url,allowed=None):
     if not isinstance(url, str) or re.search(r'[\s\\\x00-\x1f\x7f]', url):
         raise ValueError('非法地址')
     p = urlsplit(url)
-    if p.scheme != 'https' or p.hostname not in ALLOWED or p.netloc.lower() not in (p.hostname, p.hostname+':443'):
+    if p.scheme != 'https' or p.hostname not in (ALLOWED if allowed is None else allowed) or p.netloc.lower() not in (p.hostname, p.hostname+':443'):
         raise ValueError('仅允许白名单 HTTPS 公版书源')
     try:
         addresses = socket.getaddrinfo(p.hostname, 443, type=socket.SOCK_STREAM)
@@ -105,8 +105,8 @@ def _valid(url):
     return True
 
 
-def _download(url, fetcher):
-    parsed, (family, kind, proto, _, addr) = _resolve(url)
+def _download(url, fetcher, *, allowed=None, limit=LIMIT):
+    parsed, (family, kind, proto, _, addr) = _resolve(url) if allowed is None else _resolve(url,allowed)
     if fetcher:
         return fetcher(url)
     # Connect to the validated sockaddr only. Keep the original TLS name and Host.
@@ -124,7 +124,7 @@ def _download(url, fetcher):
             with conn.getresponse() as response:
                 if response.status != 200 or response.headers.get_content_type() not in ('text/plain', 'text/html'):
                     raise ValueError('跳转、访问受限或非文本书源，已跳过')
-                return response.read(LIMIT+1)
+                return response.read(limit+1)
     except (OSError, HTTPException) as exc:
         raise ValueError('书源访问失败') from exc
     finally:
@@ -132,7 +132,44 @@ def _download(url, fetcher):
 
 
 def discover_books(query, *, fetcher=None):
-    return []
+    from .public_catalog import CATALOG,search
+    return search(CATALOG,query)
+
+
+def public_parts(url,fetcher=None):
+    from .public_catalog import CATALOG,WIKI
+    if url not in {b['url'] for b in CATALOG}:
+        raise ValueError('未知书源')
+    raw=_download(url,fetcher)
+    if not isinstance(raw,(str,bytes)) or len(raw)>LIMIT:
+        raise ValueError('书源过大')
+    text=raw.decode('utf-8-sig') if isinstance(raw,bytes) else raw
+    if url.startswith(WIKI):
+        if 'id="mw-content-text"' in text:
+            text=text.split('id="mw-content-text"',1)[1].split('<!-- Saved',1)[0]
+            if BLOCKED.search(html.unescape(text)) or re.search(r'<input[^>]+password',text,re.I):
+                raise ValueError('正文不可用')
+            text='\n'.join(re.findall(r'<p(?:\s[^>]*)?>(.*?)</p>',text,re.S|re.I))
+        elif not fetcher or re.search('<html',text,re.I):
+            raise ValueError('无法定位正文')
+    else:
+        match=re.search(r'^\*{3} START OF THE PROJECT GUTENBERG EBOOK [^\n]*\n(.*?)^\*{3} END OF THE PROJECT GUTENBERG EBOOK ',text,re.S|re.M)
+        if not match:
+            raise ValueError('缺少公版标志')
+        text=match.group(1)
+    body=_clean(text,remote=True,limit=LIMIT)
+    body=re.sub(r'\n{3,}','\n\n',body)
+    if len(body)<(1 if fetcher else 50) or len(body)>120000:
+        raise ValueError('正文长度异常')
+    parts=[]
+    while len(body)>3200:
+        end=max(body.rfind(c,2000,3200) for c in '\n。！？')
+        end=end+1 if end>=0 else 3200
+        parts.append(body[:end].strip())
+        body=body[end:].strip()
+    if body:
+        parts.append(body)
+    return parts
 
 
 def download_chapter(url, *, fetcher=None):
@@ -219,7 +256,7 @@ def mark_read(db, cid, book_id, chapter_index, char_offset=None, now_iso=''):
     s['chapters'][key] = ch
     book = s['books'][str(book_id)]
     progress = dict(chapter_index=chapter_index, char_offset=offset,
-                    percent=round((chapter_index+offset/size)*100/book.get('next_index', len(book['chapters'])), 2))
+                    percent=round((chapter_index+offset/size)*100/(book.get('totalParts') or book.get('next_index', len(book['chapters']))), 2))
     s['progress'][str(book_id)] = progress
     _save(db, cid, s)
     return progress

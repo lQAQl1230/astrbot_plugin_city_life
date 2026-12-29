@@ -1,0 +1,52 @@
+#bay[data-device="phone"][data-pane="openread"] #bay-body {
+  background: radial-gradient(ellipse at 100% 0, #16374a, transparent 52%), #0d1526;
+  padding: 10px 12px 16px;
+}
+#bay #openread-app:not(.bay-away) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 9px;
+  color: #edf5ff;
+  font: 13px/1.55 system-ui, sans-serif;
+  overflow-wrap: anywhere;
+}
+#bay #openread-app * { box-sizing: border-box; min-width: 0; }
+#bay #openread-app :is(.or-content, .or-card, form) { display: grid; gap: 9px; grid-template-columns: minmax(0,1fr); }
+#bay #openread-app :is(.or-row, label) { display: flex; align-items: center; gap: 5px; justify-content: space-between; }
+#bay #openread-app :is(button, a, input, textarea) {
+  width: auto;
+  margin: 0;
+  font: inherit;
+  font-size: 12px;
+  color: #e2ecfa;
+  border: 1px solid #94a3b835;
+  border-radius: 10px;
+  padding: 7px;
+  background: #20304a;
+  box-shadow: none;
+}
+#bay #openread-app :is(button, a) { cursor: pointer; text-align: center; white-space: nowrap; text-decoration: none; flex-shrink: 0; }
+#bay #openread-app :is(input,textarea) { background: #091525; width: 100%; accent-color: #38d9c3; }
+#bay #openread-app input[type=checkbox] { width: 18px; height: 18px; }
+#bay #openread-app input[type=number] { width: 72px; }
+#bay #openread-app label:has(textarea) { display: grid; grid-template-columns: 1fr; }
+#bay #openread-app :is(.or-fill,button[aria-pressed]) { flex: 1 1 0; }
+#bay #openread-app :is(.or-main,button[aria-pressed=true]) {
+  color: #062426;
+  background: #5eead4;
+  font-weight: 650;
+}
+#bay #openread-app :is(button,a):hover { border-color: #5eead4; }
+#bay #openread-app :is(strong,.or-tag,.or-pill) { font-size: 11px; color: #7df5e3; }
+#bay #openread-app :is(.or-tag,.or-pill) { background: #164047; border-radius: 20px; padding: 4px 7px; }
+#bay #openread-app small { display: block; color: #b3c4db; font-size: 11px; }
+#bay #openread-app .or-title { text-align: left; text-overflow: ellipsis; overflow: hidden; }
+#bay #openread-app .or-danger { color: #fda4af; background: #441f304d; }
+#bay #openread-app .or-card { padding: 11px; background: #162238; border-radius: 15px; }
+#bay #openread-app h3 { font-size: 16px; margin: 0; color: inherit; }
+#bay #openread-app ol { padding-left: 22px; margin: 0; line-height: 1.9; }
+#bay #openread-app .or-text { max-height: 240px; overflow-y: auto; line-height: 1.85; white-space: pre-wrap; }
+#bay #openread-app .or-reply { border-radius: 3px 14px 14px; background: #18434a; padding: 10px; }
+#bay #openread-app [role=status] { color: #fed7aa; }
+#bay #openread-app [role=status]:empty { display: none; }
+#bay #openread-app[aria-busy=true] { cursor: progress; pointer-events: none; }

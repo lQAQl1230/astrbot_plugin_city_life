@@ -242,6 +242,10 @@ class CityLifeHTTPServer:
         *, career_llm_fn=None, fetcher=None, vision_fn=None,
     ) -> None:
         self.bili_stop=threading.Event()
+        from .music_live import LiveMusic
+        self.live_music = LiveMusic()
+        from .listening import Listening
+        self.listening = Listening(engine)
         self.jobs = PlanJobs()
         self.engine = engine
         self.server_id = uuid4().hex
@@ -397,7 +401,18 @@ class CityLifeHTTPServer:
             def end_headers(self) -> None:
                 path = urlparse(self.path).path
                 is_table_app = path in ("/tavern", "/trpg") or path.startswith("/tavern/")
-                if path == "/owner_state/observe" or is_table_app:
+                if path.startswith("/api/v2/open-read/"):
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Vary", "Origin")
+                    if path == "/api/v2/open-read/edge-share" and getattr(self, "reader_origin", ""):
+                        self.send_header("Access-Control-Allow-Origin", self.reader_origin)
+                        self.send_header("Access-Control-Allow-Methods", "POST, OPTIONS")
+                        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CityLife-Pair-Token")
+                    elif path in ("/api/v2/open-read/state", "/api/v2/open-read/action") and getattr(self, "reader_origin", ""):
+                        self.send_header("Access-Control-Allow-Origin", self.reader_origin)
+                        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
+                        self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CityLife-Server-Id")
+                elif path == "/owner_state/observe" or is_table_app:
                     origins = self.headers.get_all("Origin", [])
                     allowed = self._allow_table_app() if is_table_app else _local_observation_request(self.client_address[0], origins)
                     if allowed and is_table_app:
@@ -425,10 +440,17 @@ class CityLifeHTTPServer:
                     self.send_header("Cache-Control", "no-store")
                     self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
                     self.send_header("Access-Control-Allow-Methods", "GET, POST, PATCH, DELETE, OPTIONS")
-                    self.send_header("Access-Control-Allow-Headers", "Content-Type, X-CityLife-Server-Id")
+                    allowed_headers = "Content-Type, X-CityLife-Server-Id"
+                    if path == "/api/v2/creator/asset":
+                        allowed_headers += ", Range"
+                        self.send_header("Access-Control-Expose-Headers", "Content-Range, Accept-Ranges")
+                    self.send_header("Access-Control-Allow-Headers", allowed_headers)
                 super().end_headers()
 
             def do_OPTIONS(self) -> None:  # noqa: N802
+                if urlparse(self.path).path.startswith("/api/v2/open-read/"):
+                    dispatch(self, server)
+                    return
                 self.send_response(204)
                 self.send_header("Content-Length", "0")
                 self.end_headers()
@@ -480,10 +502,23 @@ class CityLifeHTTPServer:
             def _send_json(self, code: int, payload: dict[str, Any]) -> None:
                 raw = json.dumps(payload, ensure_ascii=False).encode("utf-8")
                 self.send_response(code)
+                if self.path in ("/api/v2/phone/music/live","/api/v2/bookstores"):
+                    self.send_header("Cache-Control", "no-store")
                 self.send_header("Content-Type", "application/json; charset=utf-8")
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()
                 self.wfile.write(raw)
+
+            def _discard_small_body(self):
+                # Closing a socket with an unread POST can lose the 403 on Windows.
+                self.close_connection = True
+                try:
+                    size = int(self.headers.get("Content-Length", "0"))
+                    if 0 < size <= 4096:
+                        self.connection.settimeout(0.5)
+                        self.rfile.read(size)
+                except (OSError, ValueError):
+                    pass
 
             def _read_json(self) -> dict[str, Any]:
                 length = int(self.headers.get("Content-Length", "0") or 0)
@@ -638,12 +673,21 @@ class CityLifeHTTPServer:
                     self.send_error(405)
 
             def do_POST(self) -> None:  # noqa: N802
+                if self.path=="/api/v2/bookstores":
+                    from .bookstores import handle
+                    return handle(self,server)
+                if self.path=="/api/v2/local-books":
+                    from .local_books import handle
+                    return handle(self,server)
                 if self.path=="/api/v2/post-friends":
                     from .post_friends import handle
                     return handle(self,server)
                 if self.path=="/api/v2/bili-mode":
                     from .bili_mode import handle
                     return handle(self,server)
+                if self.path == "/api/v2/phone/music/live":
+                    from .music_live import handle
+                    return handle(self, server)
                 if self.path=="/api/v2/real-qq":
                     from .qq_inbox import handle
                     return handle(self,server)
@@ -675,9 +719,11 @@ class CityLifeHTTPServer:
                         return self._send_json(200, dict(ok=True, **result))
                     if parsed.path == "/owner_state/observe":
                         if not _local_observation_request(self.client_address[0], self.headers.get_all("Origin", [])):
+                            self._discard_small_body()
                             self._send_json(403, {"ok": False, "updated": False, "error": "forbidden"})
                             return
                         if not engine.get_panel_settings()["enable_owner_observation"]:
+                            self._discard_small_body()
                             self._send_json(403, {"ok": False, "updated": False,
                                                   "error": "owner_observation_disabled"})
                             return
@@ -1156,8 +1202,35 @@ class CityLifeHTTPServer:
             target=self._httpd.serve_forever, name="city-life-http", daemon=True
         )
         self._thread.start()
+        from .app_presence import poll
+        self._presence_stop = threading.Event()
+        self._presence_thread = threading.Thread(target=poll, args=(self.engine,self._presence_stop),
+                                                 name="city-presence", daemon=True)
+        self._presence_thread.start()
+        from .draw_studio import poll_autonomy
+        self._draw_thread = threading.Thread(target=poll_autonomy, args=(self.engine, self._presence_stop),
+                                             name="city-draw-poll", daemon=True)
+        self._draw_thread.start()
+        from . import open_reader
+        self._reader_thread = threading.Thread(target=open_reader.poll_autonomy,
+                                               args=(self.engine, self._presence_stop),
+                                               name="city-reader-poll", daemon=True)
+        self._reader_thread.start()
+        from . import creator_studio
+        self._creator_thread = threading.Thread(target=creator_studio.poll_autonomy,
+                                                args=(self.engine, self._presence_stop),
+                                                name="city-creator-poll", daemon=True)
+        self._creator_thread.start()
 
     def stop(self) -> None:
+        if hasattr(self, "_presence_stop"):
+            self._presence_stop.set()
+            self._presence_thread.join(timeout=2)
+            self._draw_thread.join(timeout=2)
+            self._reader_thread.join(timeout=2)
+            self._creator_thread.join(timeout=2)
+        self.live_music.clear()
+        self.listening.clear()
         self.bili_stop.set()
         if self._httpd is not None:
             self._httpd.shutdown()

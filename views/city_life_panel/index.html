@@ -5,21 +5,29 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f6ef">
   <title>城市生活控制台</title>
-  <link rel="stylesheet" href="style.css?v=5.2.0-ratio4">
+  <link rel="stylesheet" href="style.css?v=5.7.0">
   <link rel="stylesheet" href="tv_theme.css?v=5.2.0-tv6">
-  <script src="api.js?v=20261219i" defer></script>
+  <script src="api.js?v=5.7.0" defer></script>
   <script src="realworld_map.js?v=20261219i" defer></script>
   <script src="wallet.js?v=4.6.0-b2" defer></script>
   <script src="map_layers.js?v=4.6.0-b2" defer></script>
-  <script src="tavern_ui.js?v=2" defer></script>
-  <script src="trpg_ui.js?v=3" defer></script>
+  <script src="tavern_ui.js?v=5.7.0" defer></script>
+  <script src="trpg_ui.js?v=5.7.0" defer></script>
   <script src="tv_assets.js?v=5.2.0-tv1" defer></script>
-  <script src="tv_ui.js?v=5.2.0-tv2" defer></script>
-  <script src="app.js?v=5.4.0-s2" defer></script>
+  <script src="tv_ui.js?v=5.7.0" defer></script>
+  <link rel="stylesheet" href="draw_theme.css?v=5.7.0-d4">
+  <script src="draw_ui.js?v=5.7.0" defer></script>
+  <link rel="stylesheet" href="creator_theme.css?v=5.7.0">
+  <script src="creator_ui.js?v=5.7.0" defer></script>
+  <link rel="stylesheet" href="presence_theme.css?v=5.7.0-p4">
+  <script src="presence_ui.js?v=5.7.0-p4" defer></script>
+  <link rel="stylesheet" href="open_reader_theme.css?v=5.7.0-r1">
+  <script src="open_reader_ui.js?v=5.7.0" defer></script>
+  <script src="app.js?v=5.7.0" defer></script>
   <script src="comic_ui.js?v=5.0.3" defer></script>
   <script src="starpost_ui.js?v=5.0.3" defer></script>
   <link rel="stylesheet" href="sticker_theme.css?v=5.4.0-s3">
-  <script src="sticker_ui.js?v=5.4.0-s3" defer></script>
+  <script src="sticker_ui.js?v=5.7.0" defer></script>
 </head>
 <body>
   <main class="app-shell">
@@ -328,6 +336,8 @@
             </details>
             <div id="phone-scene">
               <section data-view="stickers" id="sticker-app" class="bay-away" aria-label="表情包"></section>
+              <section data-view="presence" id="presence-app" class="bay-away" aria-label="主人投屏"></section>
+              <section data-view="openread" id="openread-app" class="bay-away" aria-label="开放网页阅读"></section>
               <section data-view="home">
                 <div id="city-pocket" hidden>
                   <section class="pocket-group" data-pocket-group="social" aria-label="消息社交">
@@ -370,11 +380,11 @@
                             </label>
                             <div id="qq-settings-drawer" class="qq-drawer" hidden>
                               <div class="qq-drawer-head"><strong>QQ 聊天设置</strong><small>仅同城虚拟聊天 · 不会发送到真实 QQ</small></div>
-                              <label class="qq-toggle-row"><input type="checkbox" id="pocket-switch"><span><b>空闲时和同城伙伴自主聊天</b><small id="pocket-hint"></small></span></label>
+                              <label class="qq-toggle-row"><input type="checkbox" id="pocket-switch"><span><b>与同城伙伴自主聊天</b><small id="pocket-hint"></small></span></label>
                               <label class="qq-toggle-row"><input type="checkbox" id="pocket-ai-mail"><span><b>用娱乐模型自主选人、写私信</b><small id="pocket-ai-mail-info"></small></span></label>
                               <label class="qq-toggle-row"><input type="checkbox" id="pocket-works"><span><b>分享专栏与交流写作心得</b><small id="pocket-works-info"></small></span></label>
                               <label class="qq-toggle-row"><input type="checkbox" id="pocket-multi"><span><b>多轮聊天与共同经历</b><small id="pocket-turns"></small></span></label>
-                              <label class="qq-toggle-row"><input type="checkbox" id="circle-on"><span><b>空闲时加入同城群聊</b><small id="circle-state"></small></span></label>
+                              <label class="qq-toggle-row"><input type="checkbox" id="circle-on"><span><b>参与同城群聊</b><small id="circle-state"></small></span></label>
                               <div class="qq-drawer-actions"><button type="button" id="circle-read">标记群聊已读</button></div>
                               <details id="pocket-shared"><summary>共同经历 <span id="pocket-shared-count"></span></summary>
                                 <small>仅本城模拟。双方开启后记录共同活动。每天同一对伙伴首次有来有回时，熟悉度最多提升一次。</small>
@@ -431,8 +441,52 @@
                     <h3 class="pocket-group-title">休闲娱乐<small>小说、相册、听歌、外卖与集市</small></h3>
                     <div class="pocket-group-items">
                       <details id="pocket-novel">
-                        <summary>口袋小说</summary>
-                        <div id="novel-shelf"></div><div id="novel-reader"></div>
+                        <summary>口袋小说</summary><details id="local-library"><summary>本地藏书 · 续读</summary>
+<p>开启「空闲时自主续读小说」后，伙伴会从允许追读的书中挑选，每次一页，与口袋小说合计每天最多两次。本机按题材和兴趣生成短评，连续两页明确不合口味会自动搁置，可恢复。默认不向模型发送正文，另行开启 AI 感想的书除外，你的翻页不影响伙伴进度。</p>
+<label>导入 TXT 或未加密 EPUB（限 4 MB）<input type="file" id="book-file" accept=".txt,.epub"></label>
+<p id="book-info" role="status"></p><div id="book-list"></div><article id="book-reader"></article></details>
+                        <details id="bookstores"><summary>逛书城 · 想读清单</summary>
+<section id="reading-identity">
+<strong>我的阅读账号</strong>
+<p>每位伙伴、每个平台各用一个独立 Edge 窗口。请在官网完成登录或退出。登录资料保存在本机，清空想读清单不会退出账号。</p>
+<select id="reading-platform" aria-label="阅读登录平台"><option value="wx">微信读书</option><option value="fq">番茄小说</option><option value="qd">起点读书</option></select>
+<button type="button" id="reading-login">打开官网登录</button>
+<p id="reading-window-info" role="status"></p>
+<small>点书名沿用该书所属平台的独立浏览器资料。若起点出现空白页，请在窗口中手动刷新。会员与章节权限以平台为准。</small></section>
+<details id="reading-reviews"><summary>读后感 · AI 与情绪记忆</summary>
+<p>默认关闭。每次自主阅读可向当前娱乐模型发送本段前 800 字以内的正文和喜好分类，最多每天两次。请只授权有权分享的作品。先在本地藏书开启追读，或导入口袋小说，再点刷新。</p>
+<p>可另开情绪记忆。模型觉得值得记住且有明确感受时，仅向本机发送固定摘要。每只每天最多一次阅读联动，与数字生活共用总额度。开启 AI 后该书原来的关键词联动暂停。</p>
+<button type="button" id="review-refresh">刷新感想</button>
+<button type="button" id="review-clear">撤销全部并清空感想</button>
+<p id="review-status" role="status"></p><div id="review-sheets"></div></details>
+<details id="wx-shelf"><summary>微信读书 · 我的书架</summary>
+<p id="wx-profile"></p>
+<div id="wx-controls" hidden>
+<p>官网登录和接口授权分开。只向微信读书请求一次书架，不保存密钥，不发给模型。仅手动加入想读的书名和链接会保存。</p>
+<a href="https://weread.qq.com/r/weread-skills" target="_blank" rel="noopener noreferrer">前往腾讯获取授权</a>
+<input id="wx-key" aria-label="微信读书 API Key" type="password" maxlength="1024" autocomplete="off" placeholder="在本机填入微信读书 API Key">
+<button type="button" id="wx-load">验证并查看一次</button>
+<button type="button" id="wx-clear">清空预览</button>
+<p id="wx-result" role="status"></p><div id="wx-books"></div>
+</div></details>
+<p>下方仅查公开书目。收藏不算已读。</p>
+<div><button type="button" id="shop-wx">微信读书</button><button type="button" id="shop-fq">番茄小说</button><button type="button" id="shop-qd">起点读书</button></div>
+<p id="shop-status" role="status"></p><div id="shop-results"></div>
+<details><summary>手动添加官方书籍链接</summary>
+<input id="shop-title" aria-label="收藏书名" maxlength="80" placeholder="书名">
+<input id="shop-url" aria-label="官方书籍链接" maxlength="2048" placeholder="粘贴 HTTPS 书籍链接">
+<button type="button" id="shop-add">保存到想读</button></details>
+<details id="watch-import"><summary>批量添加 · 番茄和起点</summary>
+<p>每行填书名、空格和官方书页链接，一次最多 20 本。相同链接合并。</p>
+<textarea id="watch-input" aria-label="书单" rows="4" maxlength="4000" placeholder="书名 https://fanqienovel.com/page/…"></textarea>
+<button type="button" id="watch-add">导入书单</button></details>
+<h3>我的想读</h3><p id="watch-info" role="status"></p>
+<small>追更最多 5 本。开启后联网时每本约 12 小时检查一次公开书页。首次仅记录标题，不读取正文。</small><div id="shop-saved"></div></details>
+<details id="public-books"><summary>公版书目</summary>
+<p>在本机查找书名、作者或题材。打开联网、小说自主阅读和公版找书后，伙伴会在没有未读内容时自行选书。每段占一次阅读额度。</p>
+<input type="search" id="public-query" placeholder="例如 书法、山水、三国" aria-label="查找公版书" maxlength="80">
+<div id="public-results"></div></details>
+<div id="novel-shelf"></div><div id="novel-reader"></div>
                         <details id="novel-import-box" class="phone-drawer">
                           <summary>＋ 导入本地 TXT</summary>
                           <input id="novel-title" aria-label="书名" maxlength="120" placeholder="书名">
@@ -458,7 +512,33 @@
                           <button id="album-next" type="button">下一页</button>
                         </div>
                       </details>
-                      <details id="pocket-music"><summary>听歌与歌姬练歌房</summary><div id="pocket-music-content">歌曲与歌词草稿</div></details>
+                      <details id="pocket-music"><summary>听歌与歌姬练歌房</summary><section id="music-live" aria-label="音乐同听">
+<div class="nl-row"><select aria-label="播放来源" data-live="source"><option value="netease">网易云音乐</option><option value="qq">QQ 音乐</option><option value="soda">汽水音乐</option><option value="kugou">酷狗音乐</option><option value="wave">酷狗 WAVE</option><option value="kuwo">酷我音乐</option><option value="spotify">Spotify</option><option value="apple">Apple Music</option><option value="foobar">foobar2000</option><option value="vlc">VLC</option><option value="potplayer">PotPlayer</option><option value="file">本地曲库</option></select><span data-live="status"></span></div>
+<div data-live="diagnostics"><button type="button" data-live="check">检测来源</button>
+<small role="status" data-live="detected">只检测所选客户端一次，不发起同听或写入记忆。</small></div>
+<div class="nl-track"><div class="nl-cover"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M5.4 17a3.6 3.6 0 1 1 7.2 0 3.6 3.6 0 1 1-7.2 0ZM12.2 17.2h1.8V3.8h-1.8ZM14 3.8c4.6.8 6.4 3.6 5.6 7.4-.3-2.8-2-4.6-5.6-5Z"/></svg></div>
+<div class="nl-copy"><span data-live="title"></span><span data-live="artist"></span><span data-live="time"></span></div></div>
+<div data-live="progress" hidden><span data-live="fill"></span></div>
+<div data-live="files" hidden>
+<label>添加有权播放的音频<input type="file" multiple accept="audio/*" data-live="input"></label>
+<select data-live="list" aria-label="本次曲库"></select>
+<button data-live="wish" type="button">加入想听</button>
+<label><input type="checkbox" data-live="auto">让伙伴从本次曲库选一首</label>
+<label><input type="checkbox" data-live="analyze">本机分析强弱和起伏</label>
+<audio controls preload="none" hidden></audio><small data-live="features"></small>
+<small>只播放一首。曲目偏好以本地指纹保存，下次重新选入文件即可匹配。音频不上传。</small></div>
+<small data-live="receipt" aria-live="polite"></small><div class="nl-head"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7.4 5.2a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4ZM2.2 19.4c0-2.9 2.4-4.7 5.2-4.7s5.2 1.8 5.2 4.7v.8H2.2ZM16.6 7.4a2.1 2.1 0 1 0 0 4.2 2.1 2.1 0 0 0 0-4.2ZM13.4 19.4c0-2.5 1.6-4 3.2-4s3.2 1.5 3.2 4v.8h-6.4ZM20.7 3.1a6.6 6.6 0 0 1 0 8.8l-1.5-1.2a4.7 4.7 0 0 0 0-6.4Z"/></svg>一起听</div>
+<label><input type="checkbox" data-live="group">邀请当前方便同听的伙伴</label>
+<div data-live="members"></div><small data-live="meterInfo"></small>
+<button data-live="like" type="button" hidden>喜欢这次同听</button>
+<small role="status" data-live="note"></small>
+<details><summary>偏好与权限</summary>
+<label>偏好<select data-live="taste"><option value="neutral">均衡</option><option value="calm">舒缓</option><option value="bright">明快</option></select></label>
+<label><input type="checkbox" data-live="join">空闲时接受同听邀请</label>
+<label><input type="checkbox" data-live="independent">让伙伴自己判断喜好和是否记住</label>
+<label><input type="checkbox" data-live="echo">允许情绪与记忆联动</label>
+<small>自主判断只用本机强弱采样、性格和当前心情。每位伙伴单独设置。开启后，手动喜欢只收藏，伙伴自己决定是否入册。只记强弱与感受，不含曲名。每天至多一次，共用数字生活额度。关闭页面即停止同听，不操作外部播放器。</small>
+<button data-live="forget" type="button">清空同听偏好</button></details><div class="nl-row"><span data-live="mode"></span><button type="button" data-live="toggle">开启同听</button></div></section><div id="pocket-music-content">歌曲与歌词草稿</div></details>
                       <details id="pocket-takeout"><summary>周边外卖</summary><div id="pocket-takeout-content">加载周边餐厅与菜单…</div></details>
                       <details id="pocket-market"><summary>逛街种草集市</summary><div id="pocket-market-content">加载种草单与四季图鉴…</div></details>
                     </div>
@@ -693,6 +773,8 @@
               <button type="button" data-window="files">素材</button>
               <button type="button" class="tavern-shortcut" data-window="tavern">迷你酒馆</button>
               <button type="button" class="trpg-shortcut" data-window="trpg">跑团桌</button>
+              <button type="button" class="draw-shortcut" data-window="draw">画室</button>
+              <button type="button" class="creator-shortcut" data-window="creator">创作</button>
             </nav>
             <div id="desk-tracks" hidden>
               <div><b>云朵花房</b><span id="desk-garden"></span></div>
@@ -723,6 +805,8 @@
             <div class="pc-line"><strong id="pc-status" role="status"></strong><span id="pc-count"></span></div>
             <div id="game-area"><div id="pc-library"></div><aside id="game-detail" hidden></aside><section id="pc-steam-box" aria-label="星汽单机商城与个人游戏库"></section><section id="pc-lobby-box" aria-label="星云网游联机大厅与家庭共享"></section></div>
             <section id="pc-stocks-box" aria-label="星市虚拟证券模拟盘"></section>
+            <section id="draw-app" class="draw-app" aria-label="灵感画室"></section>
+            <section id="creator-app" class="creator-app" aria-label="创作工坊"></section>
             <section id="tavern-app" class="tavern-app" aria-label="迷你酒馆">
               <div class="tavern-row">
                 <strong class="tavern-brand">迷你酒馆 <small>MINI TAVERN</small></strong>

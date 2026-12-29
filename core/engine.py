@@ -91,6 +91,16 @@ def validate_map_settings(values):
             raise ValueError(f"无效地图设置 {key}")
 
 
+def media_preferences(hint):
+    if not isinstance(hint, dict) or hint.get("enabled", True) is not True or hint.get("ok", True) is not True:
+        return []
+    values = hint.get("media_preferences")
+    if not isinstance(values, list):
+        return []
+    allowed = {"音乐同听", "自主阅读", "观影", "专栏创作"}
+    return list(dict.fromkeys(v for v in values if isinstance(v, str) and v in allowed))[:2]
+
+
 class CityLifeEngine:
     """Framework-agnostic orchestration engine for City Life simulation."""
 
@@ -130,6 +140,7 @@ class CityLifeEngine:
         self.reader = Reader()
         self.digital_session = uuid4().hex
         self._local_peer_views = {}
+        self._shutdown_event = threading.Event()
         self._mutation_thread_lock = threading.RLock()
         self._emotion_blocks_pending: set[str] = set()
         self._reject_locks: dict[tuple[str, str], asyncio.Lock] = {}
@@ -153,6 +164,17 @@ class CityLifeEngine:
         self.comfy.scene_lookup = self.scenes.lookup
         self.comfy.outfit_lookup = self.get_comfy_outfit_for_block
         self.comfy.secret_settings_lookup = self._private_panel_settings
+        from . import draw_studio as _draw_studio
+        self.comfy.daily_style_lookup = lambda cid, fam, seed: _draw_studio.resolve_daily_lora_override(self, cid, fam, seed)
+
+    def shutdown(self, timeout: float = 3.0) -> None:
+        import time
+        from . import creator_studio, digital_echo, draw_studio
+
+        self._shutdown_event.set()
+        deadline = time.monotonic() + timeout
+        for module in (draw_studio, creator_studio, digital_echo):
+            module.shutdown(self, max(0, deadline - time.monotonic()))
 
     def configure_song_engine(self, acestep_url="", acestep_model="acestep-v15-turbo",
                               applio_python="", applio_dir="", voice_models=None):
@@ -180,6 +202,9 @@ class CityLifeEngine:
             if isinstance(data, dict) and data.get("ok"):
                 if data.get("enabled", True) is False:
                     return {"enabled": False}
+                if data.get("character_id", character_id) != character_id:
+                    return {}
+                data["media_preferences"] = media_preferences(data)
                 return data
         except Exception:
             return {}

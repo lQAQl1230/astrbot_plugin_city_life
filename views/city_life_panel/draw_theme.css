@@ -1,0 +1,529 @@
+/* ── Bedroom Mac 「灵感画室」App (Dark 3-Column Studio, Single-Layer 2px Spec) ── */
+
+.draw-app:not(#bay[data-window="draw"] *),
+#bay:not([data-window="draw"]) #pc-desk #draw-app {
+  display: none !important;
+}
+
+/* Mac 桌面「画室」图标：暖珊瑚紫渐变 */
+#bay[data-device="pc"] #desktop-shortcuts button[data-window="draw"] svg {
+  color: #fff;
+}
+#bay[data-device="pc"] #desktop-shortcuts button.draw-shortcut {
+  background: linear-gradient(145deg, rgba(244, 114, 182, 0.28), rgba(139, 92, 246, 0.28));
+  border-color: rgba(244, 114, 182, 0.42);
+}
+
+#bay #pc-desk #draw-app {
+  --dr-bg: #101622;
+  --dr-card: #161f30;
+  --dr-border: rgba(148, 163, 184, 0.24);
+  --dr-text: #f1f5f9;
+  --dr-muted: #94a3b8;
+  --dr-accent: #f472b6;
+  --dr-teal: #2dd4bf;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: var(--dr-bg);
+  border: 2px solid var(--dr-border);
+  color: var(--dr-text);
+  font-size: 13px;
+  line-height: 1.5;
+  box-sizing: border-box;
+}
+
+#bay #pc-desk #draw-app * {
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+#bay #pc-desk #draw-app [hidden] {
+  display: none !important;
+}
+
+/* 顶部栏 */
+#draw-app .draw-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+#draw-app .draw-brand {
+  display: flex;
+  flex-direction: column;
+}
+
+#draw-app .draw-brand strong {
+  font-size: 16px;
+  color: #f8fafc;
+}
+
+#draw-app .draw-brand small {
+  font-size: 11.5px;
+  color: var(--dr-muted);
+}
+
+#draw-app .draw-pills,
+#draw-app .draw-top-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+#draw-app .draw-pill {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: rgba(30, 41, 59, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  color: #cbd5e1;
+}
+
+#draw-app .draw-pill.is-on {
+  background: rgba(45, 212, 191, 0.14);
+  border-color: rgba(45, 212, 191, 0.42);
+  color: #99f6e4;
+}
+
+#draw-app .draw-pill-muted {
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 通知与非阻塞进度条 */
+#draw-app .draw-notice {
+  margin: 0;
+  padding: 7px 11px;
+  border-radius: 10px;
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.35);
+  color: #ccfbf1;
+  font-size: 12.5px;
+}
+
+#draw-app .draw-notice:empty {
+  display: none;
+}
+
+#draw-app .draw-notice.is-error {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.45);
+  color: #fecaca;
+}
+
+#draw-app .draw-job-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: rgba(56, 189, 248, 0.12);
+  border: 1px solid rgba(56, 189, 248, 0.36);
+  color: #bae6fd;
+  font-size: 12.5px;
+}
+
+#draw-app .draw-job-bar.is-error {
+  background: rgba(248, 113, 113, 0.12);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fecaca;
+}
+
+#draw-app .draw-progress {
+  display: block;
+  height: 4px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #38bdf8, #f472b6, #2dd4bf);
+  background-size: 200% 100%;
+  animation: draw-slide 1.8s linear infinite;
+}
+
+@keyframes draw-slide {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+/* 三栏画室网格 */
+#draw-app .draw-grid {
+  display: grid;
+  grid-template-columns: 200px minmax(0, 1fr) 270px;
+  gap: 10px;
+  align-items: start;
+}
+
+#draw-app .draw-grid.is-clean {
+  grid-template-columns: 200px minmax(0, 1fr);
+}
+
+@media (max-width: 960px) {
+  #draw-app .draw-grid,
+  #draw-app .draw-grid.is-clean {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+#draw-app .draw-left,
+#draw-app .draw-center,
+#draw-app .draw-right {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--dr-card);
+  border: 1px solid var(--dr-border);
+}
+
+#draw-app h4 {
+  margin: 0;
+  font-size: 13.5px;
+  color: #f8fafc;
+}
+
+/* 按钮与表单控件统一深色覆盖 */
+#bay #pc-desk #draw-app :is(button, input, select, textarea) {
+  font-family: inherit;
+  color: var(--dr-text);
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  border-radius: 9px;
+  background: #0f172a;
+}
+
+#bay #pc-desk #draw-app button {
+  padding: 6px 11px;
+  background: #1e293b;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+#bay #pc-desk #draw-app button:hover {
+  border-color: rgba(244, 114, 182, 0.55);
+  background: #283548;
+}
+
+#bay #pc-desk #draw-app button.is-active,
+#bay #pc-desk #draw-app button.draw-primary {
+  background: linear-gradient(135deg, #db2777, #7c3aed);
+  border-color: rgba(244, 114, 182, 0.65);
+  color: #fff;
+}
+
+#bay #pc-desk #draw-app button.draw-inspire-btn {
+  background: rgba(45, 212, 191, 0.14);
+  border-color: rgba(45, 212, 191, 0.42);
+  color: #99f6e4;
+}
+
+#bay #pc-desk #draw-app button.draw-danger {
+  background: rgba(248, 113, 113, 0.14);
+  border-color: rgba(248, 113, 113, 0.4);
+  color: #fca5a5;
+}
+
+/* 左栏作品集 */
+#draw-app .draw-filter-bar {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+}
+
+#draw-app .draw-filter-bar button {
+  padding: 4px 4px;
+  font-size: 11.5px;
+}
+
+#draw-app .draw-work-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 430px;
+  overflow-y: auto;
+}
+
+#bay #pc-desk #draw-app .draw-work-item {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  gap: 8px;
+  align-items: center;
+  text-align: left;
+  padding: 6px;
+  background: #101827;
+}
+
+#bay #pc-desk #draw-app .draw-work-item.is-active {
+  background: rgba(219, 39, 119, 0.18);
+  border-color: rgba(244, 114, 182, 0.65);
+}
+
+#draw-app .draw-work-item img {
+  width: 48px;
+  height: 48px;
+  object-fit: cover;
+  border-radius: 7px;
+  background: #020617;
+}
+
+#draw-app .draw-work-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+#draw-app .draw-work-meta strong {
+  font-size: 12px;
+  color: #f8fafc;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#draw-app .draw-work-meta small {
+  font-size: 11px;
+  color: var(--dr-muted);
+}
+
+#draw-app .draw-empty {
+  margin: 12px 0;
+  font-size: 12px;
+  color: var(--dr-muted);
+}
+
+/* 中栏大画布 */
+#draw-app .draw-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 300px;
+  max-height: 420px;
+  padding: 8px;
+  border-radius: 10px;
+  background: #090e18;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  overflow: hidden;
+}
+
+#draw-app .draw-preview-img {
+  max-width: 100%;
+  max-height: 398px;
+  object-fit: contain;
+  border-radius: 8px;
+}
+
+#draw-app .draw-placeholder {
+  color: var(--dr-muted);
+  font-size: 13px;
+  text-align: center;
+  padding: 24px;
+}
+
+#draw-app .draw-stage-info {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+#draw-app .draw-stage-info small {
+  color: var(--dr-muted);
+  font-size: 11.5px;
+}
+
+#draw-app .draw-prompt-echo {
+  margin: 4px 0 0;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: rgba(15, 23, 42, 0.78);
+  color: #cbd5e1;
+  font-size: 12px;
+  max-height: 64px;
+  overflow-y: auto;
+}
+
+#draw-app .draw-stage-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+#draw-app .draw-sticker-inline {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+}
+
+#bay #pc-desk #draw-app .draw-sticker-inline select {
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+/* 右栏参数与自主设置 */
+#draw-app .draw-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: #cbd5e1;
+}
+
+#bay #pc-desk #draw-app .draw-field :is(input, select, textarea) {
+  width: 100%;
+  padding: 7px 9px;
+  font-size: 12.5px;
+}
+
+#draw-app .draw-check {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+#bay #pc-desk #draw-app .draw-check input[type="checkbox"] {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--dr-accent);
+}
+
+#draw-app .draw-submit-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+}
+
+#draw-app .draw-help {
+  margin: 0;
+  font-size: 12px;
+  color: var(--dr-muted);
+}
+
+#draw-app .draw-right-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+#bay #pc-desk #draw-app button.draw-scan-btn {
+  padding: 4px 8px;
+  font-size: 11px;
+  background: rgba(56, 189, 248, 0.14);
+  border-color: rgba(56, 189, 248, 0.4);
+  color: #bae6fd;
+}
+
+#draw-app .draw-range-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11.5px;
+}
+
+#draw-app .draw-range-head output {
+  color: #5eead4;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+}
+
+#bay #pc-desk #draw-app .draw-range-field input[type="range"] {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  accent-color: var(--dr-teal);
+}
+
+/* 高级选项与每日配图联动 */
+#draw-app .draw-adv {
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+  border: 1px solid rgba(148, 163, 184, 0.24);
+}
+
+#draw-app .draw-adv > summary {
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  list-style: none;
+}
+
+#draw-app .draw-adv > summary::-webkit-details-marker {
+  display: none;
+}
+
+#draw-app .draw-adv-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.2);
+}
+
+#draw-app .draw-adv-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+#draw-app .draw-daily-box {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+#draw-app .draw-pool-hint {
+  display: block;
+  font-size: 11.5px;
+  color: var(--dr-muted);
+  margin-bottom: 5px;
+}
+
+#draw-app .draw-pool-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 150px;
+  overflow-y: auto;
+  padding: 6px;
+  border-radius: 9px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+#draw-app .draw-pool-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 7px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  font-size: 11px;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+#bay #pc-desk #draw-app .draw-pool-chip input[type="checkbox"] {
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--dr-teal);
+}

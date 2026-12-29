@@ -20,6 +20,8 @@ def invalidate_conflicting_images(cache_dir, date_str, character_id,
         records = read_manifest(folder)
         changed = 0
         for record in records:
+            if record.get("source") == "draw_studio":
+                continue
             if keep_poi_id is not None and record.get("poi_id") == keep_poi_id:
                 continue
             start_at = record.get("start_at")

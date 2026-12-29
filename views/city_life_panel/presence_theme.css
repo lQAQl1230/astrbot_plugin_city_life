@@ -1,0 +1,633 @@
+﻿/* ── Virtual Phone 「投屏」App & 合租小屋实时投屏联动（Dark Glass + Single-Layer 2px Spec） ── */
+
+/* 1. 虚拟手机桌面图标：青蓝渐变投屏信号方圆图标 */
+#bay[data-device="phone"] #desk-apps [data-app="presence"] i {
+  background: linear-gradient(135deg, #22d3ee 0%, #0ea5e9 52%, #4f46e5 100%);
+  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.55), 0 6px 16px rgba(14, 165, 233, 0.36);
+}
+#bay[data-device="phone"] #desk-apps [data-app="presence"]:hover i {
+  transform: translateY(-1px) scale(1.03);
+}
+
+/* 2. 虚拟手机 App 无缝深色视口（无双层黑框、无双滚动条） */
+#bay[data-device="phone"][data-pane="presence"] #bay-body {
+  padding: 10px 12px 16px;
+  background:
+    radial-gradient(circle at 86% -8%, rgba(45, 212, 191, 0.16), transparent 46%),
+    radial-gradient(circle at 12% 106%, rgba(56, 189, 248, 0.12), transparent 44%),
+    linear-gradient(180deg, #0d1526 0%, #111b30 55%, #0c1424 100%);
+}
+
+/* 3. App 容器 */
+#bay[data-device="phone"] #presence-app,
+#presence-app {
+  --pr-bg: #11192c;
+  --pr-surface: #162137;
+  --pr-border: rgba(148, 163, 184, 0.24);
+  --pr-text: #f1f5f9;
+  --pr-muted: #94a3b8;
+  --pr-teal: #2dd4bf;
+  --pr-teal-deep: #0f766e;
+  --pr-orange: #fb923c;
+  --pr-purple: #a78bfa;
+  --pr-green: #4ade80;
+  --pr-danger: #f87171;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-height: 100%;
+  padding: 2px 2px 12px;
+  box-sizing: border-box;
+  color: var(--pr-text);
+  background: transparent;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+#presence-app > p[role="status"] {
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(45, 212, 191, 0.12);
+  border: 1px solid rgba(45, 212, 191, 0.34);
+  color: #ccfbf1;
+  font-size: 12px;
+}
+#presence-app > p[role="status"]:empty {
+  display: none;
+}
+
+/* 重置继承自浅色主题的表单控件 */
+#presence-app :is(button, input, select) {
+  font-family: inherit;
+  color: var(--pr-text);
+}
+
+/* 4. 顶部投屏实况主卡（模拟手机正在接收电脑投屏信号） */
+#presence-app .pr-cast-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 14px;
+  border-radius: 16px;
+  background: linear-gradient(155deg, rgba(22, 33, 55, 0.96), rgba(15, 23, 42, 0.96));
+  border: 2px solid var(--pr-border);
+  box-shadow: 0 6px 20px rgba(2, 6, 23, 0.32);
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+#presence-app .pr-cast-card.is-active {
+  border-color: rgba(45, 212, 191, 0.58);
+  background:
+    radial-gradient(circle at 92% 14%, rgba(45, 212, 191, 0.16), transparent 52%),
+    linear-gradient(155deg, rgba(19, 36, 54, 0.98), rgba(14, 24, 42, 0.98));
+  box-shadow: 0 8px 24px rgba(15, 118, 110, 0.24);
+}
+
+#presence-app .pr-cast-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+#presence-app .pr-cast-dot {
+  flex: none;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: #64748b;
+  box-shadow: 0 0 0 3px rgba(100, 116, 139, 0.22);
+}
+
+#presence-app .pr-cast-card.is-active .pr-cast-dot {
+  background: var(--pr-teal);
+  box-shadow: 0 0 0 4px rgba(45, 212, 191, 0.25);
+  animation: pr-pulse 2.2s ease-in-out infinite;
+}
+
+#presence-app .pr-cast-card[data-status="paused_idle"] .pr-cast-dot,
+#presence-app .pr-cast-card[data-status="locked"] .pr-cast-dot {
+  background: var(--pr-orange);
+  box-shadow: 0 0 0 3px rgba(251, 146, 60, 0.24);
+}
+
+#presence-app .pr-cast-status > span {
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+  margin-right: auto;
+}
+
+#presence-app .pr-cast-card.is-active .pr-cast-status > span {
+  color: #99f6e4;
+}
+
+#presence-app .pr-cast-status > label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  background: rgba(30, 41, 59, 0.9);
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+#presence-app .pr-cast-card > h3 {
+  margin: 2px 0 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #f8fafc;
+  letter-spacing: 0.01em;
+}
+
+#presence-app .pr-time {
+  display: block;
+  font-size: 30px;
+  line-height: 1.1;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  font-variant-numeric: tabular-nums;
+  color: #f8fafc;
+}
+
+#presence-app .pr-cast-card.is-active .pr-time {
+  color: #5eead4;
+}
+
+#presence-app .pr-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  align-self: flex-start;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: rgba(45, 212, 191, 0.14);
+  border: 1px solid rgba(45, 212, 191, 0.4);
+  color: #99f6e4;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+#presence-app .pr-peek-banner {
+  padding: 8px 10px;
+  border-radius: 10px;
+  border-left: 3px solid #5eead4;
+  background: rgba(45, 212, 191, 0.12);
+  color: #ccfbf1;
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+#presence-app .pr-apps > small {
+  margin: -4px 2px 2px;
+  color: var(--pr-muted);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+#presence-app .pr-peek-banner,
+#presence-app .pr-peek-card,
+#tab-home .owner-cast-strip > span {
+  overflow-wrap: anywhere;
+}
+
+#presence-app .pr-cast-card > button {
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+#presence-app .pr-cast-card > small {
+  color: var(--pr-muted);
+  font-size: 11px;
+}
+
+/* 5. App 内三标签导航（实况 / 软件 / 小票） */
+#presence-app .pr-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  padding: 4px;
+  border-radius: 13px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid var(--pr-border);
+}
+
+#presence-app .pr-tabs > button {
+  margin: 0;
+  padding: 7px 6px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #94a3b8;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.16s ease, color 0.16s ease, border-color 0.16s ease;
+}
+
+#presence-app .pr-tabs > button:hover {
+  color: #e2e8f0;
+  background: rgba(51, 65, 85, 0.45);
+}
+
+#presence-app .pr-tabs > button.is-active {
+  background: linear-gradient(135deg, rgba(14, 165, 233, 0.28), rgba(45, 212, 191, 0.24));
+  border-color: rgba(56, 189, 248, 0.5);
+  color: #f8fafc;
+}
+
+/* 6. 各子面板卡片 */
+#presence-app .pr-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: rgba(22, 33, 55, 0.86);
+  border: 2px solid var(--pr-border);
+}
+
+#presence-app .pr-panel[hidden] {
+  display: none;
+}
+
+#presence-app .pr-panel h3 {
+  margin: 2px 0 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: #f8fafc;
+}
+
+#presence-app .pr-panel p {
+  margin: 0;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+/* 通用按钮 */
+#presence-app button:not(.pr-tabs > button) {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.92);
+  color: #f1f5f9;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+#presence-app button:not(.pr-tabs > button):hover {
+  background: rgba(51, 65, 85, 0.95);
+  border-color: rgba(56, 189, 248, 0.55);
+}
+
+#presence-app button:not(.pr-tabs > button):active {
+  transform: scale(0.98);
+}
+
+#presence-app input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--pr-teal);
+  cursor: pointer;
+}
+
+/* 7. 实况面板：96 格时间轴 & 手动报备 */
+#presence-app .pr-timeline,
+#presence-app .pr-manual {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+#presence-app .pr-manual {
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.18);
+}
+
+#presence-app .pr-cells {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  gap: 3px;
+  padding: 8px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+}
+
+#presence-app .pr-cells i {
+  display: block;
+  height: 11px;
+  border-radius: 3px;
+  background: rgba(51, 65, 85, 0.55);
+}
+
+#presence-app .pr-cells i.pr-creative,
+#presence-app .pr-cells i.pr-study {
+  background: var(--pr-teal);
+}
+
+#presence-app .pr-cells i.pr-game {
+  background: var(--pr-orange);
+}
+
+#presence-app .pr-cells i.pr-music {
+  background: var(--pr-purple);
+}
+
+#presence-app .pr-cells i.pr-manual,
+#presence-app .pr-cells i.pr-media {
+  background: var(--pr-green);
+}
+
+#presence-app .pr-manual input:not([type="checkbox"]),
+#presence-app .pr-manual select {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  font-size: 12.5px;
+}
+
+#presence-app .pr-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* 8. 软件授权面板 */
+#presence-app .pr-apps > label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.65);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+#presence-app .pr-apps input[type="range"] {
+  flex: 1 1 100px;
+  accent-color: var(--pr-teal);
+}
+
+#presence-app .pr-apps output {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  color: #5eead4;
+  min-width: 36px;
+  text-align: right;
+}
+
+#presence-app .pr-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px 4px;
+  border-radius: 10px 10px 0 0;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-bottom: 0;
+}
+
+#presence-app .pr-row label {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-weight: 600;
+  color: #f8fafc;
+  cursor: pointer;
+}
+
+#presence-app .pr-row small {
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(56, 189, 248, 0.16);
+  border: 1px solid rgba(56, 189, 248, 0.35);
+  color: #7dd3fc;
+}
+
+#presence-app .pr-apps details {
+  margin-top: -10px;
+  padding: 4px 10px 8px;
+  border-radius: 0 0 10px 10px;
+  background: rgba(15, 23, 42, 0.78);
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-top: 0;
+}
+
+#presence-app .pr-apps summary {
+  font-size: 11.5px;
+  color: #94a3b8;
+  cursor: pointer;
+  list-style: none;
+}
+
+#presence-app .pr-apps summary::-webkit-details-marker {
+  display: none;
+}
+
+#presence-app .pr-apps summary::before {
+  content: "▸ ";
+  color: #5eead4;
+}
+
+#presence-app .pr-apps details[open] > summary::before {
+  content: "▾ ";
+}
+
+#presence-app .pr-cols {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 7px;
+  padding-top: 7px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.2);
+}
+
+#presence-app .pr-cols strong {
+  display: block;
+  font-size: 11.5px;
+  margin-bottom: 3px;
+  color: #5eead4;
+}
+
+#presence-app .pr-cols > div:last-child strong {
+  color: #fda4af;
+}
+
+#presence-app .pr-cols p {
+  font-size: 11.5px;
+  color: #cbd5e1;
+  line-height: 1.45;
+}
+
+/* 9. 小票与隐私面板 */
+#presence-app .pr-receipts > button {
+  align-self: stretch;
+}
+
+#presence-app .pr-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 11px;
+  border-radius: 11px;
+  background: rgba(15, 23, 42, 0.8);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+#presence-app .pr-card small {
+  font-size: 11px;
+  color: #94a3b8;
+  font-variant-numeric: tabular-nums;
+}
+
+#presence-app .pr-card p {
+  font-size: 12.5px;
+  color: #f1f5f9;
+}
+
+#presence-app .pr-card.pr-peek-card {
+  border-left: 3px solid #5eead4;
+  background: rgba(15, 28, 46, 0.88);
+}
+
+/* 10. 隐私自检弹窗 */
+#presence-app dialog {
+  width: min(92vw, 440px);
+  max-height: 82vh;
+  padding: 16px;
+  border-radius: 16px;
+  border: 2px solid rgba(56, 189, 248, 0.45);
+  background: #0f172a;
+  color: #f1f5f9;
+  box-shadow: 0 20px 48px rgba(2, 6, 23, 0.65);
+}
+
+#presence-app dialog::backdrop {
+  background: rgba(2, 6, 23, 0.65);
+}
+
+#presence-app dialog h3 {
+  margin: 0 0 6px;
+  font-size: 15px;
+}
+
+#presence-app dialog p {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+#presence-app dialog button {
+  margin-right: 8px;
+}
+
+#presence-app dialog pre {
+  margin: 10px 0;
+  padding: 10px;
+  max-height: 220px;
+  overflow: auto;
+  border-radius: 10px;
+  background: #020617;
+  border: 1px solid rgba(148, 163, 184, 0.25);
+  font-size: 11.5px;
+  color: #a5f3fc;
+}
+
+#presence-app dialog a {
+  display: inline-block;
+  margin-top: 4px;
+  color: #5eead4;
+  font-weight: 600;
+  font-size: 12.5px;
+}
+
+/* 11. 合租小屋 · 主人此刻状态实时投屏条 */
+#tab-home .owner-cast-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 6px;
+  padding: 8px 11px;
+  border-radius: 11px;
+  background: linear-gradient(135deg, rgba(15, 118, 110, 0.12), rgba(14, 165, 233, 0.12));
+  border: 1px solid rgba(15, 118, 110, 0.34);
+  color: #0f4c5c;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+#tab-home .owner-cast-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: #14b8a6;
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.24);
+  animation: pr-pulse 2.2s ease-in-out infinite;
+}
+
+#tab-home .owner-cast-strip > span {
+  flex: 1 1 auto;
+  font-variant-numeric: tabular-nums;
+}
+
+#tab-home .owner-cast-jump {
+  border: 1px solid rgba(14, 165, 233, 0.42);
+  background: rgba(14, 165, 233, 0.12);
+  color: #0369a1;
+  font-weight: 600;
+}
+
+#tab-home .owner-cast-jump:hover {
+  background: rgba(14, 165, 233, 0.2);
+  border-color: rgba(14, 165, 233, 0.65);
+}
+
+#tab-home[data-sky="night"] .owner-cast-strip {
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.18), rgba(14, 165, 233, 0.16));
+  border-color: rgba(45, 212, 191, 0.45);
+  color: #ccfbf1;
+}
+
+#tab-home[data-sky="night"] .owner-cast-jump {
+  background: rgba(56, 189, 248, 0.18);
+  border-color: rgba(56, 189, 248, 0.48);
+  color: #bae6fd;
+}
+
+@keyframes pr-pulse {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.5;
+    transform: scale(0.86);
+  }
+}

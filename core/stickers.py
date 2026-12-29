@@ -25,7 +25,8 @@ except ImportError:
 
 DEFAULT_SETTINGS = dict(like_threshold=65, bili_auto_collect=True, bili_daily_limit=3,
                         virtual_qq_enabled=True, real_qq_auto_steal=False,
-                        real_qq_auto_send=False, real_qq_send_prob=.25, real_qq_as_sticker=True)
+                        real_qq_auto_send=True, real_qq_send_mode="prob",
+                        real_qq_free_cooldown=45, real_qq_send_prob=.25, real_qq_as_sticker=True)
 DEFAULT_CATEGORIES = [dict(key=k, name=n, desc=d, custom=False) for k,n,d in
                       (line.split() for line in """happy 开心 快乐、愉悦、满足、好心情
 sad 难过 悲伤、沮丧、失落、emo
@@ -59,10 +60,22 @@ def _cid(cid):
     return cid
 
 
+def send_mode(settings):
+    mode = settings.get("real_qq_send_mode")
+    if mode is None:
+        return "prob" if settings.get("real_qq_auto_send") else "off"
+    return mode if mode in ("off", "free", "prob", "both") else "off"
+
+
 def _load(db,cid):
     row = db.execute("SELECT value FROM meta WHERE key=?", (PREFIX+_cid(cid),)).fetchone()
     if row:
-        return json.loads(row[0])
+        state = json.loads(row[0])
+        settings = state["settings"]
+        settings["real_qq_send_mode"] = send_mode(settings)
+        settings["real_qq_auto_send"] = send_mode(settings) in ("prob", "both")
+        settings.setdefault("real_qq_free_cooldown", 45)
+        return state
     return dict(settings=DEFAULT_SETTINGS.copy(), categories=[c.copy() for c in DEFAULT_CATEGORIES],
                 items=[], bili_daily=dict(day=date.today().isoformat(),count=0), collect_log=[])
 
@@ -532,20 +545,28 @@ def action(engine,cid,payload):
         s = _load(db,cid)
         cats = s["categories"]
         if op=="update_settings":
-            limits = dict(like_threshold=100,bili_daily_limit=10,real_qq_send_prob=1)
+            limits = dict(like_threshold=100,bili_daily_limit=10,real_qq_send_prob=1,real_qq_free_cooldown=300)
             settings = payload.get("settings",payload)
             if not isinstance(settings,dict):
                 raise ValueError("无效设置")
             for k,v in settings.items():
                 if k not in DEFAULT_SETTINGS:
                     continue
-                if k in limits:
+                if k == "real_qq_send_mode":
+                    if v not in ("off", "free", "prob", "both"):
+                        raise ValueError("无效表情发送模式")
+                elif k in limits:
                     types = (int,float) if k=="real_qq_send_prob" else (int,)
                     if type(v) not in types or not 0<=v<=limits[k]:
                         raise ValueError("设置超出范围")
                 elif type(v)!=bool:
                     raise ValueError("开关格式错误")
                 s["settings"][k] = float(v) if k=="real_qq_send_prob" else v
+            current = s["settings"]
+            if "real_qq_send_mode" in settings:
+                current["real_qq_auto_send"] = send_mode(current) in ("prob", "both")
+            elif "real_qq_auto_send" in settings:
+                current["real_qq_send_mode"] = "prob" if current["real_qq_auto_send"] else "off"
         elif op=="add_category":
             name = payload["name"].strip()[:24]
             key = payload.get("key") or "custom_"+uuid4().hex[:12]

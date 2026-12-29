@@ -46,7 +46,7 @@
     b.type="button";
     b.onclick=async()=>{
       b.disabled=true;
-      try{await fn();}catch(e){alert(e.message);}finally{b.disabled=false;}
+      try{await fn();}catch(e){await window.cityLifeConfirm(e.message, {notice:true});}finally{b.disabled=false;}
     };
     return b;
   }
@@ -109,8 +109,8 @@
     modal.append(button("发送",async()=>{
       await change("send_virtual_qq",{id:i.id,to_cid:peer.value,text:text.value});
       void phone.sync();
-      alert("已发送");
-    }),button("删除",()=>confirm("删除这张表情？")&&change("delete_item",{id:i.id}),"sticker-danger"));
+      await window.cityLifeConfirm("已发送", {notice:true});
+    }),button("删除",async ()=>await window.cityLifeConfirm("删除这张表情？")&&change("delete_item",{id:i.id}),"sticker-danger"));
   }
   function read(file){
     return new Promise((resolve,reject)=>{
@@ -141,21 +141,30 @@
         count+=result.imported;
       }
       await refresh();
-      alert("当前角色新增 "+count+" 张，重复图片已跳过");
+      await window.cityLifeConfirm("当前角色新增 "+count+" 张，重复图片已跳过", {notice:true});
     }));
   }
   function settings(){
     dialog("设置与收录记录");
     const controls={};
+    const modeOptions=[
+      ["off","关闭"],
+      ["free","随想法自由发（AI 自主决定）"],
+      ["prob","按概率自动配图"],
+      ["both","随想法自由发 + 概率保底"]
+    ];
+    const currentMode=album.settings.real_qq_send_mode||(album.settings.real_qq_auto_send?"prob":"off");
+    controls.real_qq_send_mode=field("真实 QQ 发图方式",select(modeOptions,currentMode));
     for(const [k,label] of Object.entries({like_threshold:"喜好门槛",bili_auto_collect:"B站自动收录",bili_daily_limit:"B站每日上限",
-      virtual_qq_enabled:"虚拟 QQ 斗图",real_qq_auto_steal:"真实 QQ 自动收图",real_qq_auto_send:"真实 QQ 自动发图",
-      real_qq_send_prob:"自动发图概率",real_qq_as_sticker:"作为 QQ 表情发送"})){
-      const v=album.settings[k], slider=typeof v==="number";
+      virtual_qq_enabled:"虚拟 QQ 斗图",real_qq_auto_steal:"真实 QQ 自动收图",
+      real_qq_free_cooldown:"自由发图间隔（秒，0=不限）",real_qq_send_prob:"概率配图比例",real_qq_as_sticker:"作为 QQ 表情发送"})){
+      const v=album.settings[k]??(k==="real_qq_free_cooldown"?45:0);
+      const slider=typeof v==="number";
       const control=input(slider?"range":"checkbox",v);
       if(slider){
         control.min=0;
-        control.max={like_threshold:100,bili_daily_limit:10,real_qq_send_prob:1}[k];
-        control.step=k==="real_qq_send_prob"?0.01:1;
+        control.max={like_threshold:100,bili_daily_limit:10,real_qq_send_prob:1,real_qq_free_cooldown:300}[k];
+        control.step=k==="real_qq_send_prob"?0.01:k==="real_qq_free_cooldown"?5:1;
         control.value=v;
         const out=node("output","",v);
         control.oninput=()=>out.value=control.value;
@@ -165,12 +174,12 @@
       controls[k]=control;
     }
     modal.append(button("保存设置",()=>change("update_settings",{settings:Object.fromEntries(
-      Object.entries(controls).map(([k,n])=>[k,n.type==="checkbox"?n.checked:Number(n.value)]))})));
+      Object.entries(controls).map(([k,n])=>[k,n.tagName==="SELECT"?n.value:n.type==="checkbox"?n.checked:Number(n.value)]))})));
     const name=field("分类名称",input("text",""));
     const desc=field("情绪词（用、分隔）",input("text",""));
     modal.append(button("新增分类",()=>change("add_category",{name:name.value,desc:desc.value})));
     const cat=field("管理分类",select(categories()));
-    modal.append(button("删除分类",()=>confirm("删除后图片将移到剩余分类，继续？")&&change("delete_category",{key:cat.value}),"sticker-danger"));
+    modal.append(button("删除分类",async ()=>await window.cityLifeConfirm("删除后图片将移到剩余分类，继续？")&&change("delete_category",{key:cat.value}),"sticker-danger"));
     modal.append(node("h3","","最近收录与划走"));
     for(const log of album.collect_log){
       modal.append(node("p","sticker-log",new Date(log.at*1000).toLocaleString()+" · "+sources[log.source]+" · "+

@@ -7,7 +7,7 @@ Open-Meteo is unreachable or returns a broken payload).
 Both networks fail from time to time (SSL resets behind some proxies,
 DNS hiccups on mobile hotspots). A city-life plan only needs a rough
 forecast, so a retry plus a second provider is enough to keep the
-scheduler alive instead of logging an incident every hour.
+scheduler alive instead of recording an incident every hour.
 """
 
 from __future__ import annotations

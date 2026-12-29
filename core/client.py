@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import tempfile
 import json
 import urllib.error
 import urllib.parse
@@ -30,7 +32,7 @@ class EngineGateway:
     def _http_get(self, path: str, params: dict[str, str] | None = None) -> dict[str, Any]:
         qs = f"?{urllib.parse.urlencode(params)}" if params else ""
         req = urllib.request.Request(f"{self.remote_url}{path}{qs}", method="GET")
-        with urllib.request.urlopen(req, timeout=10) as resp:
+        with urllib.request.urlopen(req, timeout=1.5 if path in ("/state", "/api/v2/stickers/state") else 10) as resp:
             return json.loads(resp.read().decode("utf-8", "replace"))
 
     def _http_post(self, path: str, payload: dict[str, Any], *, timeout=20) -> dict[str, Any]:
@@ -305,15 +307,27 @@ class EngineGateway:
         qs = urllib.parse.urlencode({"character_id": character_id, "id": sticker_id})
         req = urllib.request.Request(f"{self.remote_url}/api/v2/stickers/image?{qs}", method="GET")
         with urllib.request.urlopen(req, timeout=15) as resp:
-            raw = resp.read()
-            mime = resp.headers.get("Content-Type", "image/png").split(";", 1)[0].strip().lower()
+            mime = resp.headers.get("Content-Type", "").split(";", 1)[0].strip().lower()
+            if not mime.startswith("image/") or not mime[6:]:
+                raise ValueError("invalid sticker MIME")
+            limit = 12 * 1024 * 1024
+            raw = resp.read(limit + 1)
+            size = resp.headers.get("Content-Length")
+            if not raw or len(raw) > limit or (size is not None and int(size) != len(raw)):
+                raise ValueError("invalid sticker size")
         ext = {"image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif"}.get(mime, ".png")
         dest_dir = cache_dir if cache_dir is not None else Path.cwd() / "sticker_cache"
         dest_dir.mkdir(parents=True, exist_ok=True)
         safe_cid = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in character_id)
         safe_sid = "".join(ch if ch.isalnum() or ch in "-_" else "_" for ch in sticker_id)
         dest = dest_dir / f"{safe_cid}_{safe_sid}{ext}"
-        dest.write_bytes(raw)
+        tmp = tempfile.NamedTemporaryFile(dir=dest_dir, delete=False)
+        try:
+            with tmp:
+                tmp.write(raw)
+            os.replace(tmp.name, dest)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
         return dest
 
     def sticker_mark_used(self, character_id: str, sticker_id: str) -> None:

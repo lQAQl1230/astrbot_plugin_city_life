@@ -43,7 +43,7 @@ def board_path(value: str | None) -> str:
 
 HEARTBEAT_TTL = 420.0
 TRIO_IDS = ("hajimi", "gpt", "dafeiyu", "mang")
-PEER_NAMES = {"gpt": "龙娘", "dafeiyu": "大肥鱼", "mang": "芒"}
+PEER_NAMES = {"gpt": "GPT", "dafeiyu": "大肥鱼", "mang": "芒"}
 
 _INIT_LOCK = threading.Lock()
 
@@ -249,10 +249,12 @@ def _tick_peer(
     try:
         view = _peer_view(engine, peer_id)
         view._digital_heartbeat = heartbeat.get("heartbeat_at")
-        view.social_cid = peer_id
-        view.social_name = PEER_NAMES[peer_id]
-        view.social_peers = [cid for cid in TRIO_IDS if cid != peer_id]
         view.emotion_engine_url = f"http://127.0.0.1:{REMOTE_PORTS[peer_id]}"
+        view.social_cid = peer_id
+        load = getattr(getattr(view, "storage", None), "load_profile", None)
+        profile = load(peer_id) if load else None
+        view.social_name = getattr(profile, "display_name", "") or PEER_NAMES[peer_id]
+        view.social_peers = [cid for cid in TRIO_IDS if cid != peer_id]
         view.social_autonomy_enabled = (
             heartbeat.get("enable_ai_autonomy") is True
         )

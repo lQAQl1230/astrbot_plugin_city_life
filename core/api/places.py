@@ -2,6 +2,8 @@
 import base64
 import binascii
 import json
+import re
+from http.client import HTTPException
 import sqlite3
 from urllib.parse import parse_qs, urlparse
 from uuid import uuid4
@@ -108,6 +110,171 @@ def _tv(handler, engine, method, path, raw, reply):
         reply(200, result)
 
 
+def _open_reader(handler, server, path, raw, reply):
+    from .. import open_reader as reader
+    from .phone import _unique_fields
+
+    method = handler.command
+    hosts = {f"{name}:{server.port}" for name in ("localhost", "127.0.0.1", "[::1]")}
+    host = handler.headers.get("Host")
+    origins = handler.headers.get_all("Origin", [])
+    if (handler.client_address[0] not in ("127.0.0.1", "::1") or host not in hosts
+            or handler.headers.get_all("Host") != [host] or len(origins) > 1):
+        return reply(403, error="Loopback only")
+    origin = origins[0] if origins else ""
+    engine = server.engine
+
+    def payload():
+        data = json.loads(raw.decode("utf-8"), object_pairs_hook=_unique_fields)
+        if not isinstance(data, dict):
+            raise ValueError()
+        return data
+
+    try:
+        if path == "/api/v2/open-read/edge-share":
+            if origins and not re.fullmatch(
+                    r"(?:(?:chrome-extension|extension)://[a-zA-Z0-9_-]+|"
+                    r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?)", origin):
+                return reply(403, error="Invalid origin")
+            handler.reader_origin = origin
+            if method == "OPTIONS":
+                handler.send_response(204)
+                handler.send_header("Content-Length", "0")
+                return handler.end_headers()
+            if method == "POST":
+                tokens = handler.headers.get_all("X-CityLife-Pair-Token", [])
+                if len(tokens) != 1:
+                    return reply(403, error="Pairing required")
+                return reply(200, reader.edge_share(engine, tokens[0], payload()))
+            return reply(405, error="Invalid reader request")
+        if origin not in ("", "null") and not re.fullmatch(
+                r"https?://(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]{1,5})?", origin):
+            return reply(403, error="Invalid origin")
+        elif method == "GET" and path == "/api/v2/open-read/edge-extension.zip":
+            query = parse_qs(urlparse(handler.path).query, max_num_fields=1)
+            cid = query.get("character_id", ["hajimi"])[0]
+            blob = reader.build_edge_extension_zip(server.port, reader.pair_token(engine), cid)
+            handler.send_response(200)
+            handler.send_header("Content-Type", "application/zip")
+            handler.send_header("Content-Disposition", 'attachment; filename="citylife-edge.zip"')
+            handler.send_header("Content-Length", str(len(blob)))
+            handler.send_header("X-Content-Type-Options", "nosniff")
+            handler.end_headers()
+            return handler.wfile.write(blob)
+        handler.reader_origin = origin
+        if method == "OPTIONS":
+            handler.send_response(204)
+            handler.send_header("Content-Length", "0")
+            return handler.end_headers()
+        if handler.headers.get_all("X-CityLife-Server-Id") != [server.server_id]:
+            return reply(409, error="Server identity mismatch")
+        if method == "GET" and path == "/api/v2/open-read/state":
+            query = parse_qs(urlparse(handler.path).query, max_num_fields=1)
+            return reply(200, reader.state(engine, query.get("character_id", [None])[0]))
+        elif method == "POST" and path == "/api/v2/open-read/action":
+            return reply(200, reader.action(engine, payload()))
+        return reply(405, error="Invalid reader request")
+    except PermissionError:
+        return reply(403, error="Invalid pairing")
+    except reader.FetchTimeout as exc:
+        return reply(504, error=str(exc))
+    except (OSError, HTTPException):
+        return reply(502, error="Reading service unavailable")
+    except (ValueError, TypeError, RecursionError):
+        return reply(400, error="Invalid reader request or limit reached")
+
+
+def _creator_asset(handler, asset):
+    mime = {".png": "image/png", ".mp4": "video/mp4", ".webm": "video/webm",
+            ".txt": "text/plain; charset=utf-8"}[asset.suffix]
+    with asset.open("rb") as stream:
+        size = stream.seek(0, 2)
+        start, end = 0, size - 1
+        ranges = handler.headers.get_all("Range", [])
+        if ranges:
+            match = re.fullmatch(r"bytes=(\d{0,18})-(\d{0,18})", ranges[0], re.ASCII)
+            if match and len(ranges) == 1:
+                left, right = match.groups()
+                if left:
+                    start = int(left)
+                    if right:
+                        end = min(end, int(right))
+                else:
+                    start = max(0, size - int(right or 0))
+            else:
+                start = size
+            if start > end:
+                handler.send_response(416)
+                handler.send_header("Content-Range", f"bytes */{size}")
+                handler.send_header("Content-Length", "0")
+                handler.end_headers()
+                return
+        handler.send_response(206 if ranges else 200)
+        if ranges:
+            handler.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+        handler.send_header("Accept-Ranges", "bytes")
+        handler.send_header("Content-Type", mime)
+        handler.send_header("X-Content-Type-Options", "nosniff")
+        remaining = end - start + 1
+        handler.send_header("Content-Length", str(remaining))
+        handler.end_headers()
+        stream.seek(start)
+        while remaining:
+            chunk = stream.read(min(remaining, 65536))
+            if not chunk:
+                break
+            handler.wfile.write(chunk)
+            remaining -= len(chunk)
+
+
+def _creator(handler, server, path, length, reply):
+    from .. import creator_studio
+    from .phone import _unique_fields
+
+    route = path.rsplit("/", 1)[1]
+    if path != "/api/v2/creator/" + route or handler.client_address[0] not in ("127.0.0.1", "::1"):
+        return reply(403, error="Loopback only")
+    if route in ("state", "action") and handler.headers.get_all("X-CityLife-Server-Id") != [server.server_id]:
+        return reply(409, error="Server identity mismatch")
+    if handler.command == "POST" and route == "action":
+        raw = handler.rfile.read(length)
+        if len(raw) != length:
+            raise ValueError()
+        data = json.loads(raw, object_pairs_hook=_unique_fields)
+        if not isinstance(data, dict):
+            raise ValueError()
+        # JSON escaping may expand a 1 MiB workflow up to sixfold.
+        limit = 7 * 1024 * 1024 if data.get("action") == "upload_i2v_workflow" else 65536
+        if length > limit and data.get("action") != "attach_clip":
+            return reply(413, error="Request exceeds upload limit")
+        return reply(200, creator_studio.action(server.engine, data))
+    if handler.command != "GET" or route not in ("state", "asset", "export.zip"):
+        return reply(405, error="Invalid creator request")
+    query = parse_qs(urlparse(handler.path).query, keep_blank_values=True, max_num_fields=3)
+    if any(len(v) != 1 for v in query.values()):
+        raise ValueError()
+    cid = query["character_id"][0]
+    if route == "state":
+        return reply(200, creator_studio.state(server.engine, cid))
+    pid = query["project_id"][0]
+    if route == "asset":
+        asset = creator_studio.safe_asset_path(server.engine, cid, pid, query["file"][0])
+        return _creator_asset(handler, asset)
+    if "ticket" in query or (not handler.headers.get_all("Origin") and
+                             handler.headers.get("Sec-Fetch-Site") == "cross-site"):
+        if not creator_studio.consume_ticket(server.engine, cid, pid, query.get("ticket", [""])[0]):
+            return reply(403, error="下载票据无效或已过期")
+    with creator_studio.export_archive(server.engine, cid, pid) as archive:
+        handler.send_response(200)
+        handler.send_header("Content-Type", "application/zip")
+        handler.send_header("Content-Disposition", f'attachment; filename="{pid}.zip"')
+        handler.send_header("Content-Length", str(archive.stat().st_size))
+        handler.end_headers()
+        with archive.open("rb") as stream:
+            while chunk := stream.read(65536):
+                handler.wfile.write(chunk)
+
+
 def dispatch(handler, server):
     path = urlparse(handler.path).path
     if not path.startswith('/api/v2/'):
@@ -122,14 +289,23 @@ def dispatch(handler, server):
         if handler.headers.get('Transfer-Encoding') or len(handler.headers.get_all('Content-Length', [])) > 1:
             raise ValueError('Invalid request framing')
         length = int(handler.headers.get('Content-Length', '0'))
-        if length < 0 or length > 14 * 1024 * 1024:
+        limit = 16384 if path.startswith("/api/v2/draw/") else 14 * 1024 * 1024
+        creator = path.startswith("/api/v2/creator/")
+        if creator:
+            limit = 56 * 1024 * 1024 if method == "POST" and path == "/api/v2/creator/action" else 0
+        if path.startswith("/api/v2/open-read/"):
+            limit = 65536 if path == "/api/v2/open-read/edge-share" else 32768
+        if length < 0 or length > limit:
             reply(413, error='Request exceeds upload limit')
             return True
         if length:
             handler.connection.settimeout(20)
-        raw = handler.rfile.read(length)
-        if len(raw) != length:
+        raw = b"" if creator else handler.rfile.read(length)
+        if not creator and len(raw) != length:
             raise ValueError('Incomplete request')
+        if path.startswith("/api/v2/open-read/"):
+            _open_reader(handler, server, path, raw, reply)
+            return True
         host = handler.headers.get('Host', '')
         origins = handler.headers.get_all('Origin', [])
         origin_ok = not origins
@@ -145,6 +321,8 @@ def dispatch(handler, server):
                 )
         sec_fetch = handler.headers.get('Sec-Fetch-Site', 'none')
         sec_ok = sec_fetch in ('none', 'same-origin', 'same-site') or (sec_fetch == 'cross-site' and bool(origins) and origin_ok)
+        if method == "GET" and path == "/api/v2/creator/export.zip" and not origins and sec_fetch == "cross-site":
+            sec_ok = True  # _creator requires a single-use project ticket before packing.
         if (host not in {f'127.0.0.1:{server.port}', f'localhost:{server.port}', f'[::1]:{server.port}'}
                 or handler.headers.get_all('Host') != [host]
                 or not origin_ok
@@ -153,6 +331,53 @@ def dispatch(handler, server):
             return True
         if method in ('POST', 'PATCH', 'DELETE') and handler.headers.get_all('X-CityLife-Server-Id') != [server.server_id]:
             reply(409, error='Server identity mismatch')
+            return True
+        if creator:
+            from .. import creator_studio
+            try:
+                _creator(handler, server, path, length, reply)
+            except creator_studio.ExportError as exc:
+                reply(429 if "繁忙" in str(exc) else 413, error=str(exc))
+            except (KeyError, ValueError, TypeError, RecursionError):
+                reply(400, error="工坊请求或素材无效")
+            return True
+        if path.startswith("/api/v2/draw/"):
+            from .. import draw_studio
+            from .phone import _unique_fields
+            if handler.client_address[0] not in ("127.0.0.1", "::1"):
+                reply(403, error="Loopback only")
+            elif handler.headers.get_all("X-CityLife-Server-Id") != [server.server_id]:
+                reply(409, error="Server identity mismatch")
+            elif method == "GET" and path == "/api/v2/draw/state":
+                query = parse_qs(urlparse(handler.path).query, keep_blank_values=True, max_num_fields=1)
+                reply(200, draw_studio.state(server.engine, query.get("character_id", [None])[0]))
+            elif method == "POST" and path == "/api/v2/draw/action" and len(raw) <= 16384:
+                data = json.loads(raw, object_pairs_hook=_unique_fields)
+                if not isinstance(data, dict):
+                    raise ValueError()
+                reply(200, draw_studio.action(server.engine, data))
+            else:
+                reply(405, error="Invalid draw request")
+            return True
+        if path.startswith('/api/v2/presence/'):
+            from .. import app_presence
+            from .phone import _unique_fields
+            if handler.client_address[0] not in ("127.0.0.1","::1"):
+                reply(403,error="Loopback only")
+            elif handler.headers.get_all("X-CityLife-Server-Id") != [server.server_id]:
+                reply(409,error="Server identity mismatch")
+            elif method=="GET" and path in ("/api/v2/presence/state","/api/v2/presence/probe"):
+                if path.endswith("/state"):
+                    reply(200,app_presence.state(server.engine,listening=server.listening))
+                else:
+                    reply(200,app_presence.probe_once(server.engine))
+            elif method=="POST" and path=="/api/v2/presence/action" and len(raw)<=8192:
+                data=json.loads(raw,object_pairs_hook=_unique_fields)
+                if not isinstance(data,dict):
+                    raise ValueError()
+                reply(200,app_presence.action(server.engine,data))
+            else:
+                reply(405,error="Invalid presence request")
             return True
         if path.startswith('/api/v2/stickers/'):
             from .. import stickers

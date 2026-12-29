@@ -90,7 +90,7 @@ def _location(cid, scope, zone):
 
 
 def _owner_scene(owner, now, candidates):
-    if not candidates or owner["source"] not in ("chat", "manual") or not owner["activity"]:
+    if not candidates or owner["source"] not in ("chat", "manual", "presence") or not owner["activity"]:
         return None
     age = (now - parse_iso_dt(owner["updated_at"], str(now.tzinfo))).total_seconds()
     if not 0 <= age < 3 * 3600:
@@ -102,6 +102,16 @@ def _owner_scene(owner, now, candidates):
     cid = sorted(candidates)[(roll // 5) % len(candidates)]
     if not owner["is_home"]:
         zone, activity = "living_room", "在客厅给主人留一盏暖灯，等主人回来"
+    elif owner["source"] == "presence":
+        category = (owner.get("presence_live") or {}).get("category")
+        if category == "game" or "正在玩" in owner["activity"]:
+            zone, activity = "living_room", "捧着手机围观主人投屏打游戏，在客厅沙发边加油"
+        elif category in ("creative", "study") or any(
+                word in owner["activity"] for word in ("创作", "学习", "代码", "视频")):
+            zone = "bedroom:" + cid
+            activity = "在台灯下安静看着手机投屏陪主人" if cid == "mang" else "看着手机投屏，在书桌旁给主人递来一杯热饮"
+        else:
+            zone, activity = "living_room", "看着手机投屏，在沙发旁陪主人聊今天的小事"
     elif any(word in owner["activity"] + owner["mood"] for word in ("累", "疲", "困", "睡")):
         zone, activity = "kitchen", "在厨房给主人温牛奶，轻声提醒早点睡"
     elif any(word in owner["activity"] for word in ("代码", "视频", "bug")):

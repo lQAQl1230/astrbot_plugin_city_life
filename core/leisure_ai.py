@@ -86,6 +86,14 @@ def options(engine, cid, state, now, slot):
     return choices if len(choices)>1 else []
 
 
+def preference_hint(mood, allowed):
+    from .engine import media_preferences
+    if not any(option != "rest" for option in allowed):
+        return ""
+    labels = media_preferences(mood)
+    return ("仅在已有候选中轻微参考近期偏好，可忽略：" + "、".join(labels)) if labels else ""
+
+
 def recent_tags(engine, cid):
     # Send only fixed labels, never free-form memory summaries or names.
     memories = engine.memory.retrieve_memories(cid, limit_per_category=2)
@@ -141,7 +149,7 @@ def suggest(engine,cid,now):
     try:
         info["memory_tags"] = recent_tags(engine,cid)
         mood = engine._fetch_emotion_mood_hint(cid)
-        info["tendency"] = str(mood.get("tendency_note") or "")[:60]
+        info["tendency"] = str(mood.get("tendency_note") or "").split("。近期偏好")[0][:60]
         if not changed() and window(engine,cid,now)[0] == slot:
             prompt = ('选择当下最想做的一件事。read 阅读，video 使用已授权的试播，game 玩游戏，'
                       'invite 尝试邀约，rest 休息。只返回 {"activity":"选项"}。'
@@ -170,7 +178,7 @@ def suggest(engine,cid,now):
                 prompt=letters.prompt(post,allowed,info)
             elif plan:
                 prompt=pocket_ai.prompt(plan,allowed,info)
-            prompt+=pc_scheduler.hints(allowed,state)
+            prompt+=pc_scheduler.hints(allowed,state) + preference_hint(mood, allowed)
             raw = routes.sync("leisure",prompt,changed,expected=identity,tokens=256 if circle or plan or post else 48,timeout=6)
             if circle:
                 choice,mail,_=pocket_ai.parse(raw,allowed,circle["targets"],False)

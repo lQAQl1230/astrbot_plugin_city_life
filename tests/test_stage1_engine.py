@@ -1338,9 +1338,15 @@ class Stage1EngineTests(unittest.TestCase):
             self.assertTrue(any(b.get("image_url", "").startswith("/media?") for b in tm_state["tomorrow_plan"]["blocks"]))
 
             # 6) ComfyUI workflow failure keeps the saved plan and the HTTP response.
+            # The successful render used both daily credits. Check the cap first,
+            # then reserve a third test-only credit to actually reach the fake error.
             fail_workflow = True
-            # Step 5 consumes both default slots. Let this request reach the failing workflow.
-            self.engine.update_panel_settings({"character_daily_image_quotas": {"hajimi": 3}})
+            with patch.object(self.engine, "refresh_weather", new=AsyncMock(return_value=tomorrow_weather)):
+                with urlopen(req_with_img, timeout=8) as resp:
+                    exhausted = json.loads(resp.read().decode("utf-8"))
+            self.assertEqual(exhausted["rendered_images"], 0)
+            self.assertNotIn("image_error", exhausted)
+            self.engine.update_panel_settings({"character_daily_image_quotas":{"hajimi":3}})
             with patch.object(self.engine, "refresh_weather", new=AsyncMock(return_value=tomorrow_weather)):
                 with urlopen(req_with_img, timeout=8) as resp:
                     self.assertEqual(resp.status, 200)

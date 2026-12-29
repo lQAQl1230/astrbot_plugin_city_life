@@ -404,7 +404,7 @@
         button("邀好友合看", () => watch(movie, "friends"), "tv-btn", state === preview || !roommates().length),
         button("让桌宠自己看", () => watch(movie, "pet_solo"), "tv-btn", state === preview));
       if (!movie.builtin) actions.append(button("删除", async () => {
-        if (!window.confirm("从所有伙伴的共享片库删除《" + movie.title + "》？")) return;
+        if (!await window.cityLifeConfirm("从所有伙伴的共享片库删除《" + movie.title + "》？")) return;
         if (await act("delete_movie", {movie_id: movie.movie_id})) owner.files.delete(movie.movie_id);
       }, "tv-btn tv-danger"));
       card.append(poster, node("small", "", [source, movie.genre, movie.duration_min + " 分钟"].join(" · ")),
@@ -419,8 +419,8 @@
       : state.available_balance < item.price ? "可用余额不足" : "";
     const box = node("div", "tv-actions");
     box.append(node("strong", "tv-price", money(item.price)),
-      button(hardware ? "立即购买主机" : "购买游戏", () => {
-        if (window.confirm("从" + name() + "的钱包支付 " + money(item.price) + " 购买" + (item.name || item.title) + "？")) {
+      button(hardware ? "立即购买主机" : "购买游戏", async () => {
+        if (await window.cityLifeConfirm("从" + name() + "的钱包支付 " + money(item.price) + " 购买" + (item.name || item.title) + "？")) {
           void act(hardware ? "buy_console" : "buy_game", hardware ? {platform} : {game_id: item.game_id});
         }
       }, "tv-btn tv-primary", !!hint),

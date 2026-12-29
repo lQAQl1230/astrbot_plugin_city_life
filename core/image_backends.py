@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import json
 import mimetypes
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -76,6 +77,27 @@ def _encode_multipart(fields: dict[str, str], file_field: str, file_path: Path) 
     return b"".join(chunks), f"multipart/form-data; boundary={boundary}"
 
 
+def _chat_image(data):
+    """Normalize inline chat images without following arbitrary links in model text."""
+    choices = data.get("choices")
+    if not isinstance(choices, list) or not choices or not isinstance(choices[0], dict):
+        return None
+    message = choices[0].get("message")
+    if not isinstance(message, dict):
+        return None
+    content = message.get("images") or message.get("content")
+    for part in content if isinstance(content, list) else [content]:
+        if isinstance(part, dict):
+            part = part.get("image_url") or part.get("text")
+        if isinstance(part, dict):
+            part = part.get("url")
+        if isinstance(part, str):
+            match = re.search(r"data:image/(?:png|jpeg|jpg|webp);base64,([A-Za-z0-9+/=]+)", part)
+            if match:
+                return [{"b64_json": match[1]}]
+    return None
+
+
 class CloudOpenAIImageBackend:
     """OpenAI-compatible cloud image backend (/images/generations & /images/edits)."""
 
@@ -86,14 +108,18 @@ class CloudOpenAIImageBackend:
         model: str = "gpt-image-1",
         timeout_sec: float = 90.0,
         http_fn: Callable[..., tuple[int, bytes]] | None = None,
+        before_post: Callable[[], None] | None = None,
     ):
         self.api_base = _safe_url(api_base) if api_base else ""
         self._api_key = str(api_key or "").strip()
         self.model = str(model or "gpt-image-1").strip() or "gpt-image-1"
         self.timeout_sec = max(10.0, min(180.0, float(timeout_sec)))
         self._http_fn = http_fn
+        self._before_post = before_post
 
     def _request(self, url: str, headers: dict[str, str], body: bytes | None = None, method: str = "POST") -> tuple[int, bytes]:
+        if method == "POST" and self._before_post:
+            self._before_post()
         if self._http_fn is not None:
             return self._http_fn(url, headers, body, method, self.timeout_sec)
         opener = urllib.request.build_opener(_NoRedirect())
@@ -110,6 +136,8 @@ class CloudOpenAIImageBackend:
         except Exception:
             return None, "云端返回的 JSON 无法解析"
         items = data.get("data") if isinstance(data, dict) else None
+        if not items and isinstance(data, dict):
+            items = _chat_image(data)
         if not isinstance(items, list) or not items or not isinstance(items[0], dict):
             return None, "云端未返回图片数据"
         first = items[0]
@@ -162,10 +190,18 @@ class CloudOpenAIImageBackend:
                 return ImageGenResult(ok=False, backend="cloud", model=self.model, error_code="request_error", error_message=f"云端生图请求异常 ({type(exc).__name__})")
 
         # Standard /images/generations
-        payload = json.dumps({"model": self.model, "prompt": req.prompt, "size": size}, ensure_ascii=False).encode("utf-8")
+        endpoint = self.api_base
+        if endpoint.endswith("/chat/completions"):
+            fields = dict(model=self.model, messages=[dict(role="user", content=req.prompt)],
+                          modalities=["text", "image"])
+        else:
+            if not endpoint.endswith("/images/generations"):
+                endpoint += "/images/generations"
+            fields = dict(model=self.model, prompt=req.prompt, size=size)
+        payload = json.dumps(fields, ensure_ascii=False).encode("utf-8")
         try:
             code, resp_bytes = self._request(
-                f"{self.api_base}/images/generations",
+                endpoint,
                 {**auth_hdr, "Content-Type": "application/json; charset=utf-8"},
                 payload,
                 "POST",

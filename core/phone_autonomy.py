@@ -21,14 +21,8 @@ FLAGS = dict(novel_auto=True, novel_fetch_public=False, music_auto=True,
              takeout_auto=True, market_auto=True)
 COUNTERS = dict(novel_today=2, music_today=2, sing_today=1, memo_today=3,
                 takeout_today=1, market_today=1)
-PUBLIC_BOOKS = (
-    ("shijing", "诗经·关雎", "https://zh.wikisource.org/wiki/詩經/關雎"),
-    ("tao", "归去来兮辞", "https://zh.wikisource.org/wiki/歸去來兮辭"),
-    ("renjian", "人间词话", "https://zh.wikisource.org/wiki/人間詞話"),
-    ("shanhai", "山海经·南山经", "https://zh.wikisource.org/wiki/山海經/南山經"),
-    ("taohua", "桃花源记", "https://zh.wikisource.org/wiki/桃花源記"),
-)
-
+from . import public_catalog as catalog
+PUBLIC_BOOKS = tuple((b["id"],b["title"],b["url"]) for b in catalog.CATALOG)
 
 def view(db, cid, today=""):
     state = dict(FLAGS, **dict.fromkeys(COUNTERS, 0), daily_day="", last_block_key="",
@@ -56,6 +50,8 @@ def update_settings(db, cid, **flags):
 
 
 def clear_all(db, cid):
+    catalog.remember(db,cid)
+    db.execute("DELETE FROM meta WHERE key=?",("bookmarks:v1:"+cid,))
     db.execute("DELETE FROM meta WHERE key=?", (KEY + cid,))
 
 
@@ -109,6 +105,7 @@ def _read(db, cid, state, book, chapter, now_iso):
     quote = next((part[:60].strip() for part in excerpts if len(part) >= 8),
                  chapter["text"][:60].strip())
     index = chapter["index"]
+    state['last_reader']='pocket'
     novel.mark_read(db, cid, book["id"], index, now_iso=now_iso)
     reflection = f"读到「{quote}」，想记下这段原文的措辞，留待回看。"
     novel.add_note(db, cid, book["id"], index, reflection, now_iso=now_iso)
@@ -234,7 +231,35 @@ def _start_render(engine, cid, state, song, now_iso, stop_event):
     return True
 
 
-def _run(engine, cid, kind, now_iso, *, online=None, fetcher=None, stop_event=None,
+def _public_read(db,cid,state,queue,now_iso):
+    key=queue['key']
+    part=queue['parts'].pop(0)
+    chapter=novel.fetch_chapter(db,cid,key,queue['url'],queue['title'],now_iso=now_iso,downloaded_text=part)
+    catalog.remember(db,cid,queue)
+    shelf=novel.view(db,cid)
+    book=shelf['books'][key]
+    book['totalParts']=queue['total']
+    book['author']=next(b['author'] for b in catalog.CATALOG if b['id']==key)
+    novel._save(db,cid,shelf)
+    return _read(db,cid,state,book,chapter,now_iso)
+
+
+def _run(engine,cid,kind,now_iso,**kwargs):
+    from . import digital_echo
+    jobs=[]
+    result=_perform(engine,cid,kind,now_iso,jobs=jobs,**kwargs)
+    for job in jobs:
+        digital_echo.deliver(engine,job)
+    if result.get("acted") and result.get("kind")=="novel":
+        try:
+            from . import reading_review
+            reading_review.reflect(engine,cid,result,now_iso,kwargs.get("stop_event"))
+        except Exception as exc:
+            logger.warning("阅读感想跳过 %s",type(exc).__name__)
+    return result
+
+
+def _perform(engine, cid, kind, now_iso, *, jobs, online=None, fetcher=None, stop_event=None,
          block=None, digital_state=None):
     idle = dict(acted=False)
     store = engine.storage
@@ -253,6 +278,28 @@ def _run(engine, cid, kind, now_iso, *, online=None, fetcher=None, stop_event=No
                 return idle
             can_read = kind in ("auto", "novel") and state["novel_auto"] and state["novel_today"] < COUNTERS["novel_today"]
             chapter = _unread(db, cid) if can_read else None
+            queue=catalog.pending(db,cid) if can_read and can_fetch and state['novel_fetch_public'] else None
+            if can_read and (not (chapter or queue) or state.get('last_reader')!='local'):
+                from .local_books import next_page
+                path=store.db_path.with_name('local_books.sqlite')
+                if path.is_file():
+                    profile=store.load_profile(cid)
+                    local=next_page(db,path,cid,current.get('interests'),getattr(profile,'persona_summary',''),now_iso)
+                    if local:
+                        if block:
+                            state['last_block_key']=block['key']
+                        if local.pop('_echo',False):
+                            from . import digital_echo
+                            job=digital_echo.reserve(db,cid,current,'reading',local['book_id'],datetime.fromisoformat(now_iso))
+                            if job:
+                                jobs.append((*job,local['book_id']))
+                        state['last_reader']='local'
+                        _record(db,cid,state,'novel',now_iso)
+                        return local
+            if queue and not chapter:
+                if block:
+                    state['last_block_key']=block['key']
+                return _public_read(db,cid,state,queue,now_iso)
             # Revising the draft while its render is pending would invalidate the output.
             rendering = (cid, "music") in _jobs(engine)
             if kind == "music" and rendering:
@@ -266,7 +313,12 @@ def _run(engine, cid, kind, now_iso, *, online=None, fetcher=None, stop_event=No
             source = None
             if can_read and not chapter and can_fetch and state["novel_fetch_public"] and (
                     not can_practice or state["turn"] == 0):
-                source = next((row for row in PUBLIC_BOOKS if row[2] not in state["fetched_urls"]), None)
+                from . import book_reactions
+                profile=store.load_profile(cid)
+                weights={}
+                if any(r[1]=='library_db' for r in db.execute('PRAGMA database_list')) and db.execute("SELECT 1 FROM library_db.sqlite_master WHERE name='reactions'").fetchone():
+                    weights=book_reactions.weights(book_reactions.history(db,cid,'library_db.'))
+                source=catalog.pick(state,cid,current.get('interests'),getattr(profile,'persona_summary',''),day,weights)
             takeout_or_market = None
             if block and (chapter or source or can_practice or can_takeout or can_market):
                 state["last_block_key"] = block["key"]
@@ -314,11 +366,16 @@ def _run(engine, cid, kind, now_iso, *, online=None, fetcher=None, stop_event=No
     book_id, title, url = source
     try:
         try:
-            text = novel.download_chapter(url, fetcher=fetcher)
+            parts = novel.public_parts(url,fetcher)
         except (OSError, ValueError):
-            text = ""
-        if not text:
-            return dict(acted=False, reason="公版书源未拉取到可用正文")
+            parts=[]
+        if not parts:
+            with engine._mutation_thread_lock,store._connect(immediate=True) as db:
+                state=view(db,cid,day)
+                if not cancel.is_set() and state["daily_day"]==day and state["novel_fetch_public"]:
+                    state.setdefault("book_failed",{})[book_id]=day
+                    _save(db,cid,state)
+            return dict(acted=False, reason="本书暂不可用，今天稍后会尝试其他书")
         with engine._mutation_thread_lock:
             if cancel.is_set():
                 return idle
@@ -337,11 +394,8 @@ def _run(engine, cid, kind, now_iso, *, online=None, fetcher=None, stop_event=No
                 cached = _unread(db, cid)
                 if cached:
                     return _read(db, cid, state, *cached, now_iso)
-                chapter = novel.fetch_chapter(db, cid, book_id, url, title, now_iso=now_iso,
-                                              downloaded_text=text)
-                state["fetched_urls"] = [*state["fetched_urls"], url][-30:]
-                book = novel.view(db, cid)["books"][book_id]
-                return _read(db, cid, state, book, chapter, now_iso)
+                state["fetched_urls"] = [*state["fetched_urls"], url]
+                return _public_read(db,cid,state,dict(key=book_id,title=title,url=url,parts=parts,total=len(parts)),now_iso)
     finally:
         with engine._mutation_thread_lock:
             if jobs.get(key) is cancel:

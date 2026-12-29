@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 import threading
 import uuid
@@ -18,10 +19,9 @@ _COMIC_LOCK = threading.RLock()
 _ID_RE = re.compile(r"^[A-Za-z0-9_-]{1,64}$")
 _SECRET_RE = re.compile(r"(sk-[A-Za-z0-9_\-]{6,}|Bearer\s+\S+)", re.IGNORECASE)
 _FONT_CANDIDATES = (
-    r"C:\Windows\Fonts\msyhbd.ttc",
-    r"C:\Windows\Fonts\msyh.ttc",
-    r"C:\Windows\Fonts\simhei.ttf",
-    r"C:\Windows\Fonts\NotoSansSC-VF.ttf",
+    *(str(Path(os.environ["SystemRoot"]) / "Fonts" / font)
+      for font in ("msyhbd.ttc", "msyh.ttc", "simhei.ttf", "NotoSansSC-VF.ttf")
+      if os.environ.get("SystemRoot")),
     "/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc",
     "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc",
 )
@@ -627,7 +627,7 @@ def _resolve_cloud_cfg(engine, settings: dict[str, Any]) -> dict[str, Any]:
     }
 
 
-def _open_local_comfy(engine) -> tuple[Any, bool]:
+def _open_local_comfy(engine, *, vram_locked=False) -> tuple[Any, bool]:
     from .comfy_bridge import ComfyProcess, _ollama_keepalive
     comfy = ComfyProcess(engine.comfy.comfy_url, request_timeout=5)
     try:
@@ -635,30 +635,36 @@ def _open_local_comfy(engine) -> tuple[Any, bool]:
         return comfy, False
     except Exception:
         if engine.comfy.python_exe and engine.comfy.main_py:
-            _ollama_keepalive(engine.comfy.ollama_url, engine.comfy.ollama_evict_models, "0s")
+            started = False
             try:
-                from ..comfy_renderer.vram_guard import check_vram_available
-            except ImportError:
-                from comfy_renderer.vram_guard import check_vram_available
-            vram_ok, vram_msg = check_vram_available(
-                min_free_mb=engine.comfy.min_free_mb,
-                max_utilization=75,
-                query_fn=engine.comfy.query_fn,
-                lock_path=engine.comfy.cache_dir / "city_life_vram.lock",
-            )
-            if not vram_ok:
-                raise RuntimeError(f"显存正被占用，已放弃本次本地漫画绘制：{vram_msg}")
-            host_port = engine.comfy.comfy_url.split("://", 1)[-1].split("/")[0]
-            host, _, port_str = host_port.partition(":")
-            comfy.spawn_headless(
-                python_exe=engine.comfy.python_exe,
-                main_py=engine.comfy.main_py,
-                extra_args=engine.comfy.extra_args,
-                host=host or "127.0.0.1",
-                port=int(port_str or 8188),
-                timeout_sec=180,
-            )
-            return comfy, True
+                _ollama_keepalive(engine.comfy.ollama_url, engine.comfy.ollama_evict_models, "0s")
+                try:
+                    from ..comfy_renderer.vram_guard import check_vram_available
+                except ImportError:
+                    from comfy_renderer.vram_guard import check_vram_available
+                vram_ok, vram_msg = check_vram_available(
+                    min_free_mb=engine.comfy.min_free_mb,
+                    max_utilization=75,
+                    query_fn=engine.comfy.query_fn,
+                    lock_path=None if vram_locked else engine.comfy.cache_dir / "city_life_vram.lock",
+                )
+                if not vram_ok:
+                    raise RuntimeError(f"显存正被占用，已放弃本次本地漫画绘制：{vram_msg}")
+                host_port = engine.comfy.comfy_url.split("://", 1)[-1].split("/")[0]
+                host, _, port_str = host_port.partition(":")
+                comfy.spawn_headless(
+                    python_exe=engine.comfy.python_exe,
+                    main_py=engine.comfy.main_py,
+                    extra_args=engine.comfy.extra_args,
+                    host=host or "127.0.0.1",
+                    port=int(port_str or 8188),
+                    timeout_sec=180,
+                )
+                started = True
+                return comfy, True
+            finally:
+                if not started:
+                    _ollama_keepalive(engine.comfy.ollama_url, engine.comfy.ollama_evict_models, "30m")
         raise RuntimeError("本地 ComfyUI 未启动（8188 不可达），且未配置自动启动路径")
 
 
