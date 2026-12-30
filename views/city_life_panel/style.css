@@ -3841,6 +3841,15 @@ body {
 #bay[data-device=phone] #city-pocket .qq-toggle-row b{font-size:13.5px;font-weight:600;color:#e8ebf0}
 #bay[data-device=phone] #city-pocket .qq-toggle-row small{font-size:11.5px;line-height:1.5;color:#8b909a}
 #bay[data-device=phone] #city-pocket .qq-toggle-row input{flex:0 0 18px;width:18px;height:18px;margin:1px 0 0;accent-color:#1d6fe8}
+#bay[data-device=phone] #city-pocket .qq-limit-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 10px;border-radius:12px;background:#1b1c21;flex-wrap:wrap}
+#bay[data-device=phone] #city-pocket .qq-limit-row > label{display:flex;flex-direction:column;gap:3px;min-width:0;flex:1 1 140px;margin:0}
+#bay[data-device=phone] #city-pocket .qq-limit-row b{font-size:13.5px;font-weight:600;color:#e8ebf0}
+#bay[data-device=phone] #city-pocket .qq-limit-row small{font-size:11.5px;line-height:1.5;color:#8b909a}
+#bay[data-device=phone] #city-pocket .qq-limit-ctrl{display:flex;align-items:center;gap:6px;flex:0 0 auto}
+#bay[data-device=phone] #city-pocket .qq-limit-ctrl input{width:62px;padding:5px 8px;border-radius:8px;border:1px solid #2f323a;background:#121318;color:#f1f3f5;font-size:13px;text-align:center}
+#bay[data-device=phone] #city-pocket .qq-limit-ctrl span{font-size:12px;color:#8b909a}
+#bay[data-device=phone] #city-pocket .qq-limit-ctrl button{padding:5px 12px;border-radius:999px;background:#1d6fe8;border:none;color:#fff;font-size:12.5px;cursor:pointer}
+#bay[data-device=phone] #city-pocket .qq-limit-ctrl button:disabled{opacity:.45;cursor:not-allowed}
 #bay[data-device=phone] .qq-drawer-actions{display:flex;justify-content:flex-end}
 #bay[data-device=phone] .qq-drawer-actions button{padding:6px 12px;border-radius:999px;background:#23252c;border:1px solid #2f323a;color:#c9ced8;font-size:12.5px}
 #bay[data-device=phone] #city-pocket details details{margin:0;padding:10px 12px;border:1px solid #22242a;border-radius:14px;background:#15161b}
@@ -5113,3 +5122,72 @@ body {
 #review-sheets article>div,#review-sheets strong{width:100%}
 #review-sheets article>div{background:#1c364a;padding:10px;border-radius:12px}
 #review-sheets p{margin:4px 0}
+
+/* 同席 · 真实游戏 */
+#bay[data-device=pc][data-mac-open="0"] #desktop-shortcuts button.realgame-shortcut svg {
+  background: linear-gradient(145deg,#ffca72,#b65317);
+}
+#bay #pc-desk .realgame-app { display:none !important }
+#bay[data-device=pc][data-window=realgame] #pc-desk #realgame-app {
+  display:block !important;
+  container: realgame / inline-size;
+  width:100%; min-width:0; max-height:68vh; overflow:auto;
+  padding:12px; border-radius:12px; color:#edf3fc;
+  background:radial-gradient(ellipse at top right,#293445,transparent 55%),#10141c;
+  font:13px/1.45 system-ui,sans-serif; font-variant-numeric:tabular-nums;
+  text-align:left; overflow-wrap:anywhere; scrollbar-color:#465469 transparent;
+}
+#bay #realgame-app .rg-content[hidden] { display:none !important }
+#bay #realgame-app :is(.rg-content,.rg-card,.rg-pair,.rg-four) { display:grid; min-width:0; gap:7px }
+#bay #realgame-app .rg-content { margin-top:9px; grid-template-columns:minmax(0,1fr) }
+#bay #realgame-app .rg-pair { grid-template-columns:repeat(2,minmax(0,1fr)) }
+#bay #realgame-app .rg-four { grid-template-columns:repeat(4,minmax(0,1fr)); text-align:center }
+#bay #realgame-app .rg-row { display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+#bay #realgame-app .rg-row > :first-child { margin-right:auto }
+#bay #realgame-app strong { font-size:16px; color:#fff }
+#bay #realgame-app .rg-mode { border-radius:99px; background:#35465d; color:#d0e3ff; padding:4px 10px; font-weight:700 }
+#bay #realgame-app .rg-notice { color:#ffcb89 }
+#bay #realgame-app .rg-card { background:#1b222e; border:1px solid #343f50; border-radius:12px; padding:10px; grid-template-columns:minmax(0,1fr); align-content:start }
+#bay #realgame-app .rg-game { gap:2px; font-size:12px; color:#c7d1e1 }
+#bay #realgame-app .rg-game b { color:white; font-size:14px }
+#bay #realgame-app small { display:block; color:#a9b8cc; font-size:11.5px }
+#bay #realgame-app .rg-path { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#bay #realgame-app .rg-found { color:#75dbc4 }
+#bay #realgame-app button {
+  min-width:0; min-height:30px; padding:6px 8px; margin:0; border:1px solid #414f64;
+  background:#283343; color:#eaf0fa; border-radius:8px; font:600 12px/1.4 system-ui,sans-serif;
+  white-space:normal; cursor:pointer; box-shadow:none;
+}
+#bay #realgame-app button[role=switch]::before { content:""; display:inline-block; margin-right:6px; width:8px; height:8px; border-radius:50%; background:#8795a8 }
+#bay #realgame-app button[aria-checked=true]::before { background:#ffc067; box-shadow:0 0 8px #ffad4180 }
+#bay #realgame-app button[aria-pressed=true] { border-color:#f3b256; color:#ffcb7f; background:#493727 }
+#bay #realgame-app.rg-active .rg-mode, #bay #realgame-app .rg-launch { background:#ffbd62; border-color:#ffbd62; color:#2b1906 }
+#bay #realgame-app button:enabled:hover { filter:brightness(1.18) }
+#bay #realgame-app button:focus-visible { outline:2px solid #ffcb7f }
+#bay #realgame-app button:disabled { opacity:.5; cursor:default }
+#bay #realgame-app[aria-busy=true] button { cursor:wait; opacity:.65 }
+#bay #realgame-app .rg-four span { background:#121923; color:#abbad0; border-radius:8px; padding:5px 1px; font-size:11px }
+#bay #realgame-app .rg-four b { display:block; font-size:13px; color:#f0f6ff }
+#bay #realgame-app .rg-board b { font-size:17px }
+#bay #realgame-app .rg-board span:nth-child(3) b, #bay #realgame-app .rg-shell { color:#ffc579 }
+#bay #realgame-app .rg-log { max-height:155px; overflow:auto; scrollbar-color:#52637c transparent }
+#bay #realgame-app .rg-log > div { padding:7px 0; border-top:1px solid #364151 }
+#bay #realgame-app .rg-challenger[hidden] { display:none }
+#bay #realgame-app .rg-players { margin-top:7px }
+#bay #realgame-app .rg-compose { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:7px }
+#bay #realgame-app .rg-chat-input { min-width:0; padding:9px 11px; font:inherit; color:#f0f6ff; background:#121923; border:1px solid #52637c; border-radius:9px }
+#bay #realgame-app .rg-chat-input:focus { outline:2px solid #ffcb7f }
+#bay #realgame-app .rg-log { overflow-wrap:anywhere }
+#bay #realgame-app .rg-owner { text-align:right }
+#bay #realgame-app .rg-owner b, #bay #realgame-app .rg-owner-wins { color:#ffcf95 }
+#bay #realgame-app .rg-log .rg-owner span { background:#513d36; border-radius:10px 2px 10px 10px }
+#bay #realgame-app .rg-log span { display:inline-block; padding:5px 9px; margin-top:4px; background:#303e52; border-radius:2px 10px 10px }
+@container realgame (max-width:390px) {
+  #bay #realgame-app .rg-pair { grid-template-columns:minmax(0,1fr) }
+  #bay #realgame-app .rg-four { gap:3px }
+  #bay #realgame-app .rg-four button { padding-inline:1px }
+}
+@container realgame (min-width:690px) {
+  #bay #realgame-app .rg-content { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #bay #realgame-app .rg-content > :first-child, #bay #realgame-app .rg-content > :last-child { grid-column:1/-1 }
+}

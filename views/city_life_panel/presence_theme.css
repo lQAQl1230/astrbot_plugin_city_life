@@ -210,7 +210,7 @@
 /* 5. App 内三标签导航（实况 / 软件 / 小票） */
 #presence-app .pr-tabs {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 6px;
   padding: 4px;
   border-radius: 13px;
@@ -630,4 +630,209 @@
     opacity: 0.5;
     transform: scale(0.86);
   }
+}
+
+/* 12. 投屏 App · 5.9 闲置借电脑演示台 */
+#presence-app .pr-couse {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+#presence-app .pr-couse-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#presence-app .pr-couse-head h3,
+#presence-app .pr-couse h4 {
+  margin: 0;
+  color: #f8fafc;
+}
+
+#presence-app .pr-couse h4 {
+  margin-top: 4px;
+  font-size: 12.5px;
+  color: #cbd5e1;
+}
+
+#presence-app .pr-couse > small,
+#presence-app .pr-couse-muted {
+  color: var(--pr-muted);
+  font-size: 11.5px;
+  margin: 0;
+}
+
+#presence-app .pr-couse-badge {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: rgba(148, 163, 184, 0.16);
+  border: 1px solid rgba(148, 163, 184, 0.34);
+  color: #cbd5e1;
+}
+
+#presence-app .pr-couse-badge.is-running {
+  background: rgba(125, 211, 252, 0.18);
+  border-color: rgba(125, 211, 252, 0.62);
+  color: #bae6fd;
+}
+
+#presence-app .pr-couse-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 11px;
+  border-radius: 12px;
+  background: rgba(15, 23, 42, 0.68);
+  border: 1px solid rgba(148, 163, 184, 0.22);
+}
+
+#presence-app .pr-couse-form > label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 12.5px;
+  color: #e2e8f0;
+}
+
+#presence-app .pr-couse-form select {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: #0f172a;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  color: #f8fafc;
+  font-size: 12px;
+}
+
+#presence-app .pr-couse-color,
+#presence-app .pr-couse-size {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+#presence-app .pr-couse-color input[type="color"] {
+  width: 30px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid rgba(148, 163, 184, 0.36);
+  border-radius: 6px;
+  background: transparent;
+  cursor: pointer;
+}
+
+#presence-app .pr-couse-color code {
+  font-size: 11.5px;
+  color: #bae6fd;
+}
+
+#presence-app .pr-couse-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  background: rgba(125, 211, 252, 0.16);
+  border: 1px solid rgba(125, 211, 252, 0.45);
+  color: #e0f2fe;
+}
+
+#presence-app .pr-couse-size output {
+  min-width: 42px;
+  text-align: right;
+  font-size: 12px;
+  color: #bae6fd;
+  font-variant-numeric: tabular-nums;
+}
+
+#presence-app .pr-couse-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#presence-app .pr-couse-actions button {
+  flex: 1 1 auto;
+  padding: 8px 10px;
+  border-radius: 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border: 1px solid rgba(148, 163, 184, 0.32);
+  background: rgba(30, 41, 59, 0.85);
+}
+
+#presence-app .pr-couse-actions .pr-couse-primary {
+  background: rgba(125, 211, 252, 0.22);
+  border-color: rgba(125, 211, 252, 0.62);
+  color: #e0f2fe;
+}
+
+#presence-app .pr-couse-actions .pr-couse-stop {
+  background: rgba(248, 113, 113, 0.16);
+  border-color: rgba(248, 113, 113, 0.48);
+  color: #fecaca;
+}
+
+#presence-app .pr-couse-actions button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+#presence-app .pr-couse-warn {
+  margin: 0;
+  padding: 8px 10px;
+  border-radius: 10px;
+  background: rgba(251, 146, 60, 0.14);
+  border: 1px solid rgba(251, 146, 60, 0.38);
+  color: #fed7aa;
+  font-size: 12px;
+}
+
+#presence-app .pr-couse-log {
+  padding: 6px 9px;
+}
+
+#presence-app .pr-couse-skin {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+#presence-app .pr-couse-note {
+  padding: 7px 10px;
+}
+
+#presence-app .pr-couse-note-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+#presence-app .pr-couse-note p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #e2e8f0;
+}
+
+#presence-app .pr-couse-del {
+  padding: 1px 7px !important;
+  font-size: 11px !important;
+  border-radius: 999px !important;
+  background: rgba(148, 163, 184, 0.14) !important;
+  color: #cbd5e1 !important;
+}
+
+#presence-app .pr-couse-digest {
+  padding: 8px 10px;
+  border-left: 3px solid rgba(125, 211, 252, 0.65);
+}
+
+#presence-app .pr-couse-digest p {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: #bae6fd;
 }

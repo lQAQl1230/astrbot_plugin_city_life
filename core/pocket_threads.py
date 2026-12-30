@@ -1,7 +1,21 @@
-def turn(history, cid, peer, day, stamp, multi):
+DEFAULT_MAIL_LIMIT = 6
+MIN_MAIL_LIMIT = 1
+MAX_MAIL_LIMIT = 30
+
+
+def daily_limit(state):
+    """Per-character daily private-chat limit (user-configurable 1..30)."""
+    val = (state or {}).get("mail_daily_limit")
+    if type(val) is int and MIN_MAIL_LIMIT <= val <= MAX_MAIL_LIMIT:
+        return val
+    return DEFAULT_MAIL_LIMIT if (state or {}).get("multi_chat") else 2
+
+
+def turn(history, cid, peer, day, stamp, multi, limit=None):
     if cid == peer:
         return None
 
+    cap = limit if (type(limit) is int and limit >= 1) else (DEFAULT_MAIL_LIMIT if multi else 2)
     prefix = f"chat:{day}:"
     sent = []
     latest = None
@@ -15,26 +29,28 @@ def turn(history, cid, peer, day, stamp, multi):
         if latest is None and ((sender, target) in ((cid, peer), (peer, cid))):
             latest = msg
 
-    if len(sent) >= 2:
+    if len(sent) >= cap:
         return None
     if latest is None:
-        recent=any(peer in (m["sender"],m["to"]) and stamp-m["at"]<72000 for m in history)
-        return "" if not sent and not recent else None
+        recent = any(peer in (m["sender"], m["to"]) and stamp - m["at"] < 7200 for m in history)
+        return "" if not recent else None
 
     if latest["at"] > stamp:
         return None
     if latest["id"].startswith(prefix):
-        if latest["sender"] != peer:
+        if latest["sender"] == peer:
+            if not sent:
+                return latest["id"]
+            if (multi or cap > 1) and stamp - sent[0]["at"] >= 180:
+                return latest["id"]
             return None
-        if not sent:
-            return latest["id"]
-        first = sent[0]
-        if (multi is True and first["to"] == peer
-                and latest.get("reply_to") == first["id"]
-                and stamp - first["at"] >= 15 * 60):
-            return latest["id"]
+        # We spoke last today: avoid double-texting the same peer too quickly.
+        if (multi or cap > 1) and stamp - latest["at"] >= 4 * 3600:
+            return ""
         return None
-    return "" if not sent and stamp - latest["at"] >= 20 * 3600 else None
+    # Previous day's conversation: allow starting a fresh chat after 2 hours.
+    return "" if stamp - latest["at"] >= 7200 else None
+
 
 from itertools import combinations
 from . import invites, pocket, social_local
@@ -90,12 +106,14 @@ def deliver(db,cid,state,peer,day,stamp,text,reply,automatic=False,*,plan=False,
     history=pocket.view(db,cid)["messages"]
     other=invites.load(db,peer)
     multi=enabled(state) and enabled(other)
-    if turn(history,cid,peer,day,stamp,multi)!=reply:
+    cap=daily_limit(state)
+    if turn(history,cid,peer,day,stamp,multi,limit=cap)!=reply:
         return False
     previous=next((m for m in history if m["id"]==reply),None)
-    more=any(m["sender"]==cid and m["id"].startswith("chat:"+day+":") for m in history)
-    suffix="follow" if more else "reply" if previous else "open"
-    event="chat:"+day+":"+cid+":"+suffix
+    sent_today=[m for m in history if m["sender"]==cid and m["id"].startswith("chat:"+day+":")]
+    seq=len(sent_today)+1
+    suffix="reply" if previous else ("follow" if sent_today else "open")
+    event=f"chat:{day}:{cid}:{seq}:{suffix}"
     from . import stickers
     if event in pocket._load(db)["seen"]:
         return False

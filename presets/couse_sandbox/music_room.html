@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>城市生活 5.9｜桌宠沙盒音乐小站</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0; padding: 28px 22px; background: #0f172a; color: #f8fafc;
+      font-family: "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    .card {
+      max-width: 680px; margin: 0 auto; background: #1e293b;
+      border: 1px solid #334155; border-radius: 18px; padding: 22px;
+    }
+    .track { font-size: 20px; font-weight: 700; color: #bae6fd; margin: 8px 0; }
+    .meta { font-size: 13px; color: #94a3b8; margin-bottom: 16px; }
+    .row { display: flex; flex-wrap: wrap; gap: 10px; }
+    button {
+      background: #0f172a; color: #e2e8f0; border: 1px solid #475569;
+      border-radius: 10px; padding: 10px 16px; font-size: 14px; font-weight: 600; cursor: pointer;
+    }
+    button.primary { background: #38bdf8; color: #0f172a; border-color: #7dd3fc; }
+    #log {
+      margin-top: 16px; padding: 12px; border-radius: 12px; background: #0b1220;
+      font-size: 13px; color: #cbd5e1; white-space: pre-wrap;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2 style="margin:0">🎧 桌宠沙盒音乐小站（本地静音/轻音测试）</h2>
+    <div id="track" class="track">夜风咖啡馆 · Lo-Fi Sketch</div>
+    <div id="meta" class="meta">状态：暂停 · 收藏：0 首</div>
+    <div class="row">
+      <button id="btn-play" class="primary" onclick="togglePlay()">播放或暂停</button>
+      <button id="btn-next" onclick="nextTrack()">切下一首</button>
+      <button id="btn-fav" onclick="favTrack()">收藏这首</button>
+    </div>
+    <div id="log">等待桌宠点歌…</div>
+  </div>
+  <script>
+    const tracks = [
+      '夜风咖啡馆 · Lo-Fi Sketch',
+      '雨后便利店霓虹 · Synth Pad',
+      '海边电车慢摇 · City Breeze',
+      '午后旧书店钢琴 · Soft Keys',
+    ];
+    let idx = 0, playing = false, favs = new Set();
+    function render(msg) {
+      document.getElementById('track').textContent = tracks[idx];
+      document.getElementById('meta').textContent = `状态：${playing ? '播放中' : '暂停'} · 收藏：${favs.size} 首`;
+      if (msg) document.getElementById('log').textContent = `[${new Date().toLocaleTimeString('zh-CN',{hour12:false})}] ${msg}\n` + document.getElementById('log').textContent.split('\n').slice(0,5).join('\n');
+    }
+    function togglePlay() { playing = !playing; render(playing ? `开始播放《${tracks[idx]}》` : '已暂停播放'); }
+    function nextTrack() { idx = (idx + 1) % tracks.length; render(`切歌到《${tracks[idx]}》`); }
+    function favTrack() { favs.add(tracks[idx]); render(`收藏了《${tracks[idx]}》`); }
+  </script>
+</body>
+</html>

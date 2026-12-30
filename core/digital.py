@@ -498,6 +498,9 @@ def _device(engine,cid,now,action,expected,topic,delivery,local_media,cloud_fram
                     pocket_life.chat(engine,db,cid,result,now)
                 pc_scheduler.begin(engine,cid,result,task,now,choice,block,current)
                 if choice in ("","read","video") and not pc_scheduler.owner(task) and not task.get("life_kind") and (result.get("video_queue") or result.get("online")) and task["ends_at"] - stamp > (50 if result.get("reflect") else 20):
+                    if choice == "video" and not result.get("video_queue"):
+                        result["video_queue"] = AUTO
+                        result["video_at"] = stamp
                     reader.prepare(engine, cid, result, now)
                     if task.get("token"):
                         if not task.get("video"):

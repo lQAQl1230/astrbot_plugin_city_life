@@ -3972,6 +3972,7 @@
       el("pocket-group").open=el("pocket-shared").open=el("pocket-inbox").open=el("pocket-book").open=false;
       qqState.open=null; qqState.search="";
       if(el("qq-search-input"))el("qq-search-input").value="";
+      if(el("pocket-mail-limit"))delete el("pocket-mail-limit").dataset.dirty;
       setQQDrawer(false);
       el("bay").dataset.qqThread="";
       box.dataset.owner=data?.character_id||"";
@@ -3987,7 +3988,7 @@
       on.disabled=phoneBusy||(!group.enabled&&(!pocket.auto_mail||pocket.model_changed||!data.writing?.scope));
       el("circle-count").textContent=group.unread?group.unread+" 条未读":rows.length+" 条";
       el("circle-read").disabled=phoneBusy||!group.unread;
-      el("circle-state").textContent=(group.ready&&data.social?.mode!=="off"?"办公或步行、乘车时可接话，需 3 至 4 位伙伴在线。":group.enabled?"已暂停，请检查模型和邀约设置。":"需先开启虚拟 QQ 自主私信。")+" 每天一个话题，每人最多两句，未说话的伙伴优先。未完话题可延续到次日，活动按原权限组织。与其他娱乐共用每天两次决策。";
+      el("circle-state").textContent=(group.ready&&data.social?.mode!=="off"?"空闲、办公或步行乘车时均可接话，需 3 至 4 位伙伴在线。":group.enabled?"已暂停，请检查模型和邀约设置。":"需先开启虚拟 QQ 自主私信。")+" 每天最多 12 条（每人最多 4 句），未发言伙伴优先，按真实昵称、人设与当前天气上下文自然接话。";
       const name=k=>qqPeerName(data,k);
       const orderedRows=[...rows].sort((a,b)=>(Number(a.at)||0)-(Number(b.at)||0));
       for(const m of orderedRows){
@@ -4019,7 +4020,7 @@
     if(!phoneBusy) toggle.checked=pocket.enabled;
     toggle.disabled=phoneBusy||!data.enabled;
     const off=data.social?.mode==="off";
-    el("pocket-hint").textContent=(!data.enabled?"请先开启虚拟手机。":off?"伙伴邀约已关闭，自主聊天暂停。":"空闲时可主动聊，办公或步行、乘车时可简短回复。默认每天最多一条。")+
+    el("pocket-hint").textContent=(!data.enabled?"请先开启虚拟手机。":off?"伙伴邀约已关闭，自主聊天暂停。":"空闲、办公或步行乘车时均可自然聊私信，条数可在下方自定义。")+
       "邀约回执单独保留，去「伙伴邀约」处理。不会发送到真实 QQ。";
     const echo=pocket.echo, link=el("echo-switch");
     el("echo-box").hidden=!echo;
@@ -4033,7 +4034,15 @@
     const multi=el("pocket-multi");
     if(!phoneBusy) multi.checked=!!pocket.multi_chat;
     multi.disabled=phoneBusy||!pocket.enabled;
-    el("pocket-turns").textContent="今日闲聊 "+(pocket.sent_count||0)+" 条 · 双方开启后每天最多各两条。第二条只接续来信，距自己上次发言至少 15 分钟。";
+    const mailLimit=Number(pocket.mail_daily_limit)||6;
+    el("pocket-turns").textContent="今日闲聊 "+(pocket.sent_count||0)+" / "+mailLimit+" 条 · 开启后支持连续多轮往来并记录共同经历（3 分钟节奏防刷屏）。";
+    const limitInput=el("pocket-mail-limit"), limitSave=el("pocket-mail-limit-save"), limitHint=el("pocket-mail-limit-hint");
+    if(limitInput){
+      if(!phoneBusy && document.activeElement!==limitInput && !limitInput.dataset.dirty) limitInput.value=String(mailLimit);
+      limitInput.disabled=phoneBusy||!pocket.enabled;
+    }
+    if(limitSave) limitSave.disabled=phoneBusy||!pocket.enabled;
+    if(limitHint) limitHint.textContent="可设 1–30 条/天（当前 "+mailLimit+" 条，每个伙伴独立生效）";
     const moments=pocket.shared||[];
     el("pocket-shared-count").textContent=moments.length+" 条";
     if(!moments.length)el("pocket-moments").textContent="还没有共同经历。可以约伙伴一起看一段视频。";
@@ -5174,7 +5183,7 @@
   for(const kind of ["mail","note"]){
     el("pocket-ai-"+kind).onchange=async e=>{
       const enabled=e.target.checked;
-      if(enabled&&!await window.cityLifeConfirm("复用本角色的云端娱乐模型，可能增加输出费用。发送兴趣、情绪、近期主题和活动统计。AI 私聊还会发送伙伴代号、关系档位和来信话题标签，多轮模式还包含近期共同活动类别。不会发送私信、笔记原文，也不接真实 QQ。")){
+      if(enabled&&!await window.cityLifeConfirm("复用本角色的云端娱乐模型，可能增加输出费用。会发送本角色人设、兴趣、当前天气与最近几条虚拟 QQ 聊天记录以保证自然接话，不发送私人记事本原文，也不接真实 QQ。")){
         e.target.checked=false;return;
       }
       syncPhone("auto_"+kind,enabled);
@@ -5190,6 +5199,20 @@
   el("circle-read").onclick=()=>{const first=phoneData?.pocket?.group?.messages?.[0]; if(first)syncPhone("group_read",first.id);};
   el("echo-switch").onchange=e=>syncPhone("digital_echo",e.target.checked);
   el("pocket-multi").onchange=e=>syncPhone("multi_chat",e.target.checked);
+  const saveMailLimit=()=>{
+    const inp=el("pocket-mail-limit");
+    if(!inp) return;
+    const n=Number.parseInt(String(inp.value||"").trim(),10);
+    if(!Number.isFinite(n)||n<1||n>30) return showToast("每日私聊上限请填 1 到 30 之间的整数");
+    inp.value=String(n);
+    delete inp.dataset.dirty;
+    syncPhone("mail_daily_limit",n);
+  };
+  if(el("pocket-mail-limit")){
+    el("pocket-mail-limit").oninput=e=>{e.target.dataset.dirty="1";};
+    el("pocket-mail-limit").onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();saveMailLimit();}};
+  }
+  if(el("pocket-mail-limit-save")) el("pocket-mail-limit-save").onclick=saveMailLimit;
   el("pocket-works").onchange=async e=>{
     const on=e.target.checked;
     if(on&&!await window.cityLifeConfirm("作品只在虚拟 QQ 送达双方已授权的同城伙伴。新完成的 AI 专栏标题、改稿、寄语和点评会交给双方的娱乐模型阅读。每天最多分享或点评一次。不开启外部投递。")){
@@ -6040,11 +6063,305 @@
       b.title=(b.closest("#desk-apps")||b.closest("#bay-dock"))&&bay.dataset.device==="phone"?b.textContent+" · "+state:b.textContent;
     });
   }
-  const desktopWindows={work:"shift-card",column:"column-card",trip:"trip-desk",games:"game-area",stocks:"pc-stocks-box",files:"material-box",tavern:"tavern-app",trpg:"trpg-app",draw:"draw-app",creator:"creator-app"};
+  // 同席 · 真实游戏。保留控件节点，轮询时只更新牌桌数据。
+  const realGame=el("realgame-app");
+  realGame.innerHTML=`
+    <div class="rg-row"><strong>同席 · 真实游戏</strong><span class="rg-mode">连接中</span>
+      <button type="button" data-rg="refresh">刷新</button></div>
+    <div class="rg-notice" role="status"></div>
+    <div class="rg-content" hidden>
+      <div class="rg-pair">
+        <div class="rg-card rg-game"><b></b><small></small><span class="rg-path"></span><span class="rg-mod"></span></div>
+        <div class="rg-card rg-game"><b></b><small></small><span class="rg-path"></span><span>2 号适配预留（分屏 2P 副驾）</span></div>
+      </div>
+      <div class="rg-card">
+        <div class="rg-row"><b class="rg-duel"></b><span class="rg-online" style="border-radius:99px;background:#35465d;padding:4px 10px"></span></div>
+        <div class="rg-pair" role="group" aria-label="对局模式">
+          <button type="button" data-rg="human_vs_pet">我 vs 桌宠</button>
+          <button type="button" data-rg="pet_vs_pet">双宠互玩围观</button>
+        </div>
+        <div class="rg-challenger" hidden><b>挑战者 P1</b>
+          <div class="rg-four rg-players" role="group" aria-label="挑战者 P1"></div>
+        </div>
+        <b class="rg-dealer"></b>
+        <div class="rg-four rg-seats" role="group" aria-label="庄家席位"></div>
+        <div class="rg-pair">
+          <button type="button" role="switch" data-rg="toggle_takeover">桌宠接管庄家</button>
+          <button type="button" role="switch" data-rg="bubble">联动 Coopanion 气泡</button>
+          <button type="button" role="switch" data-rg="voice">联动桌宠语音（跟随语音开关）</button>
+          <button type="button" data-rg="overlay"></button>
+          <button type="button" class="rg-launch" data-rg="launch_game">无损启动《恶魔轮盘》</button>
+          <button type="button" role="switch" data-rg="idle_autoplay">离开电脑自动互玩一局（完局自动关）</button>
+          <button type="button" data-rg="launch_auto_match">试跑自动互玩一局并关游戏</button>
+          <button type="button" data-rg="simulate_turn">一键模拟一回合自测</button>
+          <button type="button" data-rg="mod"></button>
+        </div>
+        <small class="rg-auto-status"></small>
+      </div>
+      <div class="rg-card">
+        <div class="rg-row"><b>实时牌桌</b><span class="rg-shell"></span></div>
+        <div class="rg-four rg-board"></div>
+        <div class="rg-row"><b>对局聊天</b><button type="button" data-rg="clear_log">清空聊天记录</button></div>
+        <div class="rg-log" tabindex="0" aria-label="聊天记录"></div>
+        <div class="rg-compose">
+          <input class="rg-chat-input" placeholder="对牌桌上的她说句话，回车发送…" aria-label="对局聊天内容" autocomplete="off">
+          <button type="button" data-rg="owner_chat">发送</button>
+        </div>
+      </div>
+      <div class="rg-card"><b>最近共同对局记忆</b>
+        <div class="rg-log rg-history" tabindex="0" aria-label="最近共同对局记忆"></div></div>
+      <div class="rg-card"><div class="rg-row"><b>累计战绩</b><strong class="rg-owner-wins"></strong><small>胜 / 负 / 回合</small></div>
+        <div class="rg-four rg-stats"></div></div>
+    </div>`;
+  const rg=selector=>realGame.querySelector(selector);
+  const rgButton=key=>rg('[data-rg="'+key+'"]');
+  const rgShell=value=>({live:"实弹",blank:"空弹"})[value]||"未知";
+  let rgTimer=null, rgReading=false, rgWriting=false, rgVersion=0, rgTarget=null, rgState=null;
+
+  function rgActionLabel(entry,characters={}){
+    const dealer=characters[entry.dealer_cid]||entry.dealer_name||"庄家";
+    const player=entry.player_cid&&entry.match_mode!=="human_vs_pet"
+      ?(characters[entry.player_cid]||entry.player_name||"挑战者"):"主人";
+    const response=entry.speech?" · "+dealer+"回应":"";
+    const items={"magnifying glass":"放大镜",beer:"啤酒",handsaw:"手锯",cigarettes:"香烟",
+      "expired medicine":"过期药品","burner phone":"手机",inverter:"逆转器",handcuffs:"手铐",adrenaline:"肾上腺素"};
+    if(entry.event==="owner_chat")return "主人";
+    if(entry.event==="pet_reply")return dealer+" · 回复主人";
+    if(entry.event==="result"||entry.result)return dealer+" · "+(entry.result==="win"?"庄家胜":"庄家负");
+    if(entry.event==="player_item")return player+"使用"+(items[entry.item]||entry.item)+response;
+    if(entry.event==="player_shot"||entry.event==="shot"){
+      const fromPlayer=entry.event==="player_shot";
+      const target=entry.target==="self"?"自己":(fromPlayer?dealer:player);
+      const shot="向"+target+"开枪（"+rgShell(entry.shell)+"）";
+      if(fromPlayer)return player+(entry.speech?"":" · ")+shot+response;
+      return dealer+" · "+shot;
+    }
+    const actor=entry.seat==="player"?player:dealer;
+    const [verb,item]=(entry.action||"").split(":");
+    if(verb==="shoot"){
+      const target=item==="self"?"自己":(item==="dealer"?dealer:player);
+      return actor+" · 向"+target+"开枪";
+    }
+    return actor+" · "+(item?(verb==="steal"?"偷取":"使用")+(items[item]||item):"牌桌更新");
+  }
+
+  function renderRealGame(state){
+    const {catalog,characters,live,stats,mod,takeover}=state;
+    const game=catalog.buckshot_roulette;
+    const label=(tag,text)=>Object.assign(document.createElement(tag),{textContent:text});
+    rg(".rg-mode").textContent=takeover?"接管中":"原版 AI";
+    realGame.classList.toggle("rg-active",takeover);
+    realGame.querySelectorAll(".rg-game").forEach((card,i)=>{
+      const info=i?catalog.kingdom_two_crowns:game;
+      card.querySelector("b").textContent=info.name;
+      card.querySelector("small").textContent=i?"Kingdom Two Crowns":"Buckshot Roulette";
+      const path=card.querySelector(".rg-path");
+      path.textContent=(info.installed?"已安装 · ":"未探测到 · ")+info.exe;
+      path.title=path.textContent;
+      path.classList.toggle("rg-found",info.installed);
+    });
+    rg(".rg-mod").textContent=(mod.installed?"已挂载":"未挂载")+" · 原版 EXE 零改动";
+    const pets=Object.entries(characters);
+    const duel=state.match_mode==="pet_vs_pet";
+    rg(".rg-duel").textContent=(duel?state.player_name:"主人")+" vs "+state.dealer_name;
+    rg(".rg-challenger").hidden=!duel;
+    rg(".rg-dealer").textContent=duel?"庄家 P2":"庄家席位";
+    rgButton("toggle_takeover").textContent=duel?"桌宠接管双方":"桌宠接管庄家";
+    for(const mode of ["human_vs_pet","pet_vs_pet"])
+      rgButton(mode).setAttribute("aria-pressed",String(mode===state.match_mode));
+    for(const [seats,field] of [[rg(".rg-players"),"player_cid"],[rg(".rg-seats"),"dealer_cid"]]){
+      if(seats.dataset.pets!==JSON.stringify(pets)){
+        seats.replaceChildren(...pets.map(([cid,name])=>{
+          const button=label("button",name);
+          button.type="button";
+          button.dataset.rg=field;
+          button.dataset.cid=cid;
+          return button;
+        }));
+        seats.dataset.pets=JSON.stringify(pets);
+      }
+      for(const button of seats.children)button.setAttribute("aria-pressed",String(button.dataset.cid===state[field]));
+    }
+    rgButton("toggle_takeover").setAttribute("aria-checked",String(takeover));
+    rgButton("bubble").setAttribute("aria-checked",String(state.bubble_enabled));
+    rgButton("voice").setAttribute("aria-checked",String(state.voice_enabled===true));
+    const bot=state.dealer_cid==="dafeiyu"?"feiyu":state.dealer_cid;
+    const online=state.coopanion_online?.[bot]===true;
+    rg(".rg-online").textContent=state.dealer_name+" · Coopanion "+(online?"在线":"离线");
+    rg(".rg-online").classList.toggle("rg-found",online);
+    rgButton("overlay").textContent=(state.overlay_running?"关闭":"打开")+" Skydive 悬浮条";
+    rgButton("mod").textContent=(mod.installed?"卸载":"安装")+"无损补丁";
+    rgButton("mod").disabled=!game.installed&&!mod.installed;
+    rgButton("launch_game").disabled=!game.installed||!!state.auto_session_active;
+    rgButton("idle_autoplay").setAttribute("aria-checked",String(state.idle_autoplay===true));
+    rgButton("launch_auto_match").disabled=!game.ready||!!state.auto_session_active||!!state.game_running;
+    rg(".rg-auto-status").textContent=state.auto_session_active
+      ?"自动单局互玩进行中 · 完局后自动关闭游戏（ESC 接管并取消关闭）"
+      :state.idle_autoplay
+        ?`空闲 ${state.idle_minutes} 分钟后自动拉起双宠互玩 1 局并关闭（冷却 ${state.idle_cooldown_minutes} 分钟）`
+        :"手动启动时自动打开悬浮条 · 接管时自测计入回合数";
+    const inMatch=live.in_match===true;
+    rg(".rg-shell").textContent=inMatch?"已知弹种 · "+rgShell(live.known_shell):"等待开局";
+    rg(".rg-board").replaceChildren(...[[duel?"挑战者 HP":"玩家 HP",live.health_player],["庄家 HP",live.health_dealer],
+      ["剩余实弹",live.live_count],["剩余空弹",live.blank_count]].map(([name,value])=>{
+        const cell=label("span",name);
+        cell.append(label("b",inMatch?(value??"—"):"—"));
+        return cell;
+      }));
+    const log=rg(".rg-log"), scroll=log.scrollTop;
+    const rows=live.recent_log.slice().reverse().map(entry=>{
+      const row=document.createElement("div");
+      const owner=entry.event==="owner_chat";
+      if(owner)row.className="rg-owner";
+      row.append(label("b",rgActionLabel(entry,characters)));
+      if(entry.thought)row.append(label("small",entry.thought));
+      if(entry.speech)row.append(label("span",entry.speech));
+      return row;
+    });
+    log.replaceChildren(...(rows.length?rows:[label("small","等待首个回合，也可以先模拟一局。")]));
+    log.scrollTop=scroll;
+    rgButton("clear_log").disabled=!rows.length;
+    const history=rg(".rg-history"), offset=history.scrollTop;
+    const matches=(state.match_history||[]).slice(-8).reverse().map(match=>{
+      const row=document.createElement("div");
+      const time=new Date(match.ts*1000).toLocaleString("zh-CN");
+      const dealer=characters[match.dealer_cid]||"庄家";
+      const won=match.result==="win";
+      const title=match.match_mode==="pet_vs_pet"
+        ?"双宠对决胜者 · "+(won?dealer:characters[match.player_cid])
+        :(won?"桌宠赢 · ":"主人赢 · 对阵 ")+dealer;
+      row.append(label("b",title),
+        label("small",time+" · 接管 "+match.turns+" 回合"),label("span",match.summary));
+      return row;
+    });
+    history.replaceChildren(...(matches.length?matches:[label("small","一起玩完一局后，回忆会留在这里。")]));
+    history.scrollTop=offset;
+    rg(".rg-owner-wins").textContent="主人胜 "+state.player_wins+" 局";
+    rg(".rg-stats").replaceChildren(...pets.map(([cid,name])=>{
+      const {takeover_turns,wins,losses}=stats[cid];
+      const cell=label("span",name);
+      cell.append(label("b",[wins,losses,takeover_turns].join(" / ")));
+      return cell;
+    }));
+    rg(".rg-content").hidden=false;
+  }
+
+  async function loadRealGame(force=false){
+    if(!rgTimer||rgReading||rgWriting)return;
+    const version=rgVersion, target=window.cityLifeV2Target();
+    rgReading=true;
+    try{
+      const state=await window.cityLifeV2Fetch("/api/v2/real-game/state",{target});
+      if(version!==rgVersion)return;
+      if(target.serverId!==state.server_id)throw new Error("服务实例已切换，请重新连接");
+      if(force||rgTarget!==target||JSON.stringify(state)!==JSON.stringify(rgState))renderRealGame(state);
+      rgState=state;
+      rgTarget=target;
+      rg(".rg-notice").textContent="";
+    }catch(error){
+      if(version!==rgVersion)return;
+      rgTarget=null;
+      rg(".rg-content").hidden=true;
+      rg(".rg-mode").textContent="未连接";
+      realGame.classList.remove("rg-active");
+      rg(".rg-notice").textContent=error.message;
+    }finally{
+      if(version===rgVersion)rgReading=false;
+    }
+  }
+
+  const rgInput=rg(".rg-chat-input");
+  rgInput.addEventListener("keydown",event=>{
+    if(event.key!=="Enter"||event.isComposing||event.keyCode===229)return;
+    event.preventDefault();
+    if(!event.repeat)rgButton("owner_chat").click();
+  });
+  realGame.addEventListener("click",async event=>{
+    const button=event.target.closest("button[data-rg]");
+    if(!button||button.disabled||rgWriting||!rgTimer)return;
+    const key=button.dataset.rg, target=window.cityLifeV2Target();
+    if(key==="refresh"||!rgTarget||target!==rgTarget)return loadRealGame(true);
+    const state=rgState, game_id=state.catalog.buckshot_roulette.id;
+    const chat=key==="owner_chat", draft=rgInput.value;
+    if(chat&&(!draft.trim()||Array.from(draft.trim()).length>200))return showToast("请输入 1–200 字聊天内容");
+    const payload={
+      human_vs_pet:{action:"configure",match_mode:key},
+      pet_vs_pet:{action:"configure",match_mode:key},
+      player_cid:{action:"configure",player_cid:button.dataset.cid},
+      dealer_cid:{action:"configure",dealer_cid:button.dataset.cid},
+      owner_chat:{action:key,text:draft.trim()},
+      bubble:{action:"configure",bubble_enabled:!state.bubble_enabled},
+      idle_autoplay:{action:"configure",idle_autoplay:!state.idle_autoplay},
+      launch_auto_match:{action:key,game_id,open_overlay:true},
+      voice:{action:"configure",voice_enabled:!state.voice_enabled},
+      toggle_takeover:{action:"toggle_takeover",value:!state.takeover},
+      launch_game:{action:"launch_game",game_id,open_overlay:true},
+      mod:{action:state.mod.installed?"uninstall_mod":"install_mod",game_id},
+      overlay:{action:state.overlay_running?"stop_overlay":"open_overlay"}
+    }[key]||{action:key};
+    if(state.match_mode==="pet_vs_pet"){
+      if(key==="player_cid"&&payload.player_cid===state.dealer_cid)payload.dealer_cid=state.player_cid;
+      if(key==="dealer_cid"&&payload.dealer_cid===state.player_cid)payload.player_cid=state.dealer_cid;
+    }
+    if(chat){
+      button.disabled=true;
+      button.textContent="回复中…";
+      try{
+        await window.cityLifeV2Fetch("/api/v2/real-game/action",{target,method:"POST",body:JSON.stringify(payload)});
+        if(rgInput.value===draft)rgInput.value="";
+      }catch(error){
+        showToast(error.message);
+      }finally{
+        button.disabled=false;
+        button.textContent="发送";
+        loadRealGame(true);
+      }
+      return;
+    }
+    const version=++rgVersion;
+    rgReading=false;
+    rgWriting=true;
+    realGame.setAttribute("aria-busy","true");
+    rg(".rg-notice").textContent="正在处理…";
+    try{
+      const result=await window.cityLifeV2Fetch("/api/v2/real-game/action",{target,method:"POST",body:JSON.stringify(payload)});
+      if(version===rgVersion&&key==="simulate_turn")showToast(result.mode==="vanilla"?"原版 AI 模式，桌宠未接管":"自测完成 · "+rgActionLabel(result));
+    }catch(error){
+      if(version===rgVersion)showToast(error.message);
+    }finally{
+      rgWriting=false;
+      realGame.removeAttribute("aria-busy");
+      loadRealGame(true);
+    }
+  });
+
+  function syncRealGame(){
+    const open=bay.dataset.device==="pc"&&bay.dataset.window==="realgame"&&!el("tab-digital").hidden&&!document.hidden;
+    if(open===!!rgTimer)return;
+    if(open){
+      rgTimer=setInterval(loadRealGame,2500);
+      loadRealGame(true);
+    }else{
+      clearInterval(rgTimer);
+      rgTimer=null;
+      rgVersion++;
+      rgReading=false;
+      rgTarget=rgState=null;
+      rg(".rg-content").hidden=true;
+      rg(".rg-mode").textContent="连接中";
+      rg(".rg-notice").textContent="";
+    }
+  }
+  const rgObserver=new MutationObserver(syncRealGame);
+  rgObserver.observe(bay,{attributes:true,attributeFilter:["data-window","data-device"]});
+  rgObserver.observe(el("tab-digital"),{attributes:true,attributeFilter:["hidden"]});
+  document.addEventListener("visibilitychange",syncRealGame);
+
+  const desktopWindows={work:"shift-card",column:"column-card",trip:"trip-desk",games:"game-area",stocks:"pc-stocks-box",files:"material-box",tavern:"tavern-app",trpg:"trpg-app",draw:"draw-app",creator:"creator-app",realgame:"realgame-app"};
   const shortcuts=el("desktop-shortcuts");
   for(const b of shortcuts.children){
     const k=b.dataset.window;
-    b.prepend(glyph(({work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album",tavern:"tavern",trpg:"trpg",draw:"draw",creator:"creator"})[k]));
+    b.prepend(glyph(({work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album",tavern:"tavern",trpg:"trpg",draw:"draw",creator:"creator",realgame:"library"})[k]));
     b.onclick=()=>{
       const dest=el(desktopWindows[k]);
       if(dest.hidden)return showToast("此功能暂不可用，请检查设备权限");
@@ -6066,8 +6383,8 @@
     };
   }
   // macOS 桌面外壳：根据当前窗口/面板同步菜单栏应用名、窗口标题、左下角最小化托盘与持久化放大状态
-  const macTitles={work:"办公",column:"城市微专栏",trip:"旅行计划",games:"游戏库",stocks:"星市证券",files:"素材收藏",tavern:"迷你酒馆",trpg:"跑团桌",draw:"灵感画室",creator:"创作工坊",prefs:"系统设置",history:"最近战绩",room:"家庭放映室",invite:"伙伴邀约",diary:"观影手记"};
-  const macIconMap={work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album",tavern:"tavern",trpg:"trpg",draw:"draw",creator:"creator",prefs:"prefs",history:"history",room:"room",invite:"invite",diary:"diary"};
+  const macTitles={work:"办公",column:"城市微专栏",trip:"旅行计划",games:"游戏库",stocks:"星市证券",files:"素材收藏",tavern:"迷你酒馆",trpg:"跑团桌",draw:"灵感画室",creator:"创作工坊",realgame:"同席 · 真实游戏",prefs:"系统设置",history:"最近战绩",room:"家庭放映室",invite:"伙伴邀约",diary:"观影手记"};
+  const macIconMap={work:"pc",column:"notes",trip:"starpost",games:"library",stocks:"overview",files:"album",tavern:"tavern",trpg:"trpg",draw:"draw",creator:"creator",realgame:"library",prefs:"prefs",history:"history",room:"room",invite:"invite",diary:"diary"};
   let macZoomPref=false;
   try{macZoomPref=localStorage.getItem("citylife_mac_zoom")==="wide";}catch{}
   let macMinimized=[];
@@ -8221,6 +8538,10 @@ function renderPort(root,pc,send,busy){
       if (action === "interests") {
         delete el("phone-interest").dataset.dirty;
         showToast("兴趣已保存，下次探索生效");
+      }
+      if (action === "mail_daily_limit") {
+        if (el("pocket-mail-limit")) delete el("pocket-mail-limit").dataset.dirty;
+        showToast("每日私聊条数上限已保存");
       }
       phoneTarget = target;
       if(action==="note_add") el("pocket-input").value="";

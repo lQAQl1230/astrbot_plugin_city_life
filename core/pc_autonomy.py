@@ -445,11 +445,30 @@ def run_now(engine, cid, kind="auto", *, now_iso="", block=None, fetcher=None):
         return dict(acted=False, reason=last_reason)
 
 
+def _is_home_poi(engine, poi_id):
+    if not poi_id or poi_id == "home":
+        return True
+    try:
+        city_map = engine.storage.load_city_map()
+        if city_map:
+            if getattr(city_map, "home_poi_id", "") == poi_id:
+                return True
+            poi = city_map.get_poi(poi_id) if hasattr(city_map, "get_poi") else None
+            if poi is not None and getattr(poi, "category", "") == "home":
+                return True
+            if any(p.poi_id == poi_id and getattr(p, "category", "") == "home"
+                   for p in (getattr(city_map, "pois", None) or ())):
+                return True
+    except Exception:
+        pass
+    return False
+
+
 def _idle_tv(engine, cid, now, block, digital_state):
     # digital.window stores the scheduled POI in revision[2].
     revision = (block or {}).get("revision") or []
     if (not block or not block.get("key") or digital_state.get("task") or digital_state.get("video_queue")
-            or (len(revision) >= 3 and revision[2] != "home")):
+            or (len(revision) >= 3 and not _is_home_poi(engine, revision[2]))):
         return None
     with engine.storage._connect() as db:
         if not tv_hub.auto_pending(db, cid, now.date().isoformat()):

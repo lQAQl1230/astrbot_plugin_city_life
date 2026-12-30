@@ -169,9 +169,10 @@ class CityLifeEngine:
 
     def shutdown(self, timeout: float = 3.0) -> None:
         import time
-        from . import creator_studio, digital_echo, draw_studio
+        from . import creator_studio, digital_echo, draw_studio, real_game
 
         self._shutdown_event.set()
+        real_game.stop_overlay(self)
         deadline = time.monotonic() + timeout
         for module in (draw_studio, creator_studio, digital_echo):
             module.shutdown(self, max(0, deadline - time.monotonic()))
@@ -1947,6 +1948,27 @@ class CityLifeEngine:
         self.storage.save_city_map(city_map)
         return poi.to_dict()
 
+    def _is_home_poi_id(self, poi_id: str) -> bool:
+        pid = str(poi_id or "").strip()
+        if not pid:
+            return False
+        if pid == "home":
+            return True
+        try:
+            city_map = self.storage.load_city_map()
+            if city_map:
+                if getattr(city_map, "home_poi_id", "") == pid:
+                    return True
+                poi = city_map.get_poi(pid) if hasattr(city_map, "get_poi") else None
+                if poi is not None and getattr(poi, "category", "") == "home":
+                    return True
+                if any(p.poi_id == pid and getattr(p, "category", "") == "home"
+                       for p in (getattr(city_map, "pois", None) or ())):
+                    return True
+        except Exception:
+            pass
+        return False
+
     def get_character_ootd(
         self, character_id: str, curr: datetime | None = None, *,
         active=None, weather=None, mutate: bool = False,
@@ -1971,7 +1993,7 @@ class CityLifeEngine:
             pid = str(getattr(active, "poi_id", "") or "")
             act = str(getattr(active, "activity", "") or "")
             bkind = str(getattr(active, "block_kind", "") or "")
-            if pid == "home" or bkind == "home":
+            if self._is_home_poi_id(pid) or bkind == "home":
                 occasion = "home"
             elif getattr(active, "job_id", "") or bkind in {"work", "job"}:
                 occasion = "work"
@@ -2491,7 +2513,7 @@ class CityLifeEngine:
                 event_type = "同城碰面"
                 reason = f"在{active.poi_name}和伙伴碰了面"
                 changes = [("social_drive", "up", "mid"), ("valence", "up", "low")]
-            elif active.poi_id == "home" or any(word in activity for word in ("午休", "小窝", "休息", "补觉")):
+            elif self._is_home_poi_id(active.poi_id) or any(word in activity for word in ("午休", "小窝", "休息", "补觉")):
                 changes = [("calmness", "up", "low"), ("energy", "up", "low")]
             elif any(word in mood_text for word in ("疲惫", "忙碌", "奔波")):
                 changes = [("energy", "down", "low"), ("calmness", "up", "low")]

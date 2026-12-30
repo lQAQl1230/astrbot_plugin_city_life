@@ -47,8 +47,8 @@
   node("small",cast,"仅同步授权的应用状态和时长，不传输屏幕画面。");
   const tabs=node("nav",root,"","pr-tabs");
   tabs.setAttribute("aria-label","投屏功能");
-  const panels=["live","apps","receipts"].map(key=>node("article",root,"","pr-panel pr-"+key));
-  const [today,auth,history]=panels;
+  const panels=["live","apps","receipts","couse"].map(key=>node("article",root,"","pr-panel pr-"+key));
+  const [today,auth,history,couse]=panels;
   const live=node("div",today,"","pr-timeline"), manual=node("div",today,"","pr-manual");
   function selectTab(index){
     panels.forEach((panel,i)=>{
@@ -56,9 +56,229 @@
       tabs.children[i].classList.toggle("is-active",i===index);
       tabs.children[i].setAttribute("aria-pressed",String(i===index));
     });
+    if(index===3)loadCouse();
   }
-  ["实况","软件","小票"].forEach((title,i)=>button(tabs,title).onclick=()=>selectTab(i));
+  ["实况","软件","小票","借电脑"].forEach((title,i)=>button(tabs,title).onclick=()=>selectTab(i));
   selectTab(0);
+  let couseTimer=null;
+  const couseEventMap={
+    lease_borrowing:"预约借入",
+    lease_playing:"开始借用",
+    action_executed:"执行动作",
+    lease_revoked:"已交还",
+    lease_done:"已收工",
+    borrow_denied:"已拦截",
+    action_blocked:"禁区拦截",
+  };
+  const couseModeText={
+    idle:"待命",
+    overlay_demo:"光标演示中",
+    sandbox_demo:"记事本试跑中",
+    edge_demo:"Edge沙盒试跑中",
+    paint_demo:"画板涂鸦中",
+    music_demo:"音乐小站中",
+    idle_watcher:"闲置守候中",
+  };
+  function renderCouse(cs){
+    couse.replaceChildren();
+    const head=node("div",couse,"","pr-couse-head");
+    node("h3",head,"闲置借电脑 · 5.9 完整版");
+    const badge=node("span",head,cs.running?(couseModeText[cs.mode]||"运行中"):"待命",
+      "pr-couse-badge"+(cs.running?" is-running":""));
+    badge.title=cs.running?`已运行 ${cs.elapsed_sec}s`:"未占用任何输入";
+    node("small",couse,"UIA 优先 · 视觉每轮≤5次 · 仅碰专属沙盒（记事本/Edge/画板/音乐）· 动鼠标或 Esc 秒还");
+    if(!cs.available){
+      node("p",couse,"未检测到本地 city_life_59_lab 原型脚本，请确认实验目录存在。","pr-couse-warn");
+      return;
+    }
+    const c=cs.config;
+    const form=node("div",couse,"","pr-couse-form");
+    const petRow=node("label",form,"借用伙伴");
+    const petSel=node("select",petRow);
+    for(const p of cs.pets)petSel.add(new Option(p.name,p.id,false,p.id===c.pet_id));
+
+    const styleRow=node("label",form,"光标样式");
+    const styleSel=node("select",styleRow);
+    [["arrow","真实箭头（推荐）"],["ring","发光圆环"],["custom",cs.has_custom_cursor?"自定义皮肤（已上传）":"自定义皮肤（未上传）"]].forEach(([val,lbl])=>
+      styleSel.add(new Option(lbl,val,false,val===c.cursor_style)));
+
+    const colorRow=node("label",form,"光标颜色");
+    const colorWrap=node("div",colorRow,"","pr-couse-color");
+    const colorIn=node("input",colorWrap);
+    colorIn.type="color";colorIn.value=c.cursor_color||"#7DD3FC";
+    const colorHex=node("code",colorWrap,colorIn.value.toUpperCase());
+    colorIn.oninput=()=>{colorHex.textContent=colorIn.value.toUpperCase();};
+    const blueChip=button(colorWrap,"淡蓝默认",()=>{
+      colorIn.value="#7DD3FC";colorHex.textContent="#7DD3FC";
+      saveCouse({cursor_color:"#7DD3FC"});
+    });
+    blueChip.className="pr-couse-chip";
+
+    const sizeRow=node("label",form,"光标大小");
+    const sizeWrap=node("div",sizeRow,"","pr-couse-size");
+    const sizeIn=node("input",sizeWrap);
+    Object.assign(sizeIn,{type:"range",min:24,max:56,value:c.cursor_size||32});
+    const sizeOut=node("output",sizeWrap,`${sizeIn.value} px`);
+    sizeIn.oninput=()=>{sizeOut.textContent=`${sizeIn.value} px`;};
+
+    const skinRow=node("label",form,"自定义皮肤");
+    const skinWrap=node("div",skinRow,"","pr-couse-skin");
+    const fileIn=node("input",skinWrap);
+    fileIn.type="file";fileIn.accept="image/png,image/jpeg,image/bmp,image/x-icon";fileIn.hidden=true;
+    const bUp=button(skinWrap,cs.has_custom_cursor?"更换图片":"上传 PNG",()=>fileIn.click());
+    bUp.className="pr-couse-chip";
+    if(cs.has_custom_cursor){
+      const bClr=button(skinWrap,"清除皮肤",async()=>{
+        const next=await api("couse/action",{action:"clear_cursor"});
+        renderCouse(next);
+        notice.textContent="已恢复默认淡蓝箭头";
+      });
+      bClr.className="pr-couse-chip";
+    }
+    fileIn.onchange=guard(async()=>{
+      const f=fileIn.files?.[0];
+      if(!f)return;
+      if(f.size>512*1024){notice.textContent="图片不能超过 512 KB";return;}
+      const dataUrl=await new Promise((res,rej)=>{
+        const r=new FileReader();r.onload=()=>res(r.result);r.onerror=rej;r.readAsDataURL(f);
+      });
+      const next=await api("couse/action",{action:"upload_cursor",base64:dataUrl});
+      renderCouse(next);
+      notice.textContent="自定义光标皮肤已保存";
+    });
+
+    const targetRow=node("label",form,"闲置活动区");
+    const targetSel=node("select",targetRow);
+    [["auto","按伙伴性格自动选"],["notepad","沙盒记事本"],["edge","独立 Edge 本地页"],["paint","沙盒画板涂鸦"],["music","沙盒音乐小站"]].forEach(([val,lbl])=>
+      targetSel.add(new Option(lbl,val,false,val===c.target)));
+
+    const rotRow=node("label",form,"四宠轮值排班");
+    const rotBox=node("input",rotRow);
+    rotBox.type="checkbox";rotBox.checked=!!c.rotate;
+
+    const aiRow=node("label",form,"AI 自主决策"+(cs.ai_ready?"（已接 API 中心）":"（未配模型时回退沙盒脚本）"));
+    const aiBox=node("input",aiRow);
+    aiBox.type="checkbox";aiBox.checked=c.ai_mode!==false;
+
+    const idleRow=node("label",form,"闲置触发");
+    const idleWrap=node("div",idleRow,"","pr-couse-size");
+    const idleIn=node("input",idleWrap);
+    Object.assign(idleIn,{type:"range",min:3,max:15,value:c.idle_min||5});
+    const idleOut=node("output",idleWrap,`${idleIn.value} 分`);
+    idleIn.oninput=()=>{idleOut.textContent=`${idleIn.value} 分`;};
+
+    const saveCouse=patch=>guard(async()=>{
+      const next=await api("couse/action",{action:"save_cursor",config:patch});
+      renderCouse(next);
+      notice.textContent="设置已保存";
+    })();
+    petSel.onchange=()=>saveCouse({pet_id:petSel.value});
+    styleSel.onchange=()=>saveCouse({cursor_style:styleSel.value});
+    colorIn.onchange=()=>saveCouse({cursor_color:colorIn.value});
+    sizeIn.onchange=()=>saveCouse({cursor_size:+sizeIn.value});
+    targetSel.onchange=()=>saveCouse({target:targetSel.value});
+    rotBox.onchange=()=>saveCouse({rotate:rotBox.checked});
+    aiBox.onchange=()=>saveCouse({ai_mode:aiBox.checked});
+    idleIn.onchange=()=>saveCouse({idle_min:+idleIn.value});
+
+    const acts=node("div",couse,"","pr-couse-actions");
+    const bDemo=button(acts,"演示光标",async()=>{
+      const next=await api("couse/action",{action:"demo_overlay"});
+      renderCouse(next);
+      watchCouse(true);
+    });
+    bDemo.className="pr-couse-primary";
+    bDemo.disabled=cs.running;
+    const bSandbox=button(acts,"记事本",async()=>{
+      const next=await api("couse/action",{action:"demo_sandbox"});
+      renderCouse(next);
+      watchCouse(true);
+    });
+    bSandbox.disabled=cs.running;
+    const bEdge=button(acts,"Edge页",async()=>{
+      const next=await api("couse/action",{action:"demo_edge"});
+      renderCouse(next);
+      watchCouse(true);
+    });
+    bEdge.disabled=cs.running;
+    const bPaint=button(acts,"画板涂鸦",async()=>{
+      const next=await api("couse/action",{action:"demo_paint"});
+      renderCouse(next);
+      watchCouse(true);
+    });
+    bPaint.disabled=cs.running;
+    const bMusic=button(acts,"音乐小站",async()=>{
+      const next=await api("couse/action",{action:"demo_music"});
+      renderCouse(next);
+      watchCouse(true);
+    });
+    bMusic.disabled=cs.running;
+    const bWatch=button(acts,"开启闲置守候",async()=>{
+      const next=await api("couse/action",{action:"start_watch"});
+      renderCouse(next);
+      watchCouse(true);
+      notice.textContent=`已开启守候（${c.rotate?"四宠轮值":"单宠"}）：离开 ${c.idle_min} 分钟后自动借用`;
+    });
+    bWatch.disabled=cs.running;
+    const bStop=button(acts,"立即收回（Esc）",async()=>{
+      const next=await api("couse/action",{action:"stop"});
+      renderCouse(next);
+      watchCouse(false);
+    });
+    bStop.className="pr-couse-stop";
+    bStop.disabled=!cs.running;
+
+    const dg=cs.digest||{};
+    const dgCard=node("div",couse,"","pr-card pr-couse-digest");
+    const petCounts=Object.entries(dg.by_pet||{}).map(([k,v])=>`${k} ${v}次`).join(" · ")||"暂无";
+    node("small",dgCard,`合租周报（已脱敏）· 累计 ${dg.total_sessions||0} 次 · 下一位轮值：${dg.next_pet_name||"哈基米"}`);
+    node("p",dgCard,`参与统计：${petCounts}`);
+
+    node("h4",couse,"沙盒小便条");
+    if(!cs.notes?.length)node("p",couse,"主动收工后桌宠会在这里留一张小便条","pr-couse-muted");
+    for(const n of cs.notes||[]){
+      const card=node("div",couse,"","pr-card pr-couse-note");
+      const top=node("div",card,"","pr-couse-note-top");
+      node("small",top,`${n.at} · ${n.pet_name}`);
+      const del=button(top,"删",async()=>{
+        const next=await api("couse/action",{action:"delete_note",note_id:n.id});
+        renderCouse(next);
+      });
+      del.className="pr-couse-del";
+      node("p",card,n.summary+(n.discovery?` · ${n.discovery}`:""));
+    }
+
+    node("h4",couse,"最近审计（已脱敏）");
+    if(!cs.recent?.length)node("p",couse,"还没有试跑记录","pr-couse-muted");
+    for(const r of cs.recent||[]){
+      const line=node("div",couse,"","pr-card pr-couse-log");
+      const label=couseEventMap[r.event]||r.event;
+      const petName=cs.pets.find(p=>p.id===r.pet_id)?.name||r.pet_id||"—";
+      node("small",line,`${r.ts} · ${petName} · ${label}`+(r.reason?` · ${r.reason}`:""));
+    }
+  }
+  function watchCouse(on){
+    if(couseTimer){clearInterval(couseTimer);couseTimer=null;}
+    if(!on)return;
+    couseTimer=setInterval(async()=>{
+      if(couse.hidden||!visible())return;
+      try{
+        const cs=await api("couse/state");
+        renderCouse(cs);
+        if(!cs.running&&couseTimer){clearInterval(couseTimer);couseTimer=null;}
+      }catch{}
+    },1200);
+  }
+  async function loadCouse(){
+    try{
+      const cs=await api("couse/state");
+      renderCouse(cs);
+      watchCouse(cs.running);
+    }catch(e){
+      couse.replaceChildren();
+      node("p",couse,"借电脑原型状态暂不可用 · "+e.message,"pr-couse-warn");
+    }
+  }
   const dialog=node("dialog",root);
   function button(parent,title,fn){
     const btn=node("button",parent,title);

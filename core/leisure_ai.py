@@ -76,6 +76,8 @@ def options(engine, cid, state, now, slot):
     choices = ["rest"]
     if not same or film_book.web_available(state):
         choices.append("read")
+    if quota and state.get("online") and slot["end"] - stamp >= film_book.seconds(state) + 190:
+        choices.append("video")
     trial = dict(started_at=stamp, ends_at=min(slot["end"],stamp+600),block_key=slot["key"])
     choices.extend(pc_scheduler.options(engine,cid,state,now,trial))
     if ((invites.mode(state)=="auto" and pc.get("enabled",True)) or state.get("cinema")):
@@ -122,9 +124,15 @@ def suggest(engine,cid,now):
         allowed = options(engine,cid,state,now,slot)
         if not allowed:
             return None,now
+        from . import pocket_threads
         budget = store.get_setting(key,{})
         used = budget.get("slots",[]) if budget.get("day")==day else []
-        if slot["key"] in used or len(used)>=2:
+        max_slots = max(6, min(16, pocket_threads.daily_limit(state) + 2))
+        if slot["key"] in used or len(used)>=max_slots:
+            return None,now
+        owner = getattr(engine, "_digital_host", engine)
+        retry_map = vars(owner).setdefault("_leisure_retry_at", {})
+        if retry_map.get((cid, slot["key"]), 0) > time.monotonic():
             return None,now
         identity = routes.identity("leisure")
         if not identity:
@@ -132,14 +140,14 @@ def suggest(engine,cid,now):
         profile = store.load_profile(cid)
         _,block,_ = engine.get_current_block(cid,now)
         pc = state.get("pc",{})
-        info = dict(personality=str(getattr(profile,"persona_summary","") or "")[:160],
+        info = dict(display_name=str(getattr(profile,"display_name","") or cid),
+                    personality=str(getattr(profile,"persona_summary","") or "")[:160],
                     interests=state.get("interests","")[:60],
                     mood=str(getattr(block,"mood","") or "")[:32],
                     minutes=(slot["end"]-int(now.timestamp()))//60,
                     recent_reads=len([x for x in state.get("recent",[]) if 0<=now.timestamp()-x[1]<86400]),
                     games_today=pc.get("starts",0) if pc.get("day")==day else 0,
                     last=state.get("last_leisure",{}).get("activity",""))
-        store.set_setting(key,dict(day=day,slots=used+[slot["key"]]))
     def changed():
         return (cid not in getattr(engine,"leisure_ai_ids",())
                 or store.get_setting("digital:v1:"+cid,{}) != state
@@ -179,7 +187,7 @@ def suggest(engine,cid,now):
             elif plan:
                 prompt=pocket_ai.prompt(plan,allowed,info)
             prompt+=pc_scheduler.hints(allowed,state) + preference_hint(mood, allowed)
-            raw = routes.sync("leisure",prompt,changed,expected=identity,tokens=256 if circle or plan or post else 48,timeout=6)
+            raw = routes.sync("leisure",prompt,changed,expected=identity,tokens=320 if circle or plan or post else 64,timeout=20)
             if circle:
                 choice,mail,_=pocket_ai.parse(raw,allowed,circle["targets"],False)
                 if choice in ("group_game","group_movie"):
@@ -187,7 +195,7 @@ def suggest(engine,cid,now):
                         choice="rest"
                     else:
                         extra=dict(circle=circle,kind=choice)
-                elif choice=="group" and mail and len(mail["text"])<=60:
+                elif choice=="group" and mail and len(mail["text"])<=100:
                     extra=dict(circle=circle,mail=mail)
                 elif choice=="group" or mail or not choice:
                     choice="rest"
@@ -196,7 +204,7 @@ def suggest(engine,cid,now):
                 if choice and choice!="letter" and post["reply"] and not mail:
                     extra=dict(post,read_only=True)
                 if choice=="letter":
-                    if mail and len(mail["text"])<=60:
+                    if mail and len(mail["text"])<=100:
                         extra=dict(post,peer=post["targets"][mail["to"]],text=mail["text"],day=day)
                     else:
                         choice=""
@@ -208,6 +216,18 @@ def suggest(engine,cid,now):
                 choice = parse_choice(raw,allowed)
     except Exception:
         choice = ""
+    with engine._mutation_thread_lock:
+        owner = getattr(engine, "_digital_host", engine)
+        retry_map = vars(owner).setdefault("_leisure_retry_at", {})
+        if choice:
+            retry_map.pop((cid, slot["key"]), None)
+            budget = store.get_setting(key, {})
+            cur_used = budget.get("slots", []) if budget.get("day") == day else []
+            if slot["key"] not in cur_used:
+                store.set_setting(key, dict(day=day, slots=cur_used + [slot["key"]]))
+        else:
+            # Back off 5 minutes on timeout/parse error without burning the daily quota.
+            retry_map[(cid, slot["key"])] = time.monotonic() + 300.0
     elapsed = time.monotonic()-start
     return (state,slot,identity,choice,extra),now+timedelta(seconds=elapsed)
 

@@ -57,10 +57,17 @@ register("state", "POST", "/owner_state/observe", "_post_owner_state_observe", a
 register("state", "POST", "/backup", "_post_backup")
 register("state", "POST", "/memory/record", "_post_memory_record")
 register("state", "GET", "/api/v2/health/diagnose", places.health)
-register("state", "GET", "/api/v2/presence/state /api/v2/presence/probe", places.presence, access="private")
+register("state", "GET", "/api/v2/presence/state /api/v2/presence/probe /api/v2/presence/couse/state", places.presence, access="private")
 register("state", "POST", "/api/v2/presence/action", places.presence, limit=8192)
+register("state", "POST", "/api/v2/presence/couse/action", places.presence, limit=1024 * 1024)
+register("state", "POST", "/api/v2/presence/couse/decide", places.presence, limit=32768, access="local")
+register("state", "POST", "/api/v2/presence/couse/complete", places.presence, limit=4096, access="local")
 register("state", "GET POST", "/api/v2/owner/state", places.phase3)
 register("state", "POST", "/api/v2/digital", places.digital)
+register("state", "GET", "/api/v2/real-game/state", places.real_game)
+register("state", "POST", "/api/v2/real-game/action", places.real_game, body="json", limit=16384)
+register("state", "POST", "/api/v2/real-game/buckshot/decide /api/v2/real-game/buckshot/event",
+         places.real_game, access="local", body="json", limit=16384)
 
 # settings
 register("settings", "GET", "/settings", "_get_settings")

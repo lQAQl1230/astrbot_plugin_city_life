@@ -24,14 +24,14 @@ from .core.place_service import PlaceService
 from .core.engine import CityLifeEngine
 from .core.models import ALLOWED_MEMORY_CLASSES, now_in_tz
 from .core.server import CityLifeHTTPServer
-from .core import local_peers, social, stickers, tool_policy
+from .core import local_peers, real_game, social, stickers, tool_policy
 
 
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "城市生活 5.8.0 · 首屏 6 项极简配置、五组 API 中心与行内链接检测、LLM 工具动态瘦身省 81% Token、6.0 统一 HTTP 网关、三端数字设备与情绪记忆 1.7 全联动",
-    "5.8.0",
+    "城市生活 5.9.0 · 投屏「借电脑」空闲协同、虚拟电脑「同席 · 真实游戏」（《恶魔轮盘》无损适配与空闲自动互玩一局）、虚拟 QQ 聊天升级与自定义私聊上限、观影与真实地图修复",
+    "5.9.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -249,6 +249,10 @@ class CityLifePlugin(Star):
             watch.cancel()
             await asyncio.gather(watch,return_exceptions=True)
         if self.engine is not None:
+            try:
+                await asyncio.to_thread(real_game.shutdown, self.engine)
+            except Exception:
+                logger.exception("CityLife 真实游戏清理失败")
             await asyncio.to_thread(self.engine.shutdown)
             self.engine.reader.shutdown()
         if self._bg_task and not self._bg_task.done():
@@ -259,6 +263,11 @@ class CityLifePlugin(Star):
                 pass
         if self.http_server is not None:
             self.http_server.stop()
+        try:
+            from .core import idle_couse_lab
+            idle_couse_lab.shutdown()
+        except Exception:
+            pass
 
     async def _on_engine_alert(self, component: str, message: str) -> None:
         """Loud failure hook: push error notice directly to configured QQ/admin session."""
@@ -306,6 +315,12 @@ class CityLifePlugin(Star):
                     await asyncio.to_thread(local_peers.pulse, self, cid, now_dt)
                 except Exception as exc:
                     logger.error("CityLife 本机伙伴定时结算失败 (%s): %s", cid, exc)
+
+                if self.engine is not None and self.http_server is not None:
+                    try:
+                        await asyncio.to_thread(real_game.maybe_trigger_idle_autoplay, self.engine)
+                    except Exception:
+                        logger.exception("CityLife 空闲互玩检查失败")
 
                 if self.engine is not None:
                     # 1. Bootstrapping missed today's plan if laptop was off overnight

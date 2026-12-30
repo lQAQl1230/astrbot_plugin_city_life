@@ -21,6 +21,7 @@ EVENTS={
     "revision":("专栏改稿","完成了一次专栏改稿，练习有了成果。","valence"),
     "review":("读到点评","读到了伙伴对自己作品的点评，停下来想了想。","calmness"),
     "circle":("小群交流","和几位伙伴一起聊了一个话题。","valence"),
+    "idle_couse":("闲置借电脑","空闲时借用电脑在沙盒活动区玩了一会儿，留下了小便条。","valence"),
 }
 KEY="city:echo:v1:"
 # Keep the latest diagnostic per kind for the panel, outside the daily quota.
@@ -50,7 +51,7 @@ def panel(db,cid,state,day):
 def eligible(state,kind):
     if not state.get("enabled") or state.get("digital_echo",True) is not True:
         return False
-    if kind in ("listening","reading","focus_companion","game_companion","drawing","open_read","creator"):
+    if kind in ("listening","reading","focus_companion","game_companion","drawing","open_read","creator","idle_couse"):
         return True
     if kind=="circle":
         return bool(state.get("group_epoch") and state.get("auto_mail"))

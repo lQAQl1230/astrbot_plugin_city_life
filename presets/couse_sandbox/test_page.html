@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>城市生活 5.9｜桌宠沙盒测试页</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --bg: #0f172a;
+      --card: #1e293b;
+      --accent: #a78bfa;
+      --text: #f1f5f9;
+      --muted: #94a3b8;
+    }
+    body {
+      margin: 0;
+      padding: 40px 24px;
+      font-family: "Microsoft YaHei UI", system-ui, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 180vh;
+    }
+    .wrap { max-width: 720px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid #334155;
+      border-radius: 16px;
+      padding: 20px 24px;
+      margin-bottom: 18px;
+    }
+    button {
+      background: var(--accent);
+      color: #0f172a;
+      border: 0;
+      border-radius: 10px;
+      padding: 10px 18px;
+      font-weight: 600;
+      font-size: 15px;
+      cursor: pointer;
+      margin-right: 10px;
+    }
+    .secondary { background: #334155; color: var(--text); }
+    .log {
+      margin-top: 14px;
+      padding: 12px;
+      border-radius: 10px;
+      background: #0b1220;
+      color: #cbd5e1;
+      font-family: ui-monospace, monospace;
+      font-size: 13px;
+      white-space: pre-wrap;
+    }
+    .muted { color: var(--muted); font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <h1>🐾 桌宠闲置活动区 · 本地零风险测试页</h1>
+      <p class="muted">无外网请求、无账号登录。用于验证 UIA 控件识别、点击落点误差（≤2px）、滚动与 Esc 即时交还。</p>
+      <div style="margin-top:16px">
+        <button id="btn-wave" onclick="logAction('挥了挥爪子')">挥爪打招呼</button>
+        <button id="btn-note" class="secondary" onclick="logAction('记下一条小发现')">记一条发现</button>
+        <button id="btn-reset" class="secondary" onclick="resetLog()">清空记录</button>
+      </div>
+      <div id="status" class="log">等待点击…（点击次数：0）</div>
+    </div>
+    <div class="card">
+      <h2>滚动验证区域</h2>
+      <p class="muted">继续向下滚动可以看到底部里程碑按钮，用于测试 UIA / 滚轮动作与无变化熔断。</p>
+    </div>
+    <div class="card" style="margin-top: 85vh;">
+      <h2>到底啦</h2>
+      <button id="btn-bottom" onclick="logAction('到达页面底部')">标记已逛到底</button>
+    </div>
+  </div>
+  <script>
+    let count = 0;
+    function logAction(label) {
+      count += 1;
+      const ts = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+      const el = document.getElementById('status');
+      el.textContent = `[${ts}] ${label}（点击次数：${count}）\n` + el.textContent.split('\n').slice(0, 6).join('\n');
+    }
+    function resetLog() {
+      count = 0;
+      document.getElementById('status').textContent = '已清空（点击次数：0）';
+    }
+  </script>
+</body>
+</html>

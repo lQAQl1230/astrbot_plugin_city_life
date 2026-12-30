@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f6ef">
   <title>城市生活控制台</title>
-  <link rel="stylesheet" href="style.css?v=5.7.0">
+  <link rel="stylesheet" href="style.css?v=5.9.6">
   <link rel="stylesheet" href="tv_theme.css?v=5.2.0-tv6">
   <script src="api.js?v=5.8b" defer></script>
   <script src="realworld_map.js?v=5.8b" defer></script>
@@ -19,13 +19,13 @@
   <script src="draw_ui.js?v=5.7.0" defer></script>
   <link rel="stylesheet" href="creator_theme.css?v=5.7.0">
   <script src="creator_ui.js?v=5.7.0" defer></script>
-  <link rel="stylesheet" href="presence_theme.css?v=5.7.0-p4">
-  <script src="presence_ui.js?v=5.7.0-p4" defer></script>
+  <link rel="stylesheet" href="presence_theme.css?v=5.9.0-final">
+  <script src="presence_ui.js?v=5.9.0-final" defer></script>
   <link rel="stylesheet" href="open_reader_theme.css?v=5.7.0-r1">
   <script src="open_reader_ui.js?v=5.7.0" defer></script>
   <link rel="stylesheet" href="api_center_theme.css?v=5.8c">
   <script src="api_center_ui.js?v=5.8c" defer></script>
-  <script src="app.js?v=5.8b" defer></script>
+  <script src="app.js?v=5.9.6" defer></script>
   <script src="comic_ui.js?v=5.0.3" defer></script>
   <script src="starpost_ui.js?v=5.0.3" defer></script>
   <link rel="stylesheet" href="sticker_theme.css?v=5.4.0-s3">
@@ -386,6 +386,14 @@
                               <label class="qq-toggle-row"><input type="checkbox" id="pocket-ai-mail"><span><b>用娱乐模型自主选人、写私信</b><small id="pocket-ai-mail-info"></small></span></label>
                               <label class="qq-toggle-row"><input type="checkbox" id="pocket-works"><span><b>分享专栏与交流写作心得</b><small id="pocket-works-info"></small></span></label>
                               <label class="qq-toggle-row"><input type="checkbox" id="pocket-multi"><span><b>多轮聊天与共同经历</b><small id="pocket-turns"></small></span></label>
+                              <div class="qq-limit-row">
+                                <label for="pocket-mail-limit"><b>每日私聊条数上限</b><small id="pocket-mail-limit-hint"></small></label>
+                                <div class="qq-limit-ctrl">
+                                  <input type="number" id="pocket-mail-limit" min="1" max="30" step="1" inputmode="numeric">
+                                  <span>条/天</span>
+                                  <button type="button" id="pocket-mail-limit-save">保存</button>
+                                </div>
+                              </div>
                               <label class="qq-toggle-row"><input type="checkbox" id="circle-on"><span><b>参与同城群聊</b><small id="circle-state"></small></span></label>
                               <div class="qq-drawer-actions"><button type="button" id="circle-read">标记群聊已读</button></div>
                               <details id="pocket-shared"><summary>共同经历 <span id="pocket-shared-count"></span></summary>
@@ -777,6 +785,7 @@
               <button type="button" class="trpg-shortcut" data-window="trpg">跑团桌</button>
               <button type="button" class="draw-shortcut" data-window="draw">画室</button>
               <button type="button" class="creator-shortcut" data-window="creator">创作</button>
+              <button type="button" class="realgame-shortcut" data-window="realgame">真实游戏</button>
             </nav>
             <div id="desk-tracks" hidden>
               <div><b>云朵花房</b><span id="desk-garden"></span></div>
@@ -809,6 +818,7 @@
             <section id="pc-stocks-box" aria-label="星市虚拟证券模拟盘"></section>
             <section id="draw-app" class="draw-app" aria-label="灵感画室"></section>
             <section id="creator-app" class="creator-app" aria-label="创作工坊"></section>
+            <section id="realgame-app" class="realgame-app" aria-label="同席 · 真实游戏"></section>
             <section id="tavern-app" class="tavern-app" aria-label="迷你酒馆">
               <div class="tavern-row">
                 <strong class="tavern-brand">迷你酒馆 <small>MINI TAVERN</small></strong>

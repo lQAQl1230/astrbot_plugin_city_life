@@ -1,8 +1,8 @@
 name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
-desc: 城市生活 5.8.0，全新配置与 API 架构减负：首屏仅留 6 项核心启动配置，原有 79 项旧配置 100% 平滑继承；面板新增五组折叠「API 中心」（三档预设 + 每组/每条链接旁一键检测连接与中文排错提示）；日常对话 LLM 工具动态瘦身 15→5 省 81% Schema Token；内置 6.0 统一 HTTP 网关与 7 业务域路由，完整包含投屏联动、灵感画室、QQ 表情自由发、开放网页与 Edge 扩展、创作工坊多视频引擎及情绪记忆 1.7 全联动。
+desc: 城市生活 5.9.0：新增投屏「借电脑」空闲协同实验台（淡蓝独立光标 + ESC/移动鼠标即刻交还 + 沙盒画板/便签/音乐屋 AI 自主交互）、虚拟电脑「同席 · 真实游戏」无损适配器（首款适配《恶魔轮盘》：我 vs 桌宠 / 双宠互玩围观 / 全自动入局签字 / 离开电脑自动互玩一局并完局关游戏 / 双向记忆与 Coopanion 气泡语音联动）、虚拟 QQ 聊天质量升级与自定义每日私聊上限、以及观影与真实导入地图首页 POI 修复。
 author: QAQ
-version: 5.8.0
+version: 5.9.0
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel

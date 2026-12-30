@@ -8,6 +8,28 @@ from urllib.parse import parse_qs
 from ..place_service import MAX_PHOTO_BYTES
 
 
+def real_game(handler, server, data, reply):
+    try:
+        from .. import real_game
+
+        path = handler.parsed.path
+        if path.endswith("/state"):
+            result = dict(real_game.get_state(server.engine), server_id=server.server_id)
+        elif not isinstance(data, dict):
+            raise ValueError("请求内容须为 JSON 对象")
+        elif path.endswith("/buckshot/decide"):
+            result = real_game.handle_buckshot_decide(server.engine, data)
+        elif path.endswith("/buckshot/event"):
+            result = real_game.handle_buckshot_event(server.engine, data)
+        else:
+            result = real_game.handle_action(server.engine, data)
+    except ValueError as exc:
+        return reply(400, error=str(exc))
+    except Exception:
+        return reply(503, error="真实游戏服务暂不可用")
+    return reply(200, result)
+
+
 def wallpaper(handler, server, data, reply):
     from .. import phone_wallpaper as wallpaper
 
@@ -227,11 +249,29 @@ def draw(handler, server, data, reply):
 
 
 def presence(handler, server, data, reply):
-    from .. import app_presence
+    from .. import app_presence, idle_couse_lab
 
+    path = handler.parsed.path
+    if path.startswith("/api/v2/presence/couse/"):
+        try:
+            if path.endswith("/decide") and handler.command == "POST":
+                token = handler.headers.get("X-Couse-Session-Token", "")
+                reply(200, idle_couse_lab.decide(server.engine, token, data))
+            elif path.endswith("/complete") and handler.command == "POST":
+                token = handler.headers.get("X-Couse-Session-Token", "")
+                reply(200, idle_couse_lab.complete(server.engine, token, data))
+            elif handler.command == "POST":
+                reply(200, idle_couse_lab.action(server.engine, data, server=server))
+            else:
+                reply(200, idle_couse_lab.state(server.engine))
+        except PermissionError:
+            reply(403, error="无效的借电脑会话令牌")
+        except (ValueError, RuntimeError, TimeoutError) as exc:
+            reply(400, error=str(exc) or "借电脑请求参数无效")
+        return
     if handler.command == "POST":
         reply(200, app_presence.action(server.engine, data))
-    elif handler.parsed.path.endswith("/state"):
+    elif path.endswith("/state"):
         reply(200, app_presence.state(server.engine, listening=server.listening))
     else:
         reply(200, app_presence.probe_once(server.engine))

@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>城市生活 5.9｜桌宠沙盒画板</title>
+  <style>
+    :root { color-scheme: dark; }
+    body {
+      margin: 0; padding: 20px; background: #0f172a; color: #f8fafc;
+      font-family: "Microsoft YaHei UI", system-ui, sans-serif;
+    }
+    .wrap { max-width: 820px; margin: 0 auto; }
+    .bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; align-items: center; }
+    button {
+      background: #1e293b; color: #e2e8f0; border: 1px solid #334155;
+      border-radius: 10px; padding: 8px 14px; font-size: 13px; font-weight: 600; cursor: pointer;
+    }
+    button.active { background: #38bdf8; color: #0f172a; border-color: #7dd3fc; }
+    canvas {
+      display: block; width: 100%; height: 420px; border-radius: 16px;
+      background: #0b1220; border: 2px solid #334155; cursor: crosshair;
+    }
+    #caption { margin-top: 10px; font-size: 13px; color: #94a3b8; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h2 style="margin:0 0 10px">🎨 桌宠沙盒涂鸦画板（零风险本地活动区）</h2>
+    <div class="bar">
+      <button id="stamp-paw" class="active" onclick="setStamp('paw', this)">小猫爪印</button>
+      <button id="stamp-star" onclick="setStamp('star', this)">发光星星</button>
+      <button id="stamp-wave" onclick="setStamp('wave', this)">海浪波纹</button>
+      <button id="stamp-sun" onclick="setStamp('sun', this)">小太阳</button>
+      <button id="btn-palette" onclick="nextColor()">换个淡色</button>
+      <button id="btn-clear" onclick="clearBoard()">清空画板</button>
+    </div>
+    <canvas id="board" width="780" height="420"></canvas>
+    <div id="caption">点击画板留下印记，或点上方按钮切换印章（涂鸦次数：0）</div>
+  </div>
+  <script>
+    const canvas = document.getElementById('board');
+    const ctx = canvas.getContext('2d');
+    const colors = ['#7dd3fc', '#a78bfa', '#fb923c', '#5eead4', '#f472b6'];
+    let colorIdx = 0, stamp = 'paw', count = 0;
+
+    function setStamp(kind, el) {
+      stamp = kind;
+      document.querySelectorAll('.bar button').forEach(b => b.classList.remove('active'));
+      if (el) el.classList.add('active');
+      updateCap(`已切换印章：${el ? el.textContent : kind}`);
+    }
+    function nextColor() {
+      colorIdx = (colorIdx + 1) % colors.length;
+      updateCap(`已切换画笔颜色：${colors[colorIdx]}`);
+    }
+    function clearBoard() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      count = 0;
+      updateCap('画板已清空');
+    }
+    function updateCap(msg) {
+      document.getElementById('caption').textContent = `${msg}（涂鸦次数：${count}）`;
+    }
+    function drawStamp(x, y) {
+      const c = colors[colorIdx];
+      ctx.save();
+      ctx.fillStyle = c; ctx.strokeStyle = c; ctx.lineWidth = 3;
+      if (stamp === 'paw') {
+        ctx.beginPath(); ctx.ellipse(x, y + 6, 14, 11, 0, 0, Math.PI * 2); ctx.fill();
+        [[-13,-10],[-4,-16],[6,-16],[14,-10]].forEach(([dx,dy]) => {
+          ctx.beginPath(); ctx.arc(x + dx, y + dy, 5, 0, Math.PI * 2); ctx.fill();
+        });
+      } else if (stamp === 'star') {
+        ctx.beginPath();
+        for (let i = 0; i < 10; i++) {
+          const r = i % 2 === 0 ? 18 : 8;
+          const a = (Math.PI / 5) * i - Math.PI / 2;
+          ctx[i ? 'lineTo' : 'moveTo'](x + Math.cos(a) * r, y + Math.sin(a) * r);
+        }
+        ctx.closePath(); ctx.fill();
+      } else if (stamp === 'wave') {
+        ctx.beginPath();
+        for (let dx = -28; dx <= 28; dx += 4) {
+          const dy = Math.sin(dx * 0.22) * 8;
+          ctx[dx === -28 ? 'moveTo' : 'lineTo'](x + dx, y + dy);
+        }
+        ctx.stroke();
+      } else {
+        ctx.beginPath(); ctx.arc(x, y, 11, 0, Math.PI * 2); ctx.fill();
+        for (let i = 0; i < 8; i++) {
+          const a = (Math.PI / 4) * i;
+          ctx.beginPath();
+          ctx.moveTo(x + Math.cos(a) * 15, y + Math.sin(a) * 15);
+          ctx.lineTo(x + Math.cos(a) * 22, y + Math.sin(a) * 22);
+          ctx.stroke();
+        }
+      }
+      ctx.restore();
+      count += 1;
+      updateCap(`在 (${Math.round(x)}, ${Math.round(y)}) 盖了一个 ${stamp}`);
+    }
+    canvas.addEventListener('click', (e) => {
+      const r = canvas.getBoundingClientRect();
+      const x = (e.clientX - r.left) * (canvas.width / r.width);
+      const y = (e.clientY - r.top) * (canvas.height / r.height);
+      drawStamp(x, y);
+    });
+  </script>
+</body>
+</html>

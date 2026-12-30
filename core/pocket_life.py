@@ -2,7 +2,7 @@
 import json
 from . import invites, pc_games, pocket
 
-ACTIONS = ("note_add", "note_delete", "mail_read", "mail_mode", "auto_mail", "auto_note", "multi_chat","group_on","group_off","group_read","digital_echo")
+ACTIONS = ("note_add", "note_delete", "mail_read", "mail_mode", "auto_mail", "auto_note", "multi_chat","mail_daily_limit","group_on","group_off","group_read","digital_echo")
 
 
 def edit(engine, cid, op, value, stamp, expected):
@@ -40,6 +40,16 @@ def edit(engine, cid, op, value, stamp, expected):
             if type(value) is not bool or value and not (state.get("mail_mode") and state.get("enabled")):
                 raise ValueError("enable virtual chat first")
             state["multi_chat"]=value
+        elif op=="mail_daily_limit":
+            if isinstance(value, bool) or not isinstance(value, (int, str)):
+                raise ValueError("invalid mail daily limit")
+            try:
+                limit = int(value)
+            except (TypeError, ValueError):
+                raise ValueError("invalid mail daily limit")
+            if not 1 <= limit <= 30:
+                raise ValueError("mail daily limit out of range")
+            state["mail_daily_limit"] = limit
         elif op == "mail_mode":
             if type(value) is not bool or value and not state.get("enabled"):
                 raise ValueError("enable phone first")
@@ -65,7 +75,9 @@ def panel(db, cid, state, identity="", day=""):
     box = pocket.view(db, cid)
     box["enabled"] = bool(state.get("enabled") and state.get("mail_mode"))
     shared=pocket._load(db).get("shared",{}).get(cid,[])
+    from . import pocket_threads
     box.update(shared=shared,multi_chat=bool(state.get("multi_chat")),
+               mail_daily_limit=pocket_threads.daily_limit(state),
                sent_count=sum(m["sender"]==cid and m["id"].startswith("chat:"+day+":") for m in box["messages"]))
     box.update(auto_mail=bool(state.get("auto_mail")),auto_note=bool(state.get("auto_note")),
                model_changed=bool(state.get("pocket_scope") and state["pocket_scope"]!=identity),
