@@ -30,8 +30,8 @@ from .core import local_peers, real_game, social, stickers, tool_policy
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "城市生活 5.9.0 · 投屏「借电脑」空闲协同、虚拟电脑「同席 · 真实游戏」（《恶魔轮盘》无损适配与空闲自动互玩一局）、虚拟 QQ 聊天升级与自定义私聊上限、观影与真实地图修复",
-    "5.9.0",
+    "城市生活 5.9.1 · 投屏「借电脑」空闲协同、虚拟电脑「同席 · 真实游戏」（《恶魔轮盘》无损适配、Steam 全盘自动探测与情绪记忆 1.7 联动）、虚拟 QQ 升级与观影修复",
+    "5.9.1",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""

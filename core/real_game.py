@@ -17,7 +17,7 @@ from http.client import HTTPConnection
 from pathlib import Path
 
 from .real_game_buckshot import (
-    DEFAULT_EXE, PUBLIC_FIELDS, install_mod, launch_game, mod_status, spawn_game, uninstall_mod,
+    DEFAULT_EXE, PUBLIC_FIELDS, find_exe, install_mod, launch_game, mod_status, spawn_game, uninstall_mod,
 )
 
 CHARACTERS = {"gpt": "龙娘GPT", "dafeiyu": "大肥鱼", "hajimi": "哈基米", "mang": "芒"}
@@ -83,11 +83,12 @@ def _catalog():
              / "Steam/steamapps/common"]
     roots.extend(Path(f"{d}:/SteamLibrary/steamapps/common") for d in "DCFG")
     catalog = {}
-    for game, name, relative in (
-        (BUCKSHOT, "恶魔轮盘", DEFAULT_EXE.relative_to(roots[0])),
-        (KINGDOM, "王国：两位君主", Path("Kingdom Two Crowns/KingdomTwoCrowns.exe")),
+    relative = Path("Kingdom Two Crowns/KingdomTwoCrowns.exe")
+    kingdom = next((root / relative for root in roots if (root / relative).is_file()), roots[0] / relative)
+    for game, name, exe in (
+        (BUCKSHOT, "恶魔轮盘", find_exe()),
+        (KINGDOM, "王国：两位君主", kingdom),
     ):
-        exe = next((root / relative for root in roots if (root / relative).is_file()), roots[0] / relative)
         catalog[game] = dict(id=game, name=name, exe=str(exe), installed=exe.is_file(),
                              ready=game == BUCKSHOT and exe.is_file(), reserved=game == KINGDOM)
     return catalog
@@ -545,6 +546,36 @@ def _persona(engine, cid, recent, state):
             f"背景：{context}。本局最近记录：{json.dumps(recent, ensure_ascii=False)}。")
 
 
+def _emit_emotion_memory(engine, match, cid):
+    try:
+        from . import local_peers, video_feedback
+
+        host = getattr(engine, "_digital_host", engine)
+        view = (host if cid == getattr(host, "social_cid", None)
+                else getattr(host, "_local_peer_views", {}).get(cid))
+        base = str(getattr(view, "emotion_engine_url", "") or "").strip()
+        if not base and str(getattr(host, "emotion_engine_url", "") or "").strip():
+            if cid in local_peers.REMOTE_PORTS:
+                base = f"http://127.0.0.1:{local_peers.REMOTE_PORTS[cid]}"
+        if not base:
+            return
+        suffix = f"?character_id={cid}"
+        hint = video_feedback._local(base, "/mood_prompt_hint" + suffix)
+        if hint.get("enabled") is not True or hint.get("character_id") != cid:
+            return
+        won = ((match.get("result") == "win" and cid == match.get("dealer_cid"))
+               or (match.get("result") == "loss" and cid == match.get("player_cid")))
+        deltas = [dict(axis="valence", dir="up", tier="low")]
+        if won:
+            deltas.append(dict(axis="energy", dir="up", tier="low"))
+        summary = str(match["summary"]).strip()
+        video_feedback._local(base, "/actions/life_event" + suffix, dict(
+            character_id=cid, event_type="digital_game_companion",
+            reason=summary[:40], memory_note=summary[:120], deltas=deltas))
+    except Exception:
+        _LOG.debug("Match emotion memory unavailable", exc_info=True)
+
+
 def _remember_match(engine, match, cid):
     summary = match["summary"]
     try:
@@ -559,6 +590,11 @@ def _remember_match(engine, match, cid):
             is_private=True, dedupe_ttl=30.0)
     except Exception:
         _LOG.debug("Private match event unavailable", exc_info=True)
+    try:
+        threading.Thread(target=_emit_emotion_memory, args=(engine, match.copy(), cid),
+                         daemon=True).start()
+    except Exception:
+        _LOG.debug("Cannot start match emotion worker", exc_info=True)
 
 
 def _fresh(lines, recent):

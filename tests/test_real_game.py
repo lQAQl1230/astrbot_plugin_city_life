@@ -10,7 +10,7 @@ from http.client import HTTPConnection
 from http.server import HTTPServer
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 from core import real_game as game, real_game_buckshot as mod
 from core.api import places
@@ -18,6 +18,36 @@ from core.api.gateway import GatewayHandler
 
 EXE = Path(game._catalog()[game.BUCKSHOT]["exe"])
 SHOTS = ["shoot:player", "shoot:self"]
+
+
+class SteamTests(unittest.TestCase):
+    def test_exe_override(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "custom.exe"
+            exe.touch()
+            with patch.dict(os.environ, CITY_BUCKSHOT_EXE=str(exe)), patch.object(mod, "_steam_root") as root:
+                self.assertEqual(mod.find_exe(), exe)
+                self.assertEqual(game._catalog()[game.BUCKSHOT]["exe"], str(exe))
+                root.assert_not_called()
+
+    def test_registry_libraryfolders(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, CITY_BUCKSHOT_EXE=""):
+            root = Path(tmp)
+            library = root / "自定义 Steam 库"
+            exe = library / "steamapps/common/Buckshot Roulette/Buckshot Roulette_windows/Buckshot Roulette.exe"
+            exe.parent.mkdir(parents=True)
+            exe.touch()
+            vdf = root / "steamapps/libraryfolders.vdf"
+            vdf.parent.mkdir()
+            vdf.write_text('"libraryfolders" { "0" { "path" "C:\\\\missing" } "1" { "path" '
+                           + json.dumps(str(library), ensure_ascii=False) + ' } }', encoding="utf-8")
+            registry = Mock()
+            registry.OpenKey.return_value = unittest.mock.MagicMock()
+            registry.QueryValueEx.return_value = (str(root), 1)
+            with patch.dict("sys.modules", winreg=registry):
+                self.assertEqual(mod.find_exe(), exe)
+                registry.OpenKey.assert_called_once_with(registry.HKEY_CURRENT_USER, r"Software\Valve\Steam")
+                self.assertEqual(game._catalog()[game.BUCKSHOT]["exe"], str(exe))
 
 
 class GatewayTests(unittest.TestCase):
@@ -283,6 +313,72 @@ assert.equal(title({seat:"dealer",player_cid:"mang",match_mode:"human_vs_pet",ac
         self.engine.storage = None
         self.assertTrue(game.handle_buckshot_event(self.engine, dict(result="win"))["ok"])
         self.bridge.push_event.assert_called_once()
+
+    def test_match_emotion_seats(self):
+        host = "http://127.0.0.1:19001"
+        peer = "http://127.0.0.1:19002"
+        self.engine.social_cid = "gpt"
+        self.engine.emotion_engine_url = " " + host + " "
+        self.engine._local_peer_views = {"dafeiyu": SimpleNamespace(emotion_engine_url=peer)}
+        workers = []
+
+        def worker(**kwargs):
+            workers.append(threading.Thread(**kwargs))
+            return workers[-1]
+
+        def local(base, path, body=None):
+            return dict(enabled=True, character_id={host: "gpt", peer: "dafeiyu"}[base])
+
+        with patch("core.video_feedback._local", side_effect=local) as http, \
+                patch.object(game, "threading", Thread=worker):
+            for mode, result, winner in (("human_vs_pet", "win", "gpt"),
+                                         ("pet_vs_pet", "win", "gpt"),
+                                         ("pet_vs_pet", "loss", "dafeiyu")):
+                game.handle_action(self.engine, dict(action="configure", match_mode=mode))
+                game.handle_buckshot_event(self.engine, dict(result=result))
+                for thread in workers:
+                    thread.join(2)
+                    self.assertFalse(thread.is_alive())
+                    self.assertTrue(thread.daemon)
+                summary = game.get_state(self.engine)["match_history"][-1]["summary"]
+                seats = {host: "gpt"}
+                if mode == "pet_vs_pet":
+                    seats[peer] = "dafeiyu"
+                self.assertEqual(len(workers), len(seats))
+                self.assertEqual(http.call_count, 2 * len(seats))
+                for base, cid in seats.items():
+                    deltas = [dict(axis="valence", dir="up", tier="low")]
+                    if cid == winner:
+                        deltas.append(dict(axis="energy", dir="up", tier="low"))
+                    self.assertEqual([c for c in http.call_args_list if c.args[0] == base], [
+                        call(base, "/mood_prompt_hint?character_id=" + cid),
+                        call(base, "/actions/life_event?character_id=" + cid, dict(
+                            character_id=cid, event_type="digital_game_companion",
+                            reason=summary[:40], memory_note=summary[:120], deltas=deltas))])
+                workers.clear()
+                http.reset_mock()
+
+    @patch("core.video_feedback._local")
+    def test_match_emotion_gates_and_limits(self, http):
+        from core import local_peers
+        match = dict(summary="  " + "局" * 150 + "  ", result="loss", dealer_cid="gpt")
+        engine = SimpleNamespace(_digital_host=self.engine)
+        game._emit_emotion_memory(engine, match, "gpt")
+        http.assert_not_called()
+        self.engine.emotion_engine_url = "http://localhost:19001"
+        base = f"http://127.0.0.1:{local_peers.REMOTE_PORTS['gpt']}"
+        for enabled, cid in ((False, "gpt"), (1, "gpt"), (True, "mang")):
+            http.return_value = dict(enabled=enabled, character_id=cid)
+            game._emit_emotion_memory(engine, match, "gpt")
+            http.assert_called_once_with(base, "/mood_prompt_hint?character_id=gpt")
+            http.reset_mock()
+        http.return_value = dict(enabled=True, character_id="gpt")
+        game._emit_emotion_memory(engine, match, "gpt")
+        body = http.call_args.args[2]
+        self.assertEqual(body["reason"], "局" * 40)
+        self.assertEqual(body["memory_note"], "局" * 120)
+        http.side_effect = TimeoutError
+        game._emit_emotion_memory(engine, match, "gpt")
 
     def test_private_match_memory_and_persistence(self):
         from core.memory import MemoryManager
