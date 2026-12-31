@@ -16,6 +16,7 @@ from functools import lru_cache
 from http.client import HTTPConnection
 from pathlib import Path
 
+from . import real_game_kingdom
 from .real_game_buckshot import (
     DEFAULT_EXE, PUBLIC_FIELDS, find_exe, install_mod, launch_game, mod_status, spawn_game, uninstall_mod,
 )
@@ -79,24 +80,20 @@ _ACTIONS = {"shoot:self", "shoot:player"} | {
 
 
 def _catalog():
-    roots = [DEFAULT_EXE.parents[2], Path(os.getenv("ProgramFiles(x86)", r"C:\Program Files (x86)"))
-             / "Steam/steamapps/common"]
-    roots.extend(Path(f"{d}:/SteamLibrary/steamapps/common") for d in "DCFG")
     catalog = {}
-    relative = Path("Kingdom Two Crowns/KingdomTwoCrowns.exe")
-    kingdom = next((root / relative for root in roots if (root / relative).is_file()), roots[0] / relative)
     for game, name, exe in (
         (BUCKSHOT, "恶魔轮盘", find_exe()),
-        (KINGDOM, "王国：两位君主", kingdom),
+        (KINGDOM, "王国：两位君主", real_game_kingdom.find_exe()),
     ):
         catalog[game] = dict(id=game, name=name, exe=str(exe), installed=exe.is_file(),
-                             ready=game == BUCKSHOT and exe.is_file(), reserved=game == KINGDOM)
+                             ready=exe.is_file(), reserved=False)
     return catalog
 
 
 _AUTO_CLOSE_FALLBACK_SEC = 12.0
 _IDLE_LIMITS = {"idle_minutes": (3, 60), "idle_cooldown_minutes": (15, 720)}
 _MODES = ("human_vs_pet", "pet_vs_pet")
+_SPEECH_MODES = ("normal", "chatty")
 _PLAYER_ACTIONS = {"shoot:self", "shoot:dealer"} | {"use:" + item for item in _ITEMS}
 
 
@@ -128,14 +125,15 @@ def _state(engine):
             except ValueError:
                 _LOG.warning("Invalid saved real-game state")
     state = dict(active_game=BUCKSHOT, dealer_cid="gpt", takeover=True, bubble_enabled=True,
-                 voice_enabled=True, player_cid="dafeiyu", match_mode=_MODES[0], match_history=[], match_turns=0,
-                 idle_autoplay=False, idle_minutes=10, idle_cooldown_minutes=90, idle_last_started_at=0.0,
+                 speech_mode="normal", voice_enabled=True, player_cid="dafeiyu", match_mode=_MODES[0], match_history=[], match_turns=0,
+                 autonomous=True, kingdom_seat="bottom_hjk", idle_autoplay=False, idle_minutes=10, idle_cooldown_minutes=90, idle_last_started_at=0.0,
                  live={"recent_log": []}, stats={}, catalog=_catalog())
     for key, choices in (("active_game", (BUCKSHOT, KINGDOM)), ("dealer_cid", tuple(CHARACTERS)),
-                         ("player_cid", tuple(CHARACTERS)), ("match_mode", _MODES)):
+                         ("player_cid", tuple(CHARACTERS)), ("match_mode", _MODES),
+                         ("speech_mode", _SPEECH_MODES), ("kingdom_seat", real_game_kingdom._SEATS)):
         if saved.get(key) in choices:
             state[key] = saved[key]
-    for key in ("takeover", "bubble_enabled", "voice_enabled", "idle_autoplay"):
+    for key in ("takeover", "bubble_enabled", "voice_enabled", "autonomous", "idle_autoplay"):
         if isinstance(saved.get(key), bool):
             state[key] = saved[key]
     for key, (low, high) in _IDLE_LIMITS.items():
@@ -304,7 +302,8 @@ def _start_auto_match(engine, *, source="idle", open_overlay=False):
         game = state["catalog"][BUCKSHOT]
         if not game["ready"] or not game["installed"]:
             raise ValueError("未安装恶魔轮盘")
-        if getattr(engine, "_real_game_shutdown", False) or _auto_active(engine) or _game_running(engine):
+        if (getattr(engine, "_real_game_shutdown", False) or _auto_active(engine)
+                or real_game_kingdom.is_active(engine) or _game_running(engine)):
             raise ValueError("当前无法启动，请先退出已有游戏")
         restore = {k: state[k] for k in ("match_mode", "takeover", "player_cid", "dealer_cid")}
         pair = (state["player_cid"], state["dealer_cid"])
@@ -352,8 +351,10 @@ def maybe_trigger_idle_autoplay(engine):
 
 
 def shutdown(engine):
+    from . import voice_hub
+    real_game_kingdom.shutdown(engine)
     with _LOCK:
-        engine._real_game_shutdown = True
+        voice_hub.stop_game_speech(engine)
         if _auto_active(engine):
             _finish_auto_session(engine)
         else:
@@ -371,6 +372,7 @@ def get_state(engine):
         state["game_running"] = _game_running(engine)
         state["overlay_running"] = _running(engine)
     state["match_history"] = state["match_history"][-8:]
+    state["kingdom"] = real_game_kingdom.get_state(engine)
     state["coopanion_online"] = _coopanion_online()
     state["mod"] = mod_status(state["catalog"][BUCKSHOT]["exe"])
     state["characters"] = CHARACTERS.copy()
@@ -379,7 +381,17 @@ def get_state(engine):
     return state
 
 
-def _speak(bot, text, emotion):
+def _speak(bot, text, emotion, engine=None):
+    if getattr(engine, "_real_game_shutdown", False):
+        return
+    if engine is not None and getattr(engine, "storage", None) is not None:
+        from . import voice_hub
+        try:
+            voice_hub.speak_for_scene(engine, bot, text, emotion=emotion, scene="real_game", play_local=True)
+        except Exception:
+            # Never bypass mute or a scene veto via the legacy path.
+            pass
+        return
     try:
         if not _bridge("voice_state").is_bot_enabled(bot):
             return
@@ -394,7 +406,7 @@ def _speak(bot, text, emotion):
         pass
 
 
-def _bubble(state, text, cid, *, event=""):
+def _bubble(state, text, cid, *, event="", engine=None):
     if not text or not (state["bubble_enabled"] or state["voice_enabled"]):
         return
     try:
@@ -402,9 +414,9 @@ def _bubble(state, text, cid, *, event=""):
     except Exception:
         emotion = {"win": "happy", "loss": "sad", "self_live": "surprised",
                    "player_live": "sad", "self_blank": "shy", "player_blank": "happy"}.get(event, "neutral")
-    if state["voice_enabled"]:
+    if state["voice_enabled"] and not getattr(engine, "_real_game_shutdown", False):
         try:
-            threading.Thread(target=_speak, args=(_BOT_KEYS[cid], text, emotion), daemon=True).start()
+            threading.Thread(target=_speak, args=(_BOT_KEYS[cid], text, emotion, engine), daemon=True).start()
         except RuntimeError:
             pass
     if not state["bubble_enabled"]:
@@ -503,15 +515,20 @@ def _excerpt(path, limit):
         return ""
 
 
-def _persona_and_memory_context(engine, cid, state):
+def _character_profile(engine, cid, partner=""):
     root = _WORKSPACES[cid]
-    partner = _excerpt(root / "PARTNER.md", 150)
     persona = _excerpt(root / "PERSONA.md", 450 - len(partner))
     if not persona:
         try:
             persona = (engine.storage.load_profile(cid).persona_summary or "")[:450 - len(partner)]
         except Exception:
             persona = ""
+    return persona
+
+
+def _persona_and_memory_context(engine, cid, state):
+    partner = _excerpt(_WORKSPACES[cid] / "PARTNER.md", 150)
+    persona = _character_profile(engine, cid, partner)
     memories = []
     try:
         groups = engine.memory.retrieve_memories(cid, limit_per_category=1)
@@ -578,14 +595,17 @@ def _emit_emotion_memory(engine, match, cid):
 
 def _remember_match(engine, match, cid):
     summary = match["summary"]
+    kingdom = match.get("game_id") == KINGDOM
+    game = "kingdom" if kingdom else "buckshot"
+    label = "和室友玩恶魔轮盘" if match.get("player_cid") else "和主人玩恶魔轮盘"
     try:
         engine.memory.record_long_term_memory(cid, "relation", "owner_interaction", summary,
-                                              dedup_key=f"buckshot:{match['ts']}")
+                                              dedup_key=f"{game}:{match['ts']}")
     except Exception:
         _LOG.debug("City match memory unavailable", exc_info=True)
     try:
         _bridge("event_bus").push_event(
-            _BOT_KEYS[cid], source="real_game:buckshot", label="和室友玩恶魔轮盘" if match.get("player_cid") else "和主人玩恶魔轮盘",
+            _BOT_KEYS[cid], source=f"real_game:{game}", label="共玩王国：两位君主" if kingdom else label,
             summary=summary, targets=("desktop", "qq_private"), origin_channel="real_game",
             is_private=True, dedupe_ttl=30.0)
     except Exception:
@@ -691,6 +711,12 @@ def _record(live, **entry):
     return row
 
 
+def _should_speak(state, kind, *, simulated=False):
+    if simulated or kind in ("owner_chat", "result") or state.get("speech_mode") == "chatty":
+        return True
+    return kind not in ("decide", "shot", "player_shot", "player_item") or random.random() < 0.5
+
+
 def decide_buckshot(engine, payload, *, simulated=False):
     with _LOCK:
         state = _state(engine)
@@ -710,6 +736,8 @@ def decide_buckshot(engine, payload, *, simulated=False):
                   dealer_name=CHARACTERS[snapshot["dealer_cid"]], player_cid=snapshot["player_cid"],
                   player_name=CHARACTERS[snapshot["player_cid"]],
                   **_decision(engine, cid, view, recent, snapshot))
+    if not _should_speak(snapshot, "decide", simulated=simulated):
+        result["speech"] = ""
     with _LOCK:
         # A result may have closed the table while the model was thinking.
         if (epoch != engine._real_game_epoch or not state["takeover"]
@@ -728,7 +756,8 @@ def decide_buckshot(engine, payload, *, simulated=False):
         if not simulated:
             state["match_turns"] += 1
         _save(engine, state)
-        _bubble(state, result["speech"], cid)
+        if result["speech"]:
+            _bubble(state, result["speech"], cid, engine=engine)
     return result
 
 
@@ -835,7 +864,8 @@ def handle_buckshot_event(engine, payload):
         key = event["item"]
     else:
         key = ("p1_" if kind == "player_shot" else "") + f'{event["target"]}_{event["shell"]}'
-    if not snapshot["takeover"] or (player and kind.startswith("player_")):
+    if (not snapshot["takeover"] or (player and kind.startswith("player_"))
+            or not _should_speak(snapshot, kind)):
         return dict(ok=True, speech="")
     speech = _reaction(engine, cid, key, recent, previous, snapshot)
     with _LOCK:
@@ -846,7 +876,7 @@ def handle_buckshot_event(engine, payload):
             row["speech"] = speech
             _save(engine, state)
             if history[-1] is row:
-                _bubble(state, speech, cid, event=key)
+                _bubble(state, speech, cid, event=key, engine=engine)
         if auto_proc is not None and _auto_active(engine) and engine._real_game_proc is auto_proc:
             _schedule_auto_close(engine, auto_proc)
     return dict(ok=True, dealer_cid=cid, dealer_name=CHARACTERS[cid], speech=speech)
@@ -881,14 +911,18 @@ def stop_overlay(engine):
 
 
 def _configure(state, payload):
-    changes = {k: payload[k] for k in ("dealer_cid", "player_cid", "match_mode", "active_game", "bubble_enabled", "voice_enabled", "takeover",
-                                           "idle_autoplay", *_IDLE_LIMITS) if k in payload}
+    changes = {k: payload[k] for k in ("dealer_cid", "player_cid", "match_mode", "speech_mode", "active_game", "bubble_enabled", "voice_enabled", "takeover",
+                                           "autonomous", "kingdom_seat", "idle_autoplay", *_IDLE_LIMITS) if k in payload}
+    if changes.get("speech_mode", "normal") not in _SPEECH_MODES:
+        raise ValueError("无效的对局话术频率")
+    if changes.get("kingdom_seat", "bottom_hjk") not in real_game_kingdom._SEATS:
+        raise ValueError("无效的王国席位")
     if (not changes or changes.get("match_mode", _MODES[0]) not in _MODES
             or any(changes[k] not in tuple(CHARACTERS) for k in ("dealer_cid", "player_cid") if k in changes)):
         raise ValueError("请选择有效桌宠或设置")
     if changes.get("active_game", BUCKSHOT) not in (BUCKSHOT, KINGDOM):
         raise ValueError("不支持该游戏")
-    for key in ("takeover", "bubble_enabled", "voice_enabled", "idle_autoplay"):
+    for key in ("takeover", "bubble_enabled", "voice_enabled", "autonomous", "idle_autoplay"):
         if key in changes and not isinstance(changes[key], bool):
             raise ValueError(f"{key} 需要布尔值")
     for key, (low, high) in _IDLE_LIMITS.items():
@@ -908,6 +942,8 @@ def _owner_chat(engine, payload):
         if not isinstance(cid, str) or cid not in CHARACTERS:
             raise ValueError("无效席位")
         row = _record(state["live"], event="owner_chat", speaker="主人", speech=text.strip())
+        if payload.get("source") == "voice":
+            row["source"] = "voice"
         _save(engine, state)
         snapshot = deepcopy(state)
 
@@ -938,13 +974,29 @@ def _owner_chat(engine, payload):
         if any(entry is row for entry in live["recent_log"]):
             live["last_chat"] = _record(live, event="pet_reply", dealer_cid=cid, speech=reply)
             _save(engine, state)
-            _bubble(state, reply, cid, event="pet_reply")
+            _bubble(state, reply, cid, event="pet_reply", engine=engine)
     return get_state(engine)
 
 
 def handle_action(engine, payload):
     action = payload.get("action")
+    game = payload.get("game_id")
+    if action == "kingdom_config":
+        cfg_patch = {k: payload[k] for k in ("autonomous", "kingdom_seat") if k in payload}
+        return handle_action(engine, dict(action="configure", **cfg_patch))
+    if action == "select_game":
+        return handle_action(engine, dict(action="configure", active_game=game))
+    if isinstance(action, str) and action.startswith("kingdom_"):
+        result = real_game_kingdom.handle_action(engine, payload)
+        state = get_state(engine)
+        if action == "kingdom_probe":
+            state["kingdom"].update(result)
+        return state
     if action == "owner_chat":
+        if game == KINGDOM or (game is None and _state(engine)["active_game"] == KINGDOM
+                               and real_game_kingdom.is_running(engine)):
+            real_game_kingdom.receive_owner_message(engine, payload.get("text"), payload.get("source", "text"))
+            return get_state(engine)
         return _owner_chat(engine, payload)
     if action == "simulate_turn":
         sample = dict(health_player=3, health_dealer=3, max_health=3, live_count=2, blank_count=2,
@@ -962,6 +1014,9 @@ def handle_action(engine, payload):
             state = _state(engine)
             game = payload.get("game_id", state["active_game"])
             exe = state["catalog"][BUCKSHOT]["exe"]
+        if action == "launch_game" and game == KINGDOM:
+            real_game_kingdom.launch_game(engine)
+            return get_state(engine)
         overlay = payload.get("open_overlay", payload.get("overlay", True))
         if game != BUCKSHOT or payload.get("exe", exe) != exe or not isinstance(overlay, bool):
             raise ValueError("仅支持已探测到的恶魔轮盘及布尔悬浮条选项")
@@ -998,6 +1053,10 @@ def handle_action(engine, payload):
                 if action == "toggle_takeover":
                     payload = {"takeover": payload.get("value", not state["takeover"])}
                 _configure(state, payload)
+                if "autonomous" in payload and real_game_kingdom.is_active(engine):
+                    engine._kingdom_session.set_autonomous(state["autonomous"])
+                if state["active_game"] != KINGDOM and real_game_kingdom.is_active(engine):
+                    real_game_kingdom.stop(engine)
                 if _auto_active(engine) and not state["takeover"]:
                     _cancel_auto_session(engine)
                 engine._real_game_epoch += 1

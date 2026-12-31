@@ -8,6 +8,29 @@ from urllib.parse import parse_qs
 from ..place_service import MAX_PHOTO_BYTES
 
 
+def voice(handler, server, data, reply):
+    from .. import voice_hub, voice_stt
+
+    path = handler.parsed.path
+    try:
+        if "/audio/" in path:
+            raw, mime = voice_hub.read_audio(server.engine, path.rsplit("/", 1)[1])
+            handler.cache_control = "no-store"
+            return handler.send_bytes(raw, mime)
+        service = voice_stt if "/stt/" in path else voice_hub
+        result = (dict(service.get_state(server.engine), server_id=server.server_id)
+                  if path.endswith("/state") else service.handle_action(server.engine, data))
+    except voice_hub.VoiceError as exc:
+        return reply(400, error=str(exc))
+    except FileNotFoundError:
+        return reply(404, error="语音文件不存在")
+    except (ValueError, TypeError, KeyError, AttributeError):
+        return reply(400, error="语音参数无效")
+    except Exception:
+        return reply(503, error="语音服务暂不可用")
+    return reply(200, result)
+
+
 def real_game(handler, server, data, reply):
     try:
         from .. import real_game

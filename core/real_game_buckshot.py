@@ -315,7 +315,11 @@ func _pet_decide(has_adrenaline, nodes):
 		return ""
 	_pet_cid = str(answer.get("dealer_cid", dealer_cid))
 	if bridge:
-		bridge.show_speech(_pet_cid, str(answer.get("dealer_name", dealer_name)), str(answer.get("speech", "")), str(answer.get("thought", "")), 7.5)
+		var speech = str(answer.get("speech", "")).strip_edges()
+		if speech != "":
+			bridge.show_speech(_pet_cid, str(answer.get("dealer_name", dealer_name)), speech, str(answer.get("thought", "")), 7.5)
+		else:
+			bridge.hide_bubble()
 	return action
 
 func _pet_event(kind, extra):
@@ -452,7 +456,11 @@ func _pet_run_player_turn():
 		_pet_release()
 		return
 	if bridge:
-		bridge.player.show_speech(answer.player_cid, answer.player_name, answer.get("speech", ""), answer.get("thought", ""), 7.5)
+		var speech = str(answer.get("speech", "")).strip_edges()
+		if speech != "":
+			bridge.player.show_speech(answer.player_cid, answer.player_name, speech, answer.get("thought", ""), 7.5)
+		else:
+			bridge.player.hide_bubble()
 	if action.begins_with("use:"):
 		var item = action.get_slice(":", 1)
 		var node = items.get(item)

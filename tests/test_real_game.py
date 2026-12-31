@@ -76,11 +76,56 @@ class SeatTests(GatewayTests):
         self.bridge = Mock()
         self.enterContext(patch.object(game, "_bridge", return_value=self.bridge))
         self.enterContext(patch.object(game, "BRIDGE", self.root))
-        game.handle_action(self.engine, dict(action="configure", bubble_enabled=False, voice_enabled=False))
+        game.handle_action(self.engine, dict(action="configure", bubble_enabled=False, voice_enabled=False,
+                                             speech_mode="chatty"))
 
     def decide(self, shell, actions=SHOTS):
         return game.decide_buckshot(self.engine, dict(
             known_shell=shell, allowed_actions=actions, live_count=2, blank_count=1))
+
+    def test_speech_mode_persistence(self):
+        from core.storage import CityLifeStorage
+        storage = CityLifeStorage(self.root / "speech.sqlite")
+        engine = SimpleNamespace(storage=storage)
+        self.assertEqual(game.get_state(engine)["speech_mode"], "normal")
+        game.handle_action(engine, dict(action="configure", speech_mode="chatty"))
+        self.assertEqual(game.get_state(SimpleNamespace(storage=storage))["speech_mode"], "chatty")
+        with self.assertRaises(ValueError):
+            game.handle_action(engine, dict(action="configure", speech_mode="always"))
+
+    def test_speech_threshold(self):
+        for kind in ("decide", "shot", "player_shot", "player_item"):
+            with patch.object(game.random, "random", side_effect=[0.4999, 0.5]):
+                self.assertTrue(game._should_speak({}, kind))
+                self.assertFalse(game._should_speak(dict(speech_mode="normal"), kind))
+                self.assertTrue(game._should_speak(dict(speech_mode="chatty"), kind))
+                self.assertTrue(game._should_speak({}, kind, simulated=True))
+        for kind in ("owner_chat", "result"):
+            with patch.object(game.random, "random", return_value=1):
+                self.assertTrue(game._should_speak({}, kind))
+
+    def test_silent_turn_keeps_board_and_chat(self):
+        game.handle_action(self.engine, dict(action="configure", speech_mode="normal"))
+        with patch.object(game.random, "random", return_value=0.9), patch.object(game, "_bubble") as bubble, \
+                patch.object(game, "_reaction", return_value="赢啦") as react:
+            answer = self.decide("live")
+            self.assertEqual((answer["action"], answer["speech"]), ("shoot:player", ""))
+            shot = dict(event="shot", target="player", shell="live", health_player=2)
+            self.assertEqual(game.handle_buckshot_event(self.engine, shot)["speech"], "")
+            live = game.get_state(self.engine)["live"]
+            self.assertEqual((live["live_count"], live["health_player"], live["event"]["event"]), (1, 2, "shot"))
+            bubble.assert_not_called()
+            react.assert_not_called()
+            chat = game.handle_action(self.engine, dict(action="owner_chat", text="加油"))
+            self.assertTrue(chat["live"]["last_chat"]["speech"])
+            self.assertEqual(game.handle_buckshot_event(self.engine, dict(event="result", result="win"))["speech"], "赢啦")
+            self.assertEqual(bubble.call_count, 2)
+            for call in bubble.call_args_list:
+                self.assertIs(call.kwargs["engine"], self.engine)
+            game.handle_action(self.engine, dict(action="configure", speech_mode="chatty"))
+            self.assertTrue(self.decide("live")["speech"])
+            self.assertIs(bubble.call_args.kwargs["engine"], self.engine)
+            self.assertTrue(game.handle_buckshot_event(self.engine, shot)["speech"])
 
     def test_choices_and_events(self):
         self.assertEqual(self.decide("blank")["action"], "shoot:self")
@@ -802,7 +847,12 @@ class PackTests(GatewayTests):
         self.assertIn("await _pet_decide(", script)
         self.assertIn("req.timeout = 18.0", script)
         self.assertIn("bridge.show_thinking(dealer_cid, dealer_name)", script)
-        self.assertEqual(script.count("bridge.hide_bubble()"), 2)
+        self.assertEqual(script.count("bridge.hide_bubble()"), 3)
+        for func, target in (("_pet_decide", "bridge"), ("_pet_run_player_turn", "bridge.player")):
+            body = script.split("func " + func + "(", 1)[1].split("\nfunc ", 1)[0]
+            self.assertIn('var speech = str(answer.get("speech", "")).strip_edges()', body)
+            self.assertIn('if speech != "":\n\t\t\t' + target + '.show_speech(', body)
+            self.assertIn('else:\n\t\t\t' + target + '.hide_bubble()', body)
         self.assertIn('str(answer.get("thought", "")), 7.5)', script)
         self.assertIn('speech, "", 6.0)', script)
         self.assertNotIn("await _pet_event", script)
@@ -824,7 +874,8 @@ class PackTests(GatewayTests):
             self.enterContext(patch.object(game, "BRIDGE", Path(tmp)))
             self.enterContext(patch.object(game, "_bridge", return_value=Mock()))
             game.handle_action(self.engine, dict(action="configure", match_mode="pet_vs_pet",
-                                                 takeover=True, player_cid="dafeiyu", dealer_cid="gpt"))
+                                                 takeover=True, player_cid="dafeiyu", dealer_cid="gpt",
+                                                 speech_mode="chatty", voice_enabled=False))
             host, port = self.start_gateway()
             root = Path(tmp)
             exe = root / EXE.name

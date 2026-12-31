@@ -37,7 +37,7 @@ def endpoint(base):
             raise ValueError('public endpoint required')
     return host,u.port or 443,u.path.rstrip('/')
 
-def chat(base,key,model,prompt,system,images,tokens):
+def chat(base,key,model,prompt,system,images,tokens,no_thinking: bool = False):
     host,port,path=endpoint(base)
     if not path.endswith('/chat/completions'):
         path+='/chat/completions'
@@ -48,8 +48,11 @@ def chat(base,key,model,prompt,system,images,tokens):
     if images:
         content=[{'type':'text','text':prompt}]+[{'type':'image_url','image_url':{'url':'data:image/jpeg;base64,'+x}} for x in images]
     messages.append({'role':'user','content':content})
-    raw=json.dumps(dict(model=model,messages=messages,max_tokens=tokens,stream=False),ensure_ascii=False).encode()
-    con=http.client.HTTPSConnection(host,port,timeout=40)
+    body = dict(model=model, messages=messages, max_tokens=tokens, stream=False)
+    if no_thinking and "qwen" in model.lower():
+        body["enable_thinking"] = False
+    raw = json.dumps(body, ensure_ascii=False).encode()
+    con=http.client.HTTPSConnection(host,port,timeout=25)
     try:
         con.request('POST',path,raw,{'Content-Type':'application/json','Authorization':'Bearer '+key})
         r=con.getresponse()
@@ -127,14 +130,38 @@ class Routes:
         except Exception:
             pass
         return ''
-    async def ask(self,role,prompt,system='',images=(),tokens=4096,expected=''):
+    async def ask(self,role,prompt,system='',images=(),tokens=4096,expected='',no_thinking: bool = False):
         try:
             pid,base,model,key=self.pick(role)
             if expected and hashlib.sha256(json.dumps((pid,base,model)).encode()).hexdigest()[:20]!=expected:
                 raise ValueError('changed')
             if pid:
+                if no_thinking and "qwen" in model.lower():
+                    prov = self.context.get_provider_by_id(pid)
+                    cfg = getattr(prov, "provider_config", None) if prov else None
+                    direct_base = base or str(getattr(getattr(prov, "client", None), "base_url", "") or "").rstrip("/")
+                    keys = getattr(prov, "api_keys", None) or (cfg.get("key") if isinstance(cfg, dict) else None)
+                    prov_key = getattr(prov, "chosen_api_key", None) or (
+                        keys[0] if isinstance(keys, list) and keys else keys if isinstance(keys, str) else ""
+                    )
+                    if direct_base and isinstance(prov_key, str) and prov_key.strip():
+                        try:
+                            return await asyncio.to_thread(
+                                chat, direct_base, prov_key.strip(), model, prompt, system, images, tokens, True
+                            )
+                        except Exception:
+                            pass
                 kw=dict(chat_provider_id=pid,prompt=prompt,contexts=[],model=model)
                 if system:kw['system_prompt']=system
+                async def generate():
+                    if no_thinking and "qwen" in model.lower():
+                        try:
+                            return await self.context.llm_generate(**kw, max_tokens=tokens, enable_thinking=False)
+                        except Exception:
+                            # Older providers may reject either optional field.
+                            pass
+                    return await self.context.llm_generate(**kw)
+
                 if images:
                     import tempfile
                     with tempfile.TemporaryDirectory() as directory:
@@ -143,16 +170,17 @@ class Routes:
                             path=Path(directory)/f'frame{i}.jpg'
                             path.write_bytes(base64.b64decode(img,validate=True))
                             urls.append(str(path))
-                        result=await self.context.llm_generate(**kw,image_urls=urls)
+                        kw["image_urls"] = urls
+                        result = await generate()
                 else:
-                    result=await self.context.llm_generate(**kw)
+                    result = await generate()
                 return (result.completion_text or '').strip()
-            return await asyncio.to_thread(chat,base,key,model,prompt,system,images,tokens)
+            return await asyncio.to_thread(chat,base,key,model,prompt,system,images,tokens,no_thinking)
         except Exception:
             raise RuntimeError('所选云端模型未配置或调用失败') from None
-    def sync(self,role,prompt,stop,system='',images=(),tokens=512,expected='',timeout=24):
+    def sync(self,role,prompt,stop,system='',images=(),tokens=512,expected='',timeout=24,no_thinking: bool = False):
         if not self.loop or not self.loop.is_running() or stop():raise ValueError('unavailable')
-        f=asyncio.run_coroutine_threadsafe(self.ask(role,prompt,system,images,tokens,expected),self.loop)
+        f=asyncio.run_coroutine_threadsafe(self.ask(role,prompt,system,images,tokens,expected,no_thinking),self.loop)
         try:
             until=time.monotonic()+timeout
             while not stop() and time.monotonic()<until:

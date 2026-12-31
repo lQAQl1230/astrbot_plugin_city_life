@@ -5191,3 +5191,33 @@ body {
   #bay #realgame-app .rg-content { grid-template-columns:repeat(2,minmax(0,1fr)) }
   #bay #realgame-app .rg-content > :first-child, #bay #realgame-app .rg-content > :last-child { grid-column:1/-1 }
 }
+
+#bay #realgame-app .rg-tabs { margin-top:8px }
+#bay #realgame-app:not(.rg-kingdom) .kg-only,
+#bay #realgame-app.rg-kingdom .rg-only,
+#bay #realgame-app [hidden] { display:none !important }
+#bay #realgame-app.rg-kingdom .rg-card { background:#191b20; border-color:#494033 }
+#bay #realgame-app .kg-status { grid-column:1/-1; display:flex; flex-wrap:wrap; gap:6px }
+#bay #realgame-app .kg-status span, #bay #realgame-app .kg-commands button {
+  border:1px solid #655238; border-radius:99px; color:#ffcf87; background:#30291f; padding:5px 9px; font-size:12px
+}
+#bay #realgame-app .kg-tasks button {
+  border:1px solid #3a5f66; border-radius:99px; color:#9de8ef; background:#1c2d33; padding:5px 9px; font-size:12px
+}
+#bay #realgame-app .kg-tasks button:hover { background:#243c44 }
+#bay #realgame-app .kg-summary { display:grid; gap:4px; padding:10px; background:#14161a; border-radius:10px; font-size:13px }
+#bay #realgame-app .kg-summary { gap:12px; overflow-wrap:anywhere; font-variant-numeric:tabular-nums; line-height:1.5 }
+#bay #realgame-app .kg-summary section, #bay #realgame-app .kg-world { display:grid; gap:3px; min-width:0 }
+#bay #realgame-app .kg-world { color:#aab8cb; font-size:12px }
+#bay #realgame-app .kg-goal { font-size:15px; color:#eef5ff }
+#bay #realgame-app .kg-badge { flex:none; padding:2px 8px; border-radius:12px; background:#25303c; color:#becadd }
+#bay #realgame-app .kg-badge[data-state="active"] { color:#67e8e2 }
+#bay #realgame-app .kg-badge[data-state="done"] { color:#8be5a3 }
+#bay #realgame-app .kg-avoid:not(:empty) { border-left:3px solid #fc808a; padding-left:7px; color:#ffa4aa }
+#bay #realgame-app .kg-summary :empty:is(.kg-avoid,.kg-failure) { display:none }
+#bay #realgame-app .kg-events { list-style:none; margin:0; padding:0; font-size:12px; color:#c5d1df }
+#bay #realgame-app .kg-events li[data-status="confirmed"]::before { content:"✓ "; color:#8be5a3 }
+#bay #realgame-app .kg-events li[data-status="failed"], #bay #realgame-app .kg-badge[data-state="stalled"],
+#bay #realgame-app .kg-failure, #bay #realgame-app .kg-reason { color:#ffca77 }
+#bay #realgame-app .kg-reason:empty { display:none }
+#bay #realgame-app.rg-kingdom .rg-content > :last-child { grid-column:auto }

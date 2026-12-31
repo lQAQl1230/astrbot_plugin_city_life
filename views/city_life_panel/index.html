@@ -5,31 +5,33 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f6ef">
   <title>城市生活控制台</title>
-  <link rel="stylesheet" href="style.css?v=5.9.6">
+  <link rel="stylesheet" href="style.css?v=5.10.11">
+  <link rel="stylesheet" href="voice_theme.css?v=5.10.3">
   <link rel="stylesheet" href="tv_theme.css?v=5.2.0-tv6">
-  <script src="api.js?v=5.8b" defer></script>
-  <script src="realworld_map.js?v=5.8b" defer></script>
-  <script src="wallet.js?v=4.6.0-b2" defer></script>
-  <script src="map_layers.js?v=4.6.0-b2" defer></script>
-  <script src="tavern_ui.js?v=5.7.0" defer></script>
-  <script src="trpg_ui.js?v=5.7.0" defer></script>
-  <script src="tv_assets.js?v=5.2.0-tv1" defer></script>
-  <script src="tv_ui.js?v=5.7.0" defer></script>
+  <script src="api.js?v=5.10.4" defer></script>
+  <script src="realworld_map.js?v=5.10.4" defer></script>
+  <script src="wallet.js?v=5.10.4" defer></script>
+  <script src="map_layers.js?v=5.10.4" defer></script>
+  <script src="tavern_ui.js?v=5.10.4" defer></script>
+  <script src="trpg_ui.js?v=5.10.4" defer></script>
+  <script src="tv_assets.js?v=5.10.4" defer></script>
+  <script src="tv_ui.js?v=5.10.4" defer></script>
   <link rel="stylesheet" href="draw_theme.css?v=5.7.0-d4">
-  <script src="draw_ui.js?v=5.7.0" defer></script>
+  <script src="draw_ui.js?v=5.10.4" defer></script>
   <link rel="stylesheet" href="creator_theme.css?v=5.7.0">
-  <script src="creator_ui.js?v=5.7.0" defer></script>
+  <script src="creator_ui.js?v=5.10.4" defer></script>
   <link rel="stylesheet" href="presence_theme.css?v=5.9.0-final">
-  <script src="presence_ui.js?v=5.9.0-final" defer></script>
+  <script src="presence_ui.js?v=5.10.4" defer></script>
   <link rel="stylesheet" href="open_reader_theme.css?v=5.7.0-r1">
-  <script src="open_reader_ui.js?v=5.7.0" defer></script>
+  <script src="open_reader_ui.js?v=5.10.4" defer></script>
   <link rel="stylesheet" href="api_center_theme.css?v=5.8c">
-  <script src="api_center_ui.js?v=5.8c" defer></script>
-  <script src="app.js?v=5.9.6" defer></script>
-  <script src="comic_ui.js?v=5.0.3" defer></script>
-  <script src="starpost_ui.js?v=5.0.3" defer></script>
+  <script src="api_center_ui.js?v=5.10.4" defer></script>
+  <script src="voice_ui.js?v=5.10.4" defer></script>
+  <script src="app.js?v=5.10.11" defer></script>
+  <script src="comic_ui.js?v=5.10.4" defer></script>
+  <script src="starpost_ui.js?v=5.10.4" defer></script>
   <link rel="stylesheet" href="sticker_theme.css?v=5.4.0-s3">
-  <script src="sticker_ui.js?v=5.7.0" defer></script>
+  <script src="sticker_ui.js?v=5.10.4" defer></script>
 </head>
 <body>
   <main class="app-shell">
@@ -337,6 +339,7 @@
               </div>
             </details>
             <div id="phone-scene">
+              <section data-view="voice" id="voice-app" class="bay-away" aria-label="语音中心"></section>
               <section data-view="stickers" id="sticker-app" class="bay-away" aria-label="表情包"></section>
               <section data-view="presence" id="presence-app" class="bay-away" aria-label="主人投屏"></section>
               <section data-view="openread" id="openread-app" class="bay-away" aria-label="开放网页阅读"></section>
@@ -818,7 +821,87 @@
             <section id="pc-stocks-box" aria-label="星市虚拟证券模拟盘"></section>
             <section id="draw-app" class="draw-app" aria-label="灵感画室"></section>
             <section id="creator-app" class="creator-app" aria-label="创作工坊"></section>
-            <section id="realgame-app" class="realgame-app" aria-label="同席 · 真实游戏"></section>
+            <section id="realgame-app" class="realgame-app" aria-label="同席 · 真实游戏">
+    <div class="rg-row"><strong>同席 · 真实游戏</strong><span class="rg-mode">连接中</span>
+      <button type="button" data-rg="refresh">刷新</button></div>
+    <div class="rg-notice" role="status"></div>
+    <div class="rg-pair rg-tabs" role="group" aria-label="选择真实游戏">
+      <button type="button" data-rg="select_game" data-game="buckshot_roulette">恶魔轮盘</button>
+      <button type="button" data-rg="select_game" data-game="kingdom_two_crowns">王国：两位君主</button>
+    </div>
+    <div class="rg-content" hidden>
+      <div class="kg-only kg-status" role="status"><span></span><span></span><span></span><span></span></div>
+      <div class="rg-pair rg-only">
+        <div class="rg-card rg-game"><b></b><small></small><span class="rg-path"></span><span class="rg-mod"></span></div>
+        <div class="rg-card rg-game"><b></b><small></small><span class="rg-path"></span><span>本地双人分屏合作</span></div>
+      </div>
+      <div class="rg-card">
+        <div class="rg-row"><b class="rg-duel"></b><span class="rg-online rg-only" style="border-radius:99px;background:#35465d;padding:4px 10px"></span></div>
+        <div class="rg-pair" role="group" aria-label="对局模式">
+          <button type="button" data-rg="human_vs_pet">我 vs 桌宠</button>
+          <button type="button" data-rg="pet_vs_pet">双宠互玩围观</button>
+        </div>
+        <div class="rg-pair" role="group" aria-label="对局话术频率">
+          <button type="button" data-rg="speech_normal">正常游戏模式（一半回复）</button>
+          <button type="button" data-rg="speech_chatty">话痨模式（每步都回）</button>
+        </div>
+        <div class="rg-challenger" hidden><b class="rg-player-label">挑战者 P1</b>
+          <div class="rg-four rg-players" role="group" aria-label="挑战者 P1"></div>
+        </div>
+        <b class="rg-dealer"></b>
+        <div class="rg-four rg-seats" role="group" aria-label="庄家席位"></div>
+        <div class="rg-pair">
+          <button type="button" role="switch" data-rg="voice">联动语音播报（跟随手机语音 App）</button>
+          <button type="button" data-rg="kingdom_launch" class="kg-only">启动游戏</button>
+          <button type="button" data-rg="kingdom_start" class="kg-only rg-launch">开始接管</button>
+          <button type="button" data-rg="kingdom_stop" class="kg-only rg-launch">一键急停</button>
+          <button type="button" data-rg="kingdom_config" class="kg-only" aria-pressed="true" title="自主模式定期发送桌宠分屏画面给视觉模型，仅听指挥时只在自由对话时看屏">自主看屏共玩</button>
+          <button type="button" data-rg="kingdom_seat" class="kg-only" title="开局前切换桌宠操控下屏 H/K/J（主人用 WASD/方向键）或上屏 WASD/方向键">桌宠：下屏·H/K/J（你用WASD/方向键）</button>
+          <button type="button" data-rg="kingdom_probe" class="kg-only">刷新探测</button>
+          <button class="rg-only" type="button" role="switch" data-rg="toggle_takeover">桌宠接管庄家</button>
+          <button class="rg-only" type="button" role="switch" data-rg="bubble">联动 Coopanion 气泡</button>
+
+          <button class="rg-only" type="button" data-rg="overlay"></button>
+          <button type="button" class="rg-launch rg-only" data-rg="launch_game">无损启动《恶魔轮盘》</button>
+          <button class="rg-only" type="button" role="switch" data-rg="idle_autoplay">离开电脑自动互玩一局（完局自动关）</button>
+          <button class="rg-only" type="button" data-rg="launch_auto_match">试跑自动互玩一局并关游戏</button>
+          <button class="rg-only" type="button" data-rg="simulate_turn">一键模拟一回合自测</button>
+          <button class="rg-only" type="button" data-rg="mod"></button>
+        </div>
+        <small class="rg-auto-status rg-only"></small>
+        <small class="kg-only">推荐无边框窗口和本地双人分屏。切屏即松键，ESC 急停。请在游戏前景用语音指挥，或用另一台设备点按。</small>
+        <small class="kg-only kg-reason" role="status"></small>
+      </div>
+      <div class="rg-card">
+        <div class="kg-only kg-summary">
+          <section aria-label="任务单">
+            <div class="rg-row"><strong class="kg-goal"></strong><span class="kg-badge"></span></div>
+            <span class="kg-avoid"></span><span class="kg-budget"></span><small class="kg-failure"></small>
+          </section>
+          <section aria-label="思考与观察">
+            <div class="kg-thought"></div><div class="kg-observation"></div><small class="kg-routes"></small>
+            <div class="kg-world"><span></span><span></span><span></span></div>
+          </section>
+          <section aria-label="事件账本">
+            <strong class="kg-counts"></strong><ol class="kg-events"></ol>
+          </section>
+        </div>
+        <div class="kg-only rg-four kg-commands" role="group" aria-label="快捷战术"></div>
+        <div class="kg-only rg-four kg-tasks" role="group" aria-label="指定任务"></div>
+        <div class="rg-row rg-only"><b>实时牌桌</b><span class="rg-shell"></span></div>
+        <div class="rg-four rg-board rg-only"></div>
+        <div class="rg-row"><b class="rg-chat-title">对局聊天</b><button type="button" data-rg="clear_log">清空聊天记录</button></div>
+        <div class="rg-log" tabindex="0" aria-label="聊天记录"></div>
+        <div class="rg-compose">
+          <input class="rg-chat-input" placeholder="对牌桌上的她说句话，回车发送…" aria-label="对局聊天内容" autocomplete="off">
+          <button type="button" data-rg="owner_chat">发送</button>
+        </div>
+      </div>
+      <div class="rg-card rg-only"><b>最近共同对局记忆</b>
+        <div class="rg-log rg-history" tabindex="0" aria-label="最近共同对局记忆"></div></div>
+      <div class="rg-card rg-only"><div class="rg-row"><b>累计战绩</b><strong class="rg-owner-wins"></strong><small>胜 / 负 / 回合</small></div>
+        <div class="rg-four rg-stats"></div></div>
+    </div></section>
             <section id="tavern-app" class="tavern-app" aria-label="迷你酒馆">
               <div class="tavern-row">
                 <strong class="tavern-brand">迷你酒馆 <small>MINI TAVERN</small></strong>

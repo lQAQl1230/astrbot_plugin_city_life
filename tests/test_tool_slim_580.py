@@ -47,7 +47,7 @@ def registered_tools():
             assert all(p["type"] in ("string", "boolean", "number") for p in props.values())
             tools.append(NS(name=name, description=doc.description.strip(),
                             parameters=dict(type="object", properties=props)))
-    assert len(tools) == len(tool_policy.ALL_TOOLS) == 15
+    assert len(tools) == len(tool_policy.ALL_TOOLS) == 17
     assert {t.name for t in tools} == tool_policy.ALL_TOOLS
     return tools
 
@@ -184,20 +184,20 @@ def test_real_game_flags_and_panel(plugin, tmp_path):
     tavern.respond_invite(db, invite["invite_id"], "hajimi", False)
     assert mounted(plugin) == CORE
     engine.update_panel_settings({"tool_mount_mode": "all"})
-    assert mounted(plugin) == tool_policy.ALL_TOOLS
+    assert mounted(plugin) == tool_policy.ALL_TOOLS - tool_policy.VOICE_TOOLS
     engine.update_panel_settings({"tool_mount_mode": "slim"})
     assert mounted(plugin) == CORE
 
 
 def test_all_and_disabled_tools(plugin):
     plugin.config["tool_mount_mode"] = "all"
-    assert mounted(plugin) == tool_policy.ALL_TOOLS
+    assert mounted(plugin) == tool_policy.ALL_TOOLS - tool_policy.VOICE_TOOLS
     source = NS(tools=[t for t in registered_tools() if t.name not in {TRAVEL, "city_life_deliver_gift"}])
     next(t for t in source.tools if t.name == BANK).active = False
-    assert mounted(plugin, "旅行还款", source=source) == tool_policy.ALL_TOOLS - {
+    assert mounted(plugin, "旅行还款", source=source) == tool_policy.ALL_TOOLS - tool_policy.VOICE_TOOLS - {
         TRAVEL, BANK, "city_life_deliver_gift",
     }
-    assert len(source.tools) == 13
+    assert len(source.tools) == 15
     plugin.config.clear()
     assert mounted(plugin, "旅行还款", source=source) == CORE - {"city_life_deliver_gift"}
 

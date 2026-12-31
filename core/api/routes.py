@@ -64,6 +64,10 @@ register("state", "POST", "/api/v2/presence/couse/decide", places.presence, limi
 register("state", "POST", "/api/v2/presence/couse/complete", places.presence, limit=4096, access="local")
 register("state", "GET POST", "/api/v2/owner/state", places.phase3)
 register("state", "POST", "/api/v2/digital", places.digital)
+register("state", "GET", "/api/v2/voice/stt/state", places.voice)
+register("state", "POST", "/api/v2/voice/stt/action", places.voice, body="json", limit=6 * 1024 * 1024)
+register("state", "GET", "/api/v2/voice/state /api/v2/voice/audio/{clip_id}", places.voice)
+register("state", "POST", "/api/v2/voice/action", places.voice, body="json", limit=65536)
 register("state", "GET", "/api/v2/real-game/state", places.real_game)
 register("state", "POST", "/api/v2/real-game/action", places.real_game, body="json", limit=16384)
 register("state", "POST", "/api/v2/real-game/buckshot/decide /api/v2/real-game/buckshot/event",

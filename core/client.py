@@ -12,7 +12,7 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from . import stickers
+from . import stickers, voice_hub
 from .engine import CityLifeEngine
 from .owner_observer import observation_fields
 
@@ -293,6 +293,28 @@ class EngineGateway:
                     continue
                 raise
         raise RuntimeError("v2 server identity mismatch")
+
+    def voice_action(self, data):
+        if self.engine is not None:
+            result = voice_hub.handle_action(self.engine, data)
+            if data["action"] == "pet_control":
+                return None
+            return voice_hub.read_audio(self.engine, result["id"])[0]
+        if voice_hub.legacy_detected():
+            state = self._http_get("/api/v2/voice/state").get("data", {})
+            if not state.get("takeover_legacy_voice_switch"):
+                raise voice_hub.VoiceError("旧语音插件正在接管")
+        result = self._v2_post("/api/v2/voice/action", data, timeout=210)["data"]
+        if data["action"] == "pet_control":
+            return None
+        clip = result["id"]
+        if len(clip) != 32 or any(c not in "0123456789abcdef" for c in clip):
+            raise ValueError("invalid clip")
+        with urllib.request.urlopen(f"{self.remote_url}/api/v2/voice/audio/{clip}", timeout=15) as res:
+            raw = res.read(voice_hub.MAX_BYTES + 1)
+            if not raw or len(raw) > voice_hub.MAX_BYTES or res.headers.get_content_type() not in ("audio/mpeg", "audio/wav"):
+                raise ValueError("invalid audio")
+            return raw
 
     def sticker_state(self, character_id: str) -> dict[str, Any]:
         if self.engine is not None:

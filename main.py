@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 import random
 import time
@@ -14,6 +15,7 @@ from typing import Any
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.event import AstrMessageEvent, MessageChain, filter
 from astrbot.api.event.filter import PermissionType
+import astrbot.api.message_components as Comp
 from astrbot.api.message_components import Image, Plain
 from astrbot.api.provider import ProviderRequest
 from astrbot.api.star import Context, Star, StarTools, register
@@ -24,14 +26,14 @@ from .core.place_service import PlaceService
 from .core.engine import CityLifeEngine
 from .core.models import ALLOWED_MEMORY_CLASSES, now_in_tz
 from .core.server import CityLifeHTTPServer
-from .core import local_peers, real_game, social, stickers, tool_policy
+from .core import local_peers, real_game, social, stickers, tool_policy, voice_hub, voice_stt
 
 
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "城市生活 5.9.1 · 投屏「借电脑」空闲协同、虚拟电脑「同席 · 真实游戏」（《恶魔轮盘》无损适配、Steam 全盘自动探测与情绪记忆 1.7 联动）、虚拟 QQ 升级与观影修复",
-    "5.9.1",
+    "城市生活 5.10.0 · 手机语音中心 · 投屏「借电脑」空闲协同、虚拟电脑「同席 · 真实游戏」（《恶魔轮盘》无损适配、Steam 全盘自动探测与情绪记忆 1.7 联动）、虚拟 QQ 升级与观影修复",
+    "5.10.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -250,6 +252,7 @@ class CityLifePlugin(Star):
             await asyncio.gather(watch,return_exceptions=True)
         if self.engine is not None:
             try:
+                await asyncio.to_thread(voice_stt.shutdown, self.engine)
                 await asyncio.to_thread(real_game.shutdown, self.engine)
             except Exception:
                 logger.exception("CityLife 真实游戏清理失败")
@@ -746,6 +749,77 @@ class CityLifePlugin(Star):
         except Exception:
             logger.debug("已跳过 QQ 图片收录")
 
+    @staticmethod
+    def _voice_scene(event):
+        platform = str(getattr(event, "get_platform_name", lambda: "")()).lower()
+        if platform in ("aiocqhttp", "qq_official", "onebot", "qq"):
+            return "real_qq"
+        return "real_chat" if event.is_private_chat() else None
+
+    async def _voice_action(self, event, action, **fields):
+        scene = self._voice_scene(event)
+        if not scene:
+            raise voice_hub.VoiceError("当前会话不支持语音")
+        cid = str(self._cfg("character_id", "hajimi")).strip()
+        data = dict(action=action, cid=cid, scene=scene, **fields)
+        return await asyncio.to_thread(self.gateway.voice_action, data)
+
+    @filter.llm_tool(name="city_life_voice_control")
+    async def city_life_voice_control(self, event: AstrMessageEvent, enabled: bool) -> str:
+        """只切换自己角色的麦克风。
+
+        Args:
+            enabled(boolean): 开麦传 true，关麦传 false。
+        """
+        try:
+            await self._voice_action(event, "pet_control", enabled=enabled)
+            return "已开麦" if enabled else "已关麦"
+        except voice_hub.VoiceError as exc:
+            return str(exc)
+        except Exception:
+            return "麦克风暂不可用"
+
+    @filter.llm_tool(name="city_life_speak_voice")
+    async def city_life_speak_voice(self, event: AstrMessageEvent, text: str) -> str:
+        """向当前会话发送一句语音，同一轮只发送一次。
+
+        Args:
+            text(string): 需要朗读的台词，最多 500 字。
+        """
+        if getattr(event, "_city_voice_claimed", False):
+            return "本轮已处理语音"
+        event._city_voice_claimed = True
+        try:
+            audio = await self._voice_action(event, "pet_speak", text=text)
+            record = Comp.Record.fromBase64(base64.b64encode(audio).decode("ascii"))
+            await event.send(event.chain_result([record]))
+            return "语音已发送"
+        except voice_hub.VoiceError as exc:
+            return str(exc)
+        except Exception:
+            return "语音发送失败，请用文字回复"
+
+    @filter.on_decorating_result(priority=100)
+    async def city_voice_decorate(self, event: AstrMessageEvent):
+        try:
+            result = event.get_result()
+            if not result or not result.chain or any(isinstance(c, Comp.Record) for c in result.chain):
+                return
+            parts = [c for c in result.chain if isinstance(c, Plain)]
+            reply = "".join(c.text for c in parts)
+            marker = voice_hub.MARKER
+            if not (marker.search(event.get_message_str() or "") or marker.search(reply)):
+                return
+            text = marker.sub("", reply).strip()
+            if not text or getattr(event, "_city_voice_claimed", False):
+                return
+            event._city_voice_claimed = True
+            audio = await self._voice_action(event, "chat", text=text)
+            record = Comp.Record.fromBase64(base64.b64encode(audio).decode("ascii"))
+            result.chain = [record] + [c for c in result.chain if not isinstance(c, Plain)]
+        except Exception:
+            logger.debug("语音未接管，保留原回复")
+
     @filter.on_decorating_result()
     async def city_sticker_decorate(self, event: AstrMessageEvent):
         try:
@@ -871,6 +945,16 @@ class CityLifePlugin(Star):
             self._context_warning("表情提示")
         tools = getattr(req, "func_tool", None)
         if tools is not None:
+            context = state.get("tool_context")
+            context = dict(context) if isinstance(context, dict) else {}
+            if self.engine is not None and "voice_tools_enabled" not in context:
+                try:
+                    context["voice_tools_enabled"] = await asyncio.to_thread(voice_hub.tools_enabled, self.engine)
+                except Exception:
+                    context["voice_tools_enabled"] = False
+            if not self._voice_scene(event) or (voice_hub.legacy_detected() and not context.get("takeover_legacy_voice_switch")):
+                context["voice_tools_enabled"] = False
+            state = dict(state, tool_context=context)
             allowed = tool_policy.allowed_tools(
                 message, owner_private=owner_private, embedded=self.engine is not None,
                 state=state, album=album, config=self.config or {},

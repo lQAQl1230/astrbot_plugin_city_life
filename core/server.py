@@ -277,6 +277,8 @@ class CityLifeHTTPServer:
     def start(self) -> None:
         if self._httpd is not None:
             return
+        from . import voice_stt
+        voice_stt.startup(self.engine)
         self._loop_thread = threading.Thread(
             target=self._loop.run_forever, name="city-life-async-loop", daemon=True
         )
@@ -1103,6 +1105,8 @@ class CityLifeHTTPServer:
         self._creator_thread.start()
 
     def stop(self) -> None:
+        from . import voice_stt
+        voice_stt.shutdown(self.engine)
         if hasattr(self, "_presence_stop"):
             self._presence_stop.set()
             self._presence_thread.join(timeout=2)

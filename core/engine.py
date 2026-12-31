@@ -2845,12 +2845,13 @@ class CityLifeEngine:
 
     def _tool_context(self, character_id, settings):
         """随现有状态传送开关和角色标记，远程实例无需再请求面板或游戏数据。"""
-        from . import tavern, trpg
+        from . import tavern, trpg, voice_hub
 
         flags = {key: settings[key] for key in (
             "tool_mount_mode", "enable_owner_observation", "enable_ai_autonomy",
         )}
         try:
+            flags.update(voice_hub.tool_context(self))
             with self.storage._connect() as conn:
                 flags["trpg_active"] = trpg.has_active_session(conn, character_id)
                 flags["tavern_pending"] = tavern.has_pending_invite(conn, character_id)

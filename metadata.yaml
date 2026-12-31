@@ -1,8 +1,8 @@
 name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
-desc: 城市生活 5.9.0：新增投屏「借电脑」空闲协同实验台（淡蓝独立光标 + ESC/移动鼠标即刻交还 + 沙盒画板/便签/音乐屋 AI 自主交互）、虚拟电脑「同席 · 真实游戏」无损适配器（首款适配《恶魔轮盘》：我 vs 桌宠 / 双宠互玩围观 / 全自动入局签字 / 离开电脑自动互玩一局并完局关游戏 / 双向记忆与 Coopanion 气泡语音联动）、虚拟 QQ 聊天质量升级与自定义每日私聊上限、以及观影与真实导入地图首页 POI 修复。
+desc: 城市生活 5.10.0：新增虚拟手机独立「语音」App 与四后端语音中心（本地 GPT-SoVITS / 远程 / Edge / 关闭 + 显存防冲突与本机扬声器直出）、离线双向语音对讲与全局按键说话（CPU FunASR Paraformer + Win32 原生录音 + OpenAI/浏览器兜底）、以及虚拟电脑「同席 · 真实游戏」升级（《恶魔轮盘》普通/话痨模式与语音播报、新增第二款适配《王国：两位君主》人宠双屏共玩——统筹大脑 + 960×216 高清视觉手 + 营火/森林营地像素锚点 + 面板一键任务指派 + 晨钟日出与血月撤退保护）。
 author: QAQ
-version: 5.9.1
+version: 5.10.0
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel

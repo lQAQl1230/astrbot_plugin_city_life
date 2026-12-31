@@ -12,7 +12,8 @@ CORE_TOOLS = frozenset({
 })
 TRPG_TOOLS = frozenset({"city_life_trpg_author", "city_life_trpg_invite"})
 TAVERN_TOOLS = frozenset({"city_life_tavern_author", "city_life_tavern_invite"})
-DYNAMIC_TOOLS = TRPG_TOOLS | TAVERN_TOOLS | {
+VOICE_TOOLS = frozenset({"city_life_voice_control", "city_life_speak_voice"})
+DYNAMIC_TOOLS = VOICE_TOOLS | TRPG_TOOLS | TAVERN_TOOLS | {
     "city_life_update_owner_state", "city_life_send_sticker", "city_life_review_tomorrow_plan",
     "city_life_bank_action", "city_life_career_action", "city_life_travel_action",
 }
@@ -40,15 +41,16 @@ def allowed_tools(message: str, *, owner_private: bool, embedded: bool, state: d
     """复用本轮状态。旧主实例缺少 tool_context 时仍可按本机配置和消息筛选。"""
     state = _mapping(state)
     context = _mapping(state.get("tool_context"))
+    voice = VOICE_TOOLS if context.get("voice_tools_enabled") is True else frozenset()
     if context.get("tool_mount_mode", config.get("tool_mount_mode")) == "all":
-        return ALL_TOOLS
+        return (ALL_TOOLS - VOICE_TOOLS) | voice
 
     text = message.casefold()
 
     def mentions(*words):
         return any(word in text for word in words)
 
-    allowed = set(CORE_TOOLS)
+    allowed = set(CORE_TOOLS | voice)
     if (owner_private and config.get("enable_owner_observation", True) is True
             and context.get("enable_owner_observation", True) is True):
         allowed.add("city_life_update_owner_state")
