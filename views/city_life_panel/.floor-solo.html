@@ -1,0 +1,47 @@
+﻿<!DOCTYPE html><meta charset="UTF-8"><link rel="stylesheet" href="style.css"><body><pre id="out">begin</pre><div id="tab-home"></div>
+<script src="vendor/three.min.js"></script><script src="home_layout.js"></script><script src="home_adapter.js"></script><script src="home_companion.js"></script><script src="home_renderer.js"></script><script src="home_scene.js"></script>
+<script>
+const log=(...a)=>out.textContent+=a.join(" ")+"\n",check=(b,msg)=>{if(!b)throw Error(msg)};
+try {
+let api,scene,cam,inv,err;
+const create=CityLifeHomeRenderer.create;
+CityLifeHomeRenderer.create=(...args)=>api=create(...args);
+const render=THREE.WebGLRenderer;
+THREE.WebGLRenderer=class extends render {constructor(opts){super(opts);const draw=this.render;this.render=(s,c)=>{scene=s;cam=c;draw(s,c)}}}
+const zones=['living_room','study','kitchen','balcony','bathroom'],keys=['sofa','desk','island','railing','tub'];
+const data={hub:{members:Object.fromEntries(zones.map((zone_id,i)=>['p'+i,{is_home:true,zone_id}])),public_zones:Object.fromEntries(zones.map(z=>[z,{items:Array.from({length:7},()=>({name:'test'}))}]))}};
+const ui=CityLifeHomeScene,host=document.getElementById('tab-home');
+ui.mount(host,{onInviteToZone:(...args)=>inv=args,onFallback2d:e=>{err=e}});
+ui.update(data);check(!err,err);
+const all=q=>[...host.querySelectorAll(q)],press=t=>all('button').find(b=>b.textContent===t).click();
+const pills=all('.home-floor-pills button'),invites=all('.home-invites button');
+check(invites.length===5 && invites[0].disabled,'invites');
+for(let i=0;i<5;i++){invites[i].onclick();check(inv[1]===zones[i] && CityLifeHomeCompanion.classifyActivity({roomId:inv[1],activity:inv[2]}).anchorKey===keys[i],inv)}
+log("invite widths",invites.map(b=>b.clientWidth+'/'+b.scrollWidth));
+const model=CityLifeHomeAdapter.normalize(data);
+const canvas=host.querySelector('canvas');
+api.resize(800,560);
+for(let n of [0,1,2,3,1]){
+ pills[n].click();check(api.getFloorFilter()===(n||"all"),'filter');
+ const limit=n||3;
+ api.render(.2);api.render(.2);
+ api.setCamera('overview');
+ const res=api.render(.1);
+ log(n,res.anchors.map(a=>a.cid),res.overflowMarkers.map(m=>m.room),res.stats.drawCalls);
+ check(res.anchors.length===[5,3,4,5][n],'labels');
+ check(res.overflowMarkers.length===[5,3,4,5][n],'markers');
+ let count=0;
+ for(let x=100;x<750;x+=60)for(let y=90;y<500;y+=50){
+ const h=api.pick(x,y);if(!h)continue;
+ count++;check((h.floor||model.rooms[h.room].floor)<=limit,JSON.stringify(h))}
+ check(count>5,'pick');
+}
+ui.update({...data});check(api.getFloorFilter()===1,"refresh");
+press('二层书房');check(api.getFloorFilter()===2,'study');press('三层洗漱');check(api.getFloorFilter()===3,'bathroom');
+pills[1].click();
+ui.update({hub:{members:{p0:{is_home:false}}}});
+check(!err && !all('.home-invites').length && api.getFloorFilter()===1,'away');
+api.render(.2);
+ui.destroy();log("PASS")
+}catch(e){log(e.stack)}
+</script>

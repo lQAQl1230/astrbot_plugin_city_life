@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="theme-color" content="#f3f6ef">
   <title>城市生活控制台</title>
-  <link rel="stylesheet" href="style.css?v=5.10.11">
+  <link rel="stylesheet" href="style.css?v=5.11.0">
   <link rel="stylesheet" href="voice_theme.css?v=5.10.3">
   <link rel="stylesheet" href="tv_theme.css?v=5.2.0-tv6">
   <script src="api.js?v=5.10.4" defer></script>
@@ -27,7 +27,15 @@
   <link rel="stylesheet" href="api_center_theme.css?v=5.8c">
   <script src="api_center_ui.js?v=5.10.4" defer></script>
   <script src="voice_ui.js?v=5.10.4" defer></script>
-  <script src="app.js?v=5.10.11" defer></script>
+  <script src="vendor/three.min.js?v=0.147.0" defer></script>
+  <script src="home_layout.js?v=5.11.0" defer></script>
+  <script src="home_adapter.js?v=5.11.0" defer></script>
+  <script src="home_companion.js?v=5.11.0" defer></script>
+  <script src="home_registry.js?v=5.11.0" defer></script>
+  <script src="home_owner.js?v=5.11.0" defer></script>
+  <script src="home_renderer.js?v=5.11.0" defer></script>
+  <script src="home_scene.js?v=5.11.0" defer></script>
+  <script src="app.js?v=5.11.0" defer></script>
   <script src="comic_ui.js?v=5.10.4" defer></script>
   <script src="starpost_ui.js?v=5.10.4" defer></script>
   <link rel="stylesheet" href="sticker_theme.css?v=5.4.0-s3">
@@ -55,6 +63,7 @@
     </header>
 
     <div id="widget-content">
+      <button id="return-home" type="button" hidden>🏠 回到小窝</button>
       <nav class="life-nav" aria-label="城市生活一级入口">
         <button type="button" class="life-nav-btn is-active" data-group="city" aria-pressed="true">城市</button>
         <button type="button" class="life-nav-btn" data-group="today" aria-pressed="false">今日</button>

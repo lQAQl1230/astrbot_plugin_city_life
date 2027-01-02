@@ -675,6 +675,14 @@ class CityLifeHTTPServer:
                 ))
                 self._send_json(200, {"ok": True, **result})
 
+            def _post_home_quick_chat(self, parsed, data):
+                result = self._run(server.phase2.home.quick_chat(
+                    data.get("character_id"), data.get("message"),
+                    llm_fn=career_llm_fn, speak=data.get("speak") is True,
+                    history=data.get("history") if isinstance(data.get("history"), list) else None,
+                    request_id=data.get("request_id", "")))
+                self.reply(200, result)
+
             def _post_plan_reject(self, parsed, data):
                 ok, message, plan = self._run(engine.reject_tomorrow_plan(
                     str(data.get("character_id", "hajimi")), str(data.get("feedback", "")),
@@ -995,12 +1003,16 @@ class CityLifeHTTPServer:
                 if not item_id:
                     raise ValueError("缺少家具 item_id")
                 owner_id = str(data.get("owner_id") or "").strip()
+                if not owner_id and zone_id.startswith("bedroom:"):
+                    owner_id = zone_id[8:]
                 raw_placed = data.get("placed", True)
                 if isinstance(raw_placed, str):
                     placed_val = raw_placed.strip().lower() in {"1", "true", "yes"}
                 else:
                     placed_val = bool(raw_placed)
                 member_ids = [c["character_id"] for c in engine.list_characters()]
+                if zone_id.startswith("bedroom:") and zone_id[8:] not in {*member_ids, "owner"}:
+                    raise ValueError("未知卧室")
                 with engine.storage._connect(immediate=True) as conn:
                     if action == "toggle":
                         toggle_furniture(conn, zone_id, item_id, placed_val)

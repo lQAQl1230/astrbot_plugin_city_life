@@ -119,6 +119,15 @@ def schedule_work_shift(
     )
 
 
+def planning_weather(weather: WeatherSnapshot, *, hour=None) -> str:
+    summary = weather.summary_text(hour=hour)
+    if weather.temp_min_c <= 5:
+        summary += "。天气偏冷，出门记得多添件外套保暖"
+    if weather.temp_max_c >= 33:
+        summary += "。天气偏热，出门记得注意防晒补水"
+    return summary
+
+
 def schedule_travel_blocks(
     plan: DailyPlan, city_map: CityMap, trip: TravelTrip, tz_name: str,
 ) -> list[PlanBlock]:
@@ -167,6 +176,31 @@ def schedule_travel_blocks(
         start = max(day, parse_iso_dt(start_at, tz_name))
         end = min(day_end, parse_iso_dt(end_at, tz_name))
         if start >= end:
+            continue
+        if phase == "visit" and end - start >= timedelta(hours=6):
+            afternoon = f"下午慢游{destination_name}街头巷尾"
+            if souvenir:
+                afternoon += f"，可以留意当地纪念品：{souvenir}"
+            periods = (
+                (510, "sleep", "在当地住处睡个好觉，养足精神"),
+                (750, "morning", f"上午逛逛{attraction}，感受当地清晨气息，当地天气：{weather}"),
+                (1080, "afternoon", afternoon),
+                (1350, "evening", f"晚上品尝{destination_name}当地特色小吃、看看夜色"),
+                (1440, "rest", "回到住处洗漱休息，整理今日旅行照片"),
+            )
+            cursor = start
+            for minute, key, description in periods:
+                stop = min(end, day + timedelta(minutes=minute))
+                if stop <= cursor:
+                    continue
+                indoor = key in ("sleep", "rest")
+                blocks.append(PlanBlock(
+                    f"travel:{trip.trip_id}:{plan.date}:visit:{key}", cursor.isoformat(),
+                    stop.isoformat(), poi_id, destination_name + "住处" if indoor else name,
+                    indoor, description, block_kind="travel", trip_id=trip.trip_id,
+                    is_highlight=not indoor, scene_hint_en="quiet hotel bedroom" if indoor else visit_scene,
+                ))
+                cursor = stop
             continue
         if transit:
             activity += f"（全程 {trip.transit_hours:g} 小时，预计 {end_at[11:16]} 抵达）"
@@ -526,7 +560,9 @@ def _build_deterministic_schedule(
             activity = (
                 "刚睡醒磨蹭着吃点早饭、看看天气"
                 if idx == 1
-                else rng.choice(["在家窝着摸鱼、听歌发呆", "回来整理桌面、喝杯热饮", "歇着翻手机、写几行随想"])
+                else rng.choice(["在家窝着摸鱼、听歌发呆", "回来整理桌面、喝杯热饮", "歇着翻手机、写几行随想",
+                                 "在二层共享书房翻书、整理笔记", "在一楼餐厨中岛煮碗热汤、泡杯热饮"]
+                                + (["在三层洗漱间泡泡澡、做个睡前护肤"] if start_dt.hour >= 20 else []))
             )
             mood = rng.choice(["慵懒", "安稳", "放松"])
         elif next_poi.category in TRANSIT_CATEGORIES:
@@ -654,7 +690,7 @@ async def generate_daily_plan(
         prompt = (
             f"请为角色【{profile.display_name}】规划 {target_date} 的城市生活剧本。\n"
             f"角色作息：{profile.wake_hour}:00 起床 ~ {profile.sleep_hour}:00 休息，性格：{profile.persona_summary}\n"
-            f"当天天气：{weather.summary_text()}（恶劣/下雨天少排室外）\n"
+            f"当天天气：{planning_weather(weather)}（恶劣/下雨天少排室外）\n"
             + mood_line
             + (festival_hint + "\n" if festival_hint else "")
             + (f"职业与梦想近况：{career_summary}\n" if career_summary else "")
@@ -743,7 +779,7 @@ async def generate_daily_plan(
     plan = DailyPlan(
         character_id=profile.character_id,
         date=target_date,
-        weather_summary=weather.summary_text(),
+        weather_summary=planning_weather(weather),
         blocks=blocks,
         reject_round=reject_round,
         review_feedback=feedback,
@@ -1153,7 +1189,7 @@ def adapt_plan_to_weather(
             block.scene_hint_en = target.scene_anchor_en
             indoor_activity = {
                 "cafe": "喝杯热饮、听歌歇歇", "bookstore": "翻翻书、找点灵感",
-                "mall": "逛逛室内店铺", "home": "在家听雨、整理小窝",
+                "mall": "逛逛室内店铺", "home": "去二层外挑小书吧听雨发呆",
             }.get(target.category, "在室内自在安排")
             block.activity = f"因天气转为{weather.condition}，在{target.name}{indoor_activity}"
             block.status = "modified"
@@ -1175,7 +1211,7 @@ def adapt_plan_to_weather(
     if not changes:
         return False, "没有需要改动的室外行程", plan, set()
     updated.blocks = result
-    updated.weather_summary = weather.summary_text()
+    updated.weather_summary = planning_weather(weather)
     updated.replan_count += 1
     message = (f"今天改室内了：因天气转为【{weather.condition}】，"
                + "；".join(changes) + "。如果不合适可以在聊天里直接让我改。")

@@ -1,0 +1,205 @@
+{
+  "version": "5.16.0",
+  "companions": {
+    "dafeiyu": {
+      "walk": {
+        "file": "walk.png",
+        "frames": 2,
+        "fps": 4.2
+      },
+      "sleep": {
+        "file": "sleep.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "sit": {
+        "file": "sit.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "study": {
+        "file": "study.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "bath": {
+        "file": "bath.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "wash": {
+        "file": "wash.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "cook": {
+        "file": "cook.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "happy": {
+        "file": "happy.png",
+        "frames": 1,
+        "fps": 0
+      }
+    },
+    "hajimi": {
+      "walk": {
+        "file": "walk.png",
+        "frames": 2,
+        "fps": 4.2
+      },
+      "sleep": {
+        "file": "sleep.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "sit": {
+        "file": "sit.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "study": {
+        "file": "study.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "bath": {
+        "file": "bath.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "wash": {
+        "file": "wash.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "cook": {
+        "file": "cook.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "happy": {
+        "file": "happy.png",
+        "frames": 1,
+        "fps": 0
+      }
+    },
+    "gpt": {
+      "walk": {
+        "file": "walk.png",
+        "frames": 2,
+        "fps": 4.2
+      },
+      "sleep": {
+        "file": "sleep.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "sit": {
+        "file": "sit.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "study": {
+        "file": "study.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "bath": {
+        "file": "bath.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "wash": {
+        "file": "wash.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "cook": {
+        "file": "cook.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "happy": {
+        "file": "happy.png",
+        "frames": 1,
+        "fps": 0
+      }
+    },
+    "mang": {
+      "walk": {
+        "file": "walk.png",
+        "frames": 2,
+        "fps": 4.2
+      },
+      "sleep": {
+        "file": "sleep.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "sit": {
+        "file": "sit.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "study": {
+        "file": "study.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "bath": {
+        "file": "bath.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "wash": {
+        "file": "wash.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "cook": {
+        "file": "cook.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "happy": {
+        "file": "happy.png",
+        "frames": 1,
+        "fps": 0
+      }
+    },
+    "owner": {
+      "idle": {
+        "file": "idle.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "computer": {
+        "file": "computer.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "sit": {
+        "file": "sit.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "study": {
+        "file": "study.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "sleep": {
+        "file": "sleep.png",
+        "frames": 1,
+        "fps": 0
+      },
+      "happy": {
+        "file": "happy.png",
+        "frames": 1,
+        "fps": 0
+      }
+    }
+  }
+}

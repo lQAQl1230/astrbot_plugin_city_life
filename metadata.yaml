@@ -1,8 +1,8 @@
 name: astrbot_plugin_city_life
 display_name: AI 伙伴真实城市动态生活
-desc: 城市生活 5.10.0：新增虚拟手机独立「语音」App 与四后端语音中心（本地 GPT-SoVITS / 远程 / Edge / 关闭 + 显存防冲突与本机扬声器直出）、离线双向语音对讲与全局按键说话（CPU FunASR Paraformer + Win32 原生录音 + OpenAI/浏览器兜底）、以及虚拟电脑「同席 · 真实游戏」升级（《恶魔轮盘》普通/话痨模式与语音播报、新增第二款适配《王国：两位君主》人宠双屏共玩——统筹大脑 + 960×216 高清视觉手 + 营火/森林营地像素锚点 + 面板一键任务指派 + 晨钟日出与血月撤退保护）。
+desc: 城市生活 5.11.0 · 3D 三层高空合租小窝（离线 Three.js、多态 Q 版立绘与主人小人、模拟人生式物件交互、四大共处会话与轻需求自主行动、3–4 宠群像剧场与回家迎接、三套轻装修主题、家↔城市一键往返）。延续 5.10 手机语音中心、离线双向对讲与虚拟电脑真实游戏共玩。
 author: QAQ
-version: 5.10.0
+version: 5.11.0
 repo: https://github.com/lQAQl1230/astrbot_plugin_city_life
 views:
   - name: city_life_panel

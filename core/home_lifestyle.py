@@ -67,6 +67,8 @@ def _member_ids(members):
 
 def _zone(item, zone_id, owner_id):
     if item["zone"] == "bedroom":
+        if owner_id == "owner" and zone_id == "bedroom:owner":
+            return
         if not owner_id or zone_id != "bedroom:" + owner_id:
             raise ValueError("Private furniture requires its owner's bedroom")
     elif zone_id != item["zone"]:
@@ -85,7 +87,7 @@ def ensure_starter_furniture(conn, members):
 def list_home_furniture(conn, members):
     """Return owned furniture, including stored pieces, for the supplied household."""
     _ensure_table(conn)
-    ids = set(_member_ids(members))
+    ids = set(_member_ids(members)) | {"owner"}
     cursor = conn.cursor()
     cursor.row_factory = None
     cursor.execute("SELECT * FROM home_furniture ORDER BY id")

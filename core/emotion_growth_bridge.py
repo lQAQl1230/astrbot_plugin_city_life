@@ -91,29 +91,53 @@ def _bucket(data):
     return "calm" if tendency or tags else None
 
 
-def read_live_mood_bucket(engine, character_id) -> str | None:
-    """Never wait for HTTP on a panel read. First read starts a background refresh."""
+def _snapshot(data):
+    if not isinstance(data, dict) or not data.get("enabled", True) or not data.get("ok", True):
+        data = {}
+    axes = data.get("axes")
+    if not isinstance(axes, dict):
+        axes = data
+
+    def score(key):
+        value = axes.get(key)
+        return value if type(value) in (int, float) and 0 <= value <= 100 else None
+
+    try:
+        mood = _bucket(data)
+    except TypeError:
+        mood = None
+    return dict(mood=mood, valence=score("valence"), energy=score("energy"))
+
+
+def read_live_mood_snapshot(engine, character_id) -> dict:
+    """Share the asynchronous hint refresh with the household activity picker."""
+    empty = _snapshot({})
     try:
         url = engine.emotion_engine_url
         if not url or not url.startswith(("http://", "https://")):
-            return None
+            return empty
         key = (url, character_id)
         with _lock:
             cache = vars(engine).setdefault("_growth_moods", {})
             expiry, value = cache.get(key, (0, None))
             if expiry > monotonic():
-                return value
-            cache[key] = (monotonic() + 5, None)
+                return value.copy() if isinstance(value, dict) else dict(empty, mood=value)
+            previous = value if isinstance(value, dict) else empty
+            cache[key] = (monotonic() + 5, previous)
 
         def refresh():
             try:
-                mood = _bucket(engine._fetch_emotion_mood_hint(character_id))
+                snapshot = _snapshot(engine._fetch_emotion_mood_hint(character_id))
             except Exception:
-                mood = None
+                snapshot = _snapshot({})
             with _lock:
-                cache[key] = (monotonic() + 30, mood)
+                cache[key] = (monotonic() + 30, snapshot)
 
         Thread(target=refresh, daemon=True).start()
-        return None
+        return previous.copy()
     except Exception:
-        return None
+        return empty
+
+
+def read_live_mood_bucket(engine, character_id) -> str | None:
+    return read_live_mood_snapshot(engine, character_id)["mood"]

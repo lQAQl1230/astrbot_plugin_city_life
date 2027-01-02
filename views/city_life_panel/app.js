@@ -56,6 +56,76 @@
 
   let placesBase = null;
   const homePanel = el("tab-home");
+  const homeHost = homeNode("div", "", "home-dollhouse-host");
+  const homeActions = {};
+  let homeViewMode = "2.5d";
+  try {
+    const saved = localStorage.getItem("city-life-home-view") || "2.5d";
+    if (saved === "2d") homeViewMode = saved;
+  } catch { /* 沙箱可能禁止访问本地存储 */ }
+
+  function syncHomeScene(home = !homePanel.hidden) {
+    window.CityLifeHomeScene?.setActive(home && !el("widget-content").hidden && homeViewMode === "2.5d");
+  }
+
+  const returnHome=el("return-home");
+  let savedHomeView=null;
+  returnHome.onclick=()=>setTab("home",savedHomeView);
+
+  function jumpFromHome(kind, ctx = {}) {
+    const {cid}=ctx;
+    const snapshot=ctx.homeSnapshot ?? window.CityLifeHomeScene?.getViewSnapshot();
+    const leaving=!homePanel.hidden;
+    switch (kind) {
+      case "tavern": {
+        setTab("digital");
+        showDevice(true);
+        const trpg=ctx.trpg;
+        const table=trpg?.active && ["campaign","oneshot","trpg"].includes(trpg.mode);
+        const shortcut=shortcuts.querySelector(table ? '[data-window="trpg"]' : '[data-window="tavern"]');
+        shortcut?.click();
+        break;
+      }
+      case "voice":
+        if (cid) switchCharacter(cid);
+        setTab("digital");
+        showDevice(false, false);
+        openPane("voice");
+        break;
+      case "tv": setTab("digital"); showDevice(false, true); break;
+      case "reader":
+      case "music":
+        setTab("digital");
+        showDevice(false, false);
+        openPane(kind==="reader" ? "novel" : "music");
+        if (kind==="reader") el("local-library").open=true;
+        break;
+      case "map": if (cid) switchCharacter(cid); setTab("map"); break;
+      case "comic":
+        setTab("status");
+        el("comic-card").scrollIntoView({block:"nearest"});
+        break;
+      case "real_game":
+      case "gallery": {
+        setTab("digital");
+        showDevice(false, false);
+        const shortcut = shortcuts.querySelector(kind==="real_game" ? '[data-window="realgame"]' : '[data-window="draw"]');
+        if (shortcut) { showDevice(true); shortcut.click(); }
+        break;
+      }
+      case "owner_pc": window.cityLifeOpenPresenceApp?.(); break;
+      case "owner_schedule": setTab("owner"); break;
+      case "entryway_gifts":
+      case "economy": setTab("economy"); break;
+      case "character": if (cid) switchCharacter(cid); break;
+      case "status": if (cid) switchCharacter(cid); setTab("status"); break;
+      case "starpost": setTab("starpost"); break;
+    }
+    if (leaving && homePanel.hidden) {
+      savedHomeView=snapshot;
+      returnHome.hidden=false;
+    }
+  }
   let homeVersion = 0, refreshOwner;
   setInterval(() => {
     if (!document.hidden && !homePanel.closest("[hidden]")) refreshOwner?.();
@@ -215,6 +285,7 @@
     const version = ++homeVersion;
     const target = window.cityLifeV2Target();
     if (!target?.serverId) {
+      window.CityLifeHomeScene?.destroy();
       homePanel.textContent = "等待连接本机引擎，请在目标引擎的 /panel/ 打开。";
       return;
     }
@@ -228,11 +299,26 @@
       if (!current()) return;
       const retry = homeNode("button", "重新加载");
       retry.onclick = loadHome;
+      window.CityLifeHomeScene?.destroy();
       homePanel.replaceChildren("小窝加载失败 · " + error.message, retry);
     }
   }
 
   function renderHome(hub, wishes, today, target, current) {
+    const scene = window.CityLifeHomeScene;
+    const payload = {hub, wishes, today, target, name:homeName};
+    const viewBar = homeNode("div", "", "home-view-bar");
+    for (const [mode, label] of [["2.5d", "3D 高楼小窝"], ["2d", "2D 卡片视图"]]) {
+      const button = homeNode("button", label);
+      button.setAttribute("aria-pressed", String(homeViewMode === mode));
+      button.onclick = () => {
+        if (!current() || mode === homeViewMode) return;
+        homeViewMode = mode;
+        try { localStorage.setItem("city-life-home-view", mode); } catch { /* 仅本次生效 */ }
+        renderHome(hub, wishes, today, target, current);
+      };
+      viewBar.append(button);
+    }
     const ids = Object.keys(hub.members);
     const zones = Object.values(hub.public_zones);
     const light = hub.light;
@@ -252,15 +338,16 @@
     async function send(path, data, onResult) {
       if (busy || !current()) return;
       busy = true;
-      const buttons = homePanel.querySelectorAll("button");
+      const buttons = homePanel.querySelectorAll("button:enabled");
       buttons.forEach(button => button.disabled = true);
       try {
         const result = await window.cityLifeV2Fetch("/api/v2/" + path, {
           target, method: data ? "POST" : "DELETE", body: data && JSON.stringify(data)
         });
         if (!current()) return;
-        if (onResult) onResult(result);
+        if (onResult) await onResult(result);
         else await loadHome();
+        return true;
       } catch (error) {
         if (current()) showToast(error.message);
       } finally {
@@ -269,15 +356,26 @@
       }
     }
 
-    let pollingOwner = false;
+    let pollingOwner = false, theaterVersion = 0, sessionVersion = 0;
     refreshOwner = async () => {
       const card = homePanel.querySelector(".owner-card");
       if (!card || busy || pollingOwner || !current()) return;
       pollingOwner = true;
       try {
-        const owner = await window.cityLifeV2Fetch("/api/v2/owner/state", {target});
+        const version = theaterVersion, sessionAtRequest = sessionVersion;
+        let live;
+        try {
+          live = await window.cityLifeV2Fetch("/api/v2/home/live", {target});
+        } catch {
+          if (!current() || !card.isConnected) return;
+        }
+        if (!live?.owner) live = {owner:await window.cityLifeV2Fetch("/api/v2/owner/state", {target})};
         if (busy || !current() || !card.isConnected || homePanel.hidden) return;
-        const next = ownerCard(owner, send);
+        if (sessionAtRequest !== sessionVersion) return;
+        if (version !== theaterVersion) delete live.mini_theater;
+        window.CityLifeHomeAdapter.mergeLive(hub, live);
+        if (homeViewMode === "2.5d") scene?.update(payload);
+        const next = ownerCard(hub.owner, send);
         const form = card.querySelector("form");
         if (form.matches(":focus-within") || form.dataset.edited) {
           for (const child of [...card.children]) {
@@ -416,7 +514,7 @@
     furnCard.append(homeNode("h3", "🛋️ 小屋功能家具"));
     const furnZones = hub?.furniture?.zones || {};
     const furnCatalog = (Array.isArray(hub?.furniture?.catalog) ? hub.furniture.catalog : []).filter(item => item && item.item_id);
-    const furnitureRooms = {living_room:"客厅", kitchen:"厨房", dining:"餐厅", balcony:"阳台", bedroom:"卧室"};
+    const furnitureRooms = {living_room:"客厅", kitchen:"厨房", dining:"餐厅", balcony:"阳台", bedroom:"卧室", "bedroom:owner":"主人套间"};
     const zoneLabel = zid => hub?.public_zones?.[zid]?.name || furnitureRooms[zid] ||
       (zid.startsWith("bedroom:") ? homeName(zid.slice(8)) + "的卧室" : "其他房间");
     let furnCount = 0;
@@ -433,6 +531,7 @@
       const rooms = new Set([...Object.keys(hub?.public_zones || {}), ...furnCatalog.map(item => item.zone)]);
       rooms.forEach(z => { if (z && z !== "bedroom") zSel.add(new Option(zoneLabel(z), z)); });
       ids.forEach(cid => zSel.add(new Option(homeName(cid) + "的卧室", "bedroom:" + cid)));
+      zSel.add(new Option("主人套间", "bedroom:owner"));
       const iSel = homeNode("select");
       furnCatalog.forEach(item => iSel.add(new Option(`${item.icon || ""} ${item.name || item.item_id}（${item.function_desc || "功能家具"}）`, item.item_id)));
       const fBtn = homeNode("button", "添置/摆放");
@@ -440,7 +539,8 @@
       fForm.onsubmit = async (ev) => {
         ev.preventDefault();
         try {
-          await v240Post("/v240/home/furniture", {action: "place", zone_id: zSel.value, item_id: iSel.value});
+          await v240Post("/v240/home/furniture", {action:"place", zone_id:zSel.value, item_id:iSel.value,
+            owner_id:zSel.value.startsWith("bedroom:") ? zSel.value.slice(8) : ""});
           showToast("家具已摆进小屋");
         } catch (e) { showToast("摆放家具失败：" + e.message); }
       };
@@ -501,8 +601,115 @@
     lifestyleGrid.append(furnCard, wardCard);
 
     setAtmosphere(homePanel, today.weather);
-    homePanel.replaceChildren(ownerCard(hub.owner || {is_home:true}, send), header, homeNode("h2", "公共区域"), shared, homeNode("h2", "私人卧室"), rooms,
-      homeNode("h2", "小屋家具与衣柜"), lifestyleGrid, plans, homeNode("h2", "小窝近况"), eventList(hub.timeline));
+    const ownerStatus = ownerCard(hub.owner || {is_home:true}, send);
+    const extras = [homeNode("h2", "小屋家具与衣柜"), lifestyleGrid, plans, homeNode("h2", "小窝近况"), eventList(hub.timeline)];
+    if (homeViewMode === "2d") {
+      scene?.setActive(false);
+      scene?.destroy();
+      homePanel.replaceChildren(viewBar, ownerStatus, header, homeNode("h2", "公共区域"), shared,
+        homeNode("h2", "私人卧室"), rooms, ...extras);
+      return;
+    }
+
+    // 已挂载的抽屉共享此对象，每次刷新替换为当前引擎与请求版本的操作。
+    const post = (path, data) => {
+      if (current()) return v240Post(path, data).catch(error => showToast(error.message));
+    };
+    function applySession(live) {
+      sessionVersion++;
+      theaterVersion++;
+      window.CityLifeHomeAdapter.mergeLive(hub,live);
+      // update also plays the returned co_presence theater with the usual deduplication.
+      scene.update(payload);
+      if (live.active_session) scene.ownerWave();
+    }
+    Object.assign(homeActions, {
+      onSetTheme:async theme => {
+        const previous=hub.home_theme || "warm_wood";
+        if (busy || !current() || theme===previous) return;
+        // Invalidate live reads started before this optimistic write.
+        sessionVersion++;
+        hub.home_theme=theme;
+        scene.update(payload);
+        const saved=await send("home/theme",{theme},result=>{
+          if (!result?.ok || result.home_theme!==theme) throw new Error("小窝主题保存失败");
+        });
+        if (!saved && current()) {
+          hub.home_theme=previous;
+          if (homeViewMode==="2.5d") scene.update(payload);
+        }
+      },
+      onStartSession:(session_type,participants) => {
+        const idempotency_key=window.crypto?.randomUUID?.() || Date.now()+"-"+Math.random().toString(36).slice(2);
+        return send("home/session/start",{session_type,participants,idempotency_key},applySession);
+      },
+      onEndSession:session_id => send("home/session/end",{session_id},applySession),
+      onRefresh:loadHome, onJump:jumpFromHome,
+      onTriggerTheater:async () => {
+        const sessionAtRequest=sessionVersion;
+        if (!current()) return;
+        try {
+          const res = await window.cityLifeV2Fetch("/api/v2/home/theater/trigger", {
+            target, method:"POST", body:JSON.stringify({})
+          });
+          if (!current() || sessionAtRequest !== sessionVersion || homeViewMode !== "2.5d" || !res.mini_theater) return;
+          theaterVersion++;
+          hub.mini_theater = res.mini_theater;
+          scene.playTheater(res.mini_theater,true);
+        } catch (error) {
+          if (current()) showToast(error.message);
+        }
+      },
+      onQuickChat:(character_id, message, speak, request_id, history) => window.cityLifeV2Fetch("/api/v2/home/quick-chat", {
+        target, method: "POST", body: JSON.stringify({ character_id, message, speak, request_id, history })
+      }),
+      avatar:qqAvatarEl,
+      onCallToLivingRoom:cid => homeActions.onInviteToZone(cid,"living_room","应主人招呼来到客厅沙发旁"),
+      onInviteToZone:(cid,zone_id,activity) => send("home/zone", {
+        character_id:cid, scope:"public", zone_id, activity, is_home:true
+      }, () => {
+        const destination={living_room:"来客厅",study:"去二层书房",kitchen:"去餐厨",
+          balcony:"去观景露台",bathroom:"去三层洗漱间"};
+        showToast("已招呼" + homeName(cid) + destination[zone_id]);
+        return loadHome();
+      }),
+      onAddGuestbookNote:(text, target_cid) => send("home/guestbook", {text, target_cid, author:"主人"}, () => {
+        showToast("便签已贴到玄关留言墙");
+        return loadHome();
+      }),
+      onOpenVoice:cid => jumpFromHome("voice",{cid}),
+      onTakePhoto:cid => takePhoto(cid || selectedId),
+      onFallback2d:reason => {
+        homeViewMode = "2d";
+        showToast("3D 小窝暂不可用，已切换到卡片视图 · " + reason);
+        renderHome(hub, wishes, today, target, current);
+      },
+      onChangeOotd:(character_id, outfit_id) => post("/v240/wardrobe/ootd", {character_id, outfit_id}),
+      onPlaceFurniture:(zone_id, item_id, owner_id) => post("/v240/home/furniture", {action:"place", zone_id, item_id, owner_id}),
+      onToggleFurniture:(zone_id, item_id, placed) => post("/v240/home/furniture", {action:"toggle", zone_id, item_id, placed}),
+      onAddItem:(item,name) => item==="entryway"
+        ? send("home/items",{name,zone_id:"living_room",scope:"public",category:"entryway_gift"},()=>{
+          showToast("已把「"+name+"」摆进玄关");
+          return loadHome();
+        })
+        : send("home/items",item),
+      onDeleteItem:async item => {
+        if (await window.cityLifeConfirm("确认移除「" + item.name + "」？")) send("home/items/" + encodeURIComponent(item.id));
+      }
+    });
+    let details = homePanel.querySelector(".home-extra-details");
+    if (!details || !homePanel.contains(homeHost)) {
+      details = homeNode("details", "", "home-extra-details");
+      homePanel.replaceChildren(viewBar, homeHost, details);
+    } else homePanel.querySelector(".home-view-bar").replaceWith(viewBar);
+    details.replaceChildren(homeNode("summary", "主人状态 · 心愿与今晚顺路 · 全部家具与衣柜 · 小窝近况"), ownerStatus, ...extras);
+    try {
+      if (!scene.isMounted(homeHost)) scene.mount(homeHost, homeActions);
+      scene.update(payload);
+      syncHomeScene();
+    } catch (error) {
+      homeActions.onFallback2d(error.message);
+    }
   }
 
   let placesVersion = 0;
@@ -8718,7 +8925,7 @@ function renderPort(root,pc,send,busy){
     openPane("presence");
   };
 
-  function setTab(name) {
+  function setTab(name,homeSnapshot=null) {
     if(name!=="digital"){
       if(bay.dataset.device==="phone")openPane("home");
       if(bay.dataset.device==="tv")window.cityLifeTv?.closePlayer();
@@ -8729,11 +8936,21 @@ function renderPort(root,pc,send,busy){
     document.querySelectorAll(".tab").forEach((tab) => { const active = tab.dataset.tab === name; tab.classList.toggle("is-active", active); tab.setAttribute("aria-selected", String(active)); });
     document.querySelectorAll(".tab-panel").forEach((panel) => { panel.hidden = panel.id !== `tab-${name}`; panel.classList.toggle("is-active", !panel.hidden); });
     syncLifeNav(name);
+    syncHomeScene(name === "home");
     if (name !== "digital") window.CityLifeVoiceApp?.stop();
     else if (bay.dataset.device === "phone" && bay.dataset.pane === "voice") window.CityLifeVoiceApp?.refresh();
     if (name === "digital" || name === "settings") syncPhone();
     if (name === "settings") loadApiCenter();
-    if (name === "home") loadHome();
+    if (name === "home") {
+      returnHome.hidden=true;
+      savedHomeView=null;
+      const refresh=loadHome();
+      const version=homeVersion;
+      if (homeSnapshot) refresh.then(()=>{
+        if (version===homeVersion && !homePanel.hidden)
+          window.CityLifeHomeScene?.restoreViewSnapshot(homeSnapshot);
+      });
+    }
     if (name === "places" && window.cityLifeV2Target()?.serverId) {
       loadPlaces().catch(error => { el("places-message").textContent = error.message; });
     }
@@ -8744,6 +8961,7 @@ function renderPort(root,pc,send,busy){
 
   function setCollapsed(collapsed) {
     el("widget-content").hidden = collapsed;
+    syncHomeScene();
     document.querySelector(".app-shell").classList.toggle("is-collapsed", collapsed);
     el("toggle-window").textContent = collapsed ? "展开小窗" : "收起成一条";
     el("toggle-window").setAttribute("aria-expanded", String(!collapsed));
@@ -8848,7 +9066,10 @@ function renderPort(root,pc,send,busy){
     window.cityLifeApiCenter?.reset();
     phoneVersion++; phoneBusy=false; phoneTarget=null; renderPhone(null);
     world.reset();
+    window.CityLifeHomeScene?.destroy();
     homePanel.replaceChildren();
+    returnHome.hidden=true;
+    savedHomeView=null;
     el("place-create").reset();
     placesBase = null;
     placesVersion++;

@@ -32,8 +32,8 @@ from .core import local_peers, real_game, social, stickers, tool_policy, voice_h
 @register(
     "astrbot_plugin_city_life",
     "QAQ",
-    "城市生活 5.10.0 · 手机语音中心 · 投屏「借电脑」空闲协同、虚拟电脑「同席 · 真实游戏」（《恶魔轮盘》无损适配、Steam 全盘自动探测与情绪记忆 1.7 联动）、虚拟 QQ 升级与观影修复",
-    "5.10.0",
+    "城市生活 5.11.0 · 3D 三层高空合租小窝（离线 Three.js、多态 Q 版立绘与主人小人、模拟人生式物件交互、四大共处会话与轻需求自主行动、3–4 宠群像剧场与回家迎接、三套轻装修主题、家↔城市一键往返）。延续 5.10 手机语音中心、离线双向对讲与虚拟电脑真实游戏共玩。",
+    "5.11.0",
 )
 class CityLifePlugin(Star):
     """Lightweight AstrBot adapter around the standalone CityLifeEngine."""
@@ -319,7 +319,7 @@ class CityLifePlugin(Star):
                 except Exception as exc:
                     logger.error("CityLife 本机伙伴定时结算失败 (%s): %s", cid, exc)
 
-                if self.engine is not None and self.http_server is not None:
+                if self.engine is not None and getattr(self, "http_server", None) is not None:
                     try:
                         await asyncio.to_thread(real_game.maybe_trigger_idle_autoplay, self.engine)
                     except Exception:
@@ -1087,7 +1087,7 @@ class CityLifePlugin(Star):
                                campaign_mode=campaign_mode, kp_mode=kp_mode, message=message,
                                kp_id=(kp_id or cid) if kp_mode == "pet" else "")
                 result = await asyncio.to_thread(self.gateway.trpg_action, payload)
-                return f"已向{'、'.join(targets)}发出跑团邀请，编号 {result['invite']['invite_id']}。"
+                return f"已向{'、'.join(targets)}发出跑团邀请，编号 {result['invite']['invite_id']}。（主人可在控制台「虚拟电脑 → 跑团桌」查看并接受邀请）"
             if action == "list":
                 result = await asyncio.to_thread(self.gateway.trpg_action,
                                                  dict(action="list_invites", character_id=cid))
@@ -1188,7 +1188,7 @@ class CityLifePlugin(Star):
             if action == "invite":
                 result = await call("create_invite", from_id=cid, to_ids=["owner"], card_id=card_id,
                                     message=message or "一起去迷你酒馆坐坐吗？")
-                return f"已向主人发出酒馆邀请，编号 {result['invite']['invite_id']}。"
+                return f"已向主人发出酒馆邀请，编号 {result['invite']['invite_id']}。（主人可在控制台「虚拟电脑 → 迷你酒馆」查看并接受邀请）"
             result = await call("list_invites", character_id=cid, pending_only=True)
             pending = {}
             for invite in result["invites"]:

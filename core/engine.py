@@ -66,6 +66,7 @@ from .planner import (
     review_and_maybe_rewrite_plan,
     schedule_joint_meetup,
     schedule_travel_blocks,
+    planning_weather,
     schedule_work_shift,
 )
 from .comfy_bridge import ComfyLifeBridge, manifest_image_map
@@ -3353,11 +3354,25 @@ class CityLifeEngine:
                 "returning": f"从{trip['destination_name']}乘{mode}返程",
             }[trip["status"]]
             lines.append(f"- 旅行：{activity}，当地天气：{trip['local_weather']}")
-        held_gifts = [f"{g['name']}（gift_id={g['gift_id']}）" for g in economy["gifts"] if g["status"] == "held"]
+        held_gifts = []
+        overdue = False
+        for gift in economy["gifts"]:
+            if gift["status"] != "held":
+                continue
+            label = f"{gift['name']}（gift_id={gift['gift_id']}）"
+            try:
+                days = (curr - parse_iso_dt(gift.get("bought_at") or "", self.tz_name)).days
+            except (TypeError, ValueError, OverflowError, AttributeError):
+                days = 0
+            if days >= 1:
+                label += f"（已放 {days} 天）"
+            overdue |= days >= 3
+            held_gifts.append(label)
         if held_gifts:
-            lines.append("- 准备送给老板的礼物：" + "、".join(held_gifts) + "，自然合适时可亲手送出")
+            hint = "别忘了找机会送给主人" if overdue else "自然合适时可亲手送出"
+            lines.append("- 准备送给老板的礼物：" + "、".join(held_gifts) + "，" + hint)
         if weather:
-            lines.append(f"- 城市天气：{weather.summary_text(hour=curr.hour)}")
+            lines.append(f"- 城市天气：{planning_weather(weather, hour=curr.hour)}")
 
         poi_id = ""
         sleep_st = self.get_sleep_state(character_id, now=curr, active_block=active_blk)

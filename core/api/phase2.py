@@ -40,6 +40,18 @@ class Phase2:
             return 200, self.today(query.get("character_id"))
         if parts == ["home", "hub"] and method == "GET":
             return 200, self.home.get_home_hub()
+        if parts == ["home", "live"] and method == "GET":
+            return 200, self.home.get_home_live()
+        if parts == ["home", "theme"] and method == "POST":
+            return 200, self.home.set_home_theme(data.get("theme", ""))
+        if parts == ["home", "session", "start"] and method == "POST":
+            return 200, self.home.start_co_presence(**data)
+        if parts == ["home", "session", "end"] and method == "POST":
+            if not isinstance(data.get("session_id"), str) or not data["session_id"].strip():
+                return 400, "Missing session_id"
+            return 200, self.home.end_co_presence(**data)
+        if parts == ["home", "theater", "trigger"] and method == "POST":
+            return 200, self.home.trigger_mini_theater(data.get("character_id", ""))
         if parts == ["wishes"]:
             if method == "GET":
                 return 200, self.wishes.list_wishes(query.get("character_id"), query.get("status"))
@@ -58,7 +70,8 @@ class Phase2:
         if len(parts) == 3 and parts[:2] == ["home", "items"] and method == "DELETE":
             return 200, self.home.delete_home_item(parts[2])
         if method == "POST":
-            actions = {"home/zone": self.home.set_member_zone, "home/homecoming": self.home.record_homecoming,
+            actions = {"home/guestbook": self.home.add_guestbook_note,
+                       "home/zone": self.home.set_member_zone, "home/homecoming": self.home.record_homecoming,
                        "home/items": self.home.add_home_item, "routes/homebound": self.home.plan_homebound_route}
             action = actions.get("/".join(parts))
             if action:
